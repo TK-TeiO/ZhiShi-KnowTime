@@ -17,7 +17,7 @@ export type VoiceUpdate = {
   text: string;
   heard?: string;
 };
-type Caption = { time: number; words: string };
+type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
 const now = () => performance.now();
 function encode(pcm: Int16Array) {
@@ -47,6 +47,7 @@ export class VoiceLoop {
   private emit: (event: VoiceUpdate) => void;
   private snapshot: () => Promise<Snapshot>;
   private captions: Caption[] = [];
+  private captionOrder = 0;
   private player?: AudioBufferSourceNode;
   private taps: (() => void)[] = [];
   private input?: Utterance;
@@ -153,26 +154,27 @@ export class VoiceLoop {
   private caption(pcm: Int16Array) {
     if (!pcm.length || this.pending) return;
     const time = now(),
+      order = ++this.captionOrder,
       id = this.epoch;
     this.pending = recognize(pcm)
       .then((words) => {
         if (!this.ended && id === this.epoch && words.trim())
-          this.captions.push({ time, words: words.trim().slice(0, 240) });
+          this.captions.push({ order, time, words: words.trim().slice(0, 240) });
       })
       .catch(() => {
         if (!this.ended && id === this.epoch)
           this.notify("共享声音本地听写不可用，仍可查看和回放画面。");
       })
       .finally(() => {
-        this.pending = undefined;
+        if (id === this.epoch) this.pending = undefined;
       });
   }
-  recent(start = now() - 30000, end = now()) {
+  recent(start = now() - 30000, end = now(), through = this.captionOrder) {
     this.captions = this.captions.filter((c) => c.time >= now() - 30000);
     if (this.previous && now() - this.previous.time > 30000)
       this.previous = undefined;
     return this.captions
-      .filter((c) => c.time >= start && c.time <= end)
+      .filter((c) => c.time >= start && c.time <= end && c.order <= through)
       .map((c) => c.words)
       .join("　")
       .slice(-540);
@@ -188,8 +190,11 @@ export class VoiceLoop {
     const valid = () =>
       id === this.epoch && !this.ended && !this.paused && !this.replay;
     this.emit({ stage: "decoding", text: "正在听写…" });
-    const ended = now();
     this.background?.flush();
+    // 只等本次发言结束时已开始的听写。同一时刻的后续字幕也不带入。
+    const ended = now(),
+      through = this.captionOrder,
+      pending = this.pending;
     const visual = this.snapshot().catch(() => ({ image: "", count: 0 }));
     try {
       const heard = (await recognize(pcm)).trim();
@@ -200,13 +205,14 @@ export class VoiceLoop {
       }
       this.emit({ stage: "thinking", text: "正在想…", heard });
       const frame = await visual;
-      if (this.pending)
+      if (!valid()) return;
+      if (pending)
         await Promise.race([
-          this.pending,
+          pending,
           new Promise((r) => setTimeout(r, 1500)),
         ]);
       if (!valid()) return;
-      const captions = this.recent(ended - 15000, ended + 50);
+      const captions = this.recent(ended - 15000, ended, through);
       const previous = this.previous;
       const request = (this.request = new AbortController());
       const answer = await this.provider.ask(
@@ -279,6 +285,7 @@ export class VoiceLoop {
   }
   interrupt() {
     this.epoch++;
+    this.pending = undefined;
     this.request?.abort();
     this.request = undefined;
     this.input?.reset();
