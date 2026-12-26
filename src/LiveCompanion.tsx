@@ -17,7 +17,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { call, native } from "./model";
 import { CaptureSession, captureMessage } from "./liveCapture";
-import { timeLabel, WINDOW_MS } from "./liveMemory";
+import { timeLabel, previewDeadline } from "./liveMemory";
 import type { Clip, LiveSummary } from "./liveMemory";
 import type { LiveProvider } from "./liveProvider";
 import "./live.css";
@@ -204,10 +204,12 @@ export const LiveCompanion = memo(function LiveCompanion({
     [error, report] = useState("");
   const [seconds, range] = useState(15),
     [question, write] = useState("刚才发生了什么？");
-  const [sheet, preview] = useState<Sheet>(),
+  const [sheet, preview] = useState<Sheet & { expires: number }>(),
     [answer, reply] = useState(""),
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
+  const previewId = useRef(0);
+  const playingClip = useRef<Clip | undefined>(undefined);
   const bus = useRef<BroadcastChannel | null>(null);
   const [voice, showVoice] = useState<VoiceUpdate>();
   const currentVoice = useRef<VoiceUpdate | undefined>(undefined);
@@ -221,10 +223,15 @@ export const LiveCompanion = memo(function LiveCompanion({
     showVoice(next);
     bus.current?.postMessage({ type: "voice", voice: next });
   }
-  useEffect(() => {
-    session.current?.playing(!!clip);
-  }, [clip]);
+  // 图片解码可能晚于切换范围或重新打开面板。只接受当前选择的结果。
+  function discardPreview() {
+    previewId.current++;
+    preview(undefined);
+    prepare(false);
+  }
   function play(next?: Clip) {
+    discardPreview();
+    playingClip.current = next;
     session.current?.playing(!!next);
     replay(next);
   }
@@ -242,8 +249,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     el.showModal();
   }
   function hide() {
-    replay(undefined);
-    preview(undefined);
+    play();
     if (!summary) end();
     dialog.current?.close();
   }
@@ -255,13 +261,11 @@ export const LiveCompanion = memo(function LiveCompanion({
     publish();
     shareStatus("idle");
     update(null);
-    replay(undefined);
-    preview(undefined);
+    play();
     reply("");
     write("刚才发生了什么？");
     wait(false);
     work(false);
-    prepare(false);
     report(reason);
     sound(false);
     microphone(false);
@@ -309,10 +313,10 @@ export const LiveCompanion = memo(function LiveCompanion({
         if (session.current !== active) return;
         update(s);
         wait(false);
-        replay((old) => (old && s.clips.includes(old) ? old : undefined));
-        preview((old) =>
-          old && performance.now() - old.at < WINDOW_MS ? old : undefined,
-        );
+        const selectedClip = playingClip.current;
+        if (selectedClip && !s.clips.includes(selectedClip)) play();
+        const now = performance.now();
+        preview((old) => (old && now < old.expires ? old : undefined));
       },
       (reason) => {
         if (session.current === active) end(reason);
@@ -342,20 +346,28 @@ export const LiveCompanion = memo(function LiveCompanion({
     const s = session.current;
     if (!s || making) return;
     report("");
+    const id = ++previewId.current;
+    const current = () => session.current === s && id === previewId.current;
     prepare(true);
     try {
       const snapshot = await s.sheet(seconds, clip);
-      if (session.current === s && dialog.current?.open) preview(snapshot);
+      if (!current() || !dialog.current?.open) return;
+      const expires = previewDeadline(snapshot.at, clip);
+      if (performance.now() >= expires) {
+        report("所选内容已过期，请重新预览。");
+        return;
+      }
+      preview({ ...snapshot, expires });
     } catch (e) {
-      if (session.current === s) report(captureMessage(e));
+      if (current()) report(captureMessage(e));
     } finally {
-      if (session.current === s) prepare(false);
+      if (current()) prepare(false);
     }
   }
   async function send() {
     const s = session.current;
     if (!s || !sheet || busy || !question.trim()) return;
-    if (performance.now() - sheet.at >= WINDOW_MS) {
+    if (performance.now() >= sheet.expires) {
       preview(undefined);
       report("预览已过期，请重新生成。");
       return;
@@ -461,7 +473,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                 disablePictureInPicture
                 hidden={!summary || !!clip || summary.voiceOnly}
               />
-              {clip && <Replay clip={clip} back={() => replay(undefined)} />}
+              {clip && <Replay clip={clip} back={() => play()} />}
               {summary?.voiceOnly && (
                 <div className="live-standby">
                   <Mic />
@@ -706,14 +718,20 @@ export const LiveCompanion = memo(function LiveCompanion({
                           {sheet.count
                             ? "这 " + sheet.count + " 帧和问题"
                             : "仅文字"}
-                          将发送给 {selected.name}，可能消耗额度。预览 30
-                          秒后失效。
+                          将发送给 {selected.name}，可能消耗额度。
+                          {clip
+                            ? "所选回放 " +
+                              timeLabel(clip.start - summary.started) +
+                              "–" +
+                              timeLabel(clip.end - summary.started) +
+                              "，返回实时或片段过期后需重新预览。"
+                            : "近 " + seconds + " 秒，预览 30 秒后失效。"}
                         </small>
                       </>
                     ) : (
                       <div className="live-range">
                         {clip ? (
-                          <button onClick={() => replay(undefined)}>
+                          <button onClick={() => play()}>
                             <RotateCcw />
                             使用所选片段 · 取消选择
                           </button>
@@ -722,7 +740,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                             <button
                               key={n}
                               aria-pressed={seconds === n}
-                              onClick={() => range(n)}
+                              onClick={() => {
+                                if (n === seconds) return;
+                                discardPreview();
+                                range(n);
+                              }}
                             >
                               近 {n} 秒
                             </button>

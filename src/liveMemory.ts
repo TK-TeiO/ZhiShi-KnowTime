@@ -67,6 +67,11 @@ export class RecentMedia {
   }
 }
 
+// 回放片段先于预览过期时，不得再发送该片段的画面和字幕。
+export function previewDeadline(at: number, clip?: Clip) {
+  return Math.min(at, clip?.start ?? at) + WINDOW_MS;
+}
+
 export function timeLabel(ms: number) {
   const sec = Math.floor(Math.max(ms, 0) / 1000);
   return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");

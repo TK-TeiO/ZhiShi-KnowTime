@@ -1518,3 +1518,24 @@ test("计时切换、暂停或进入休息后，桌宠的旧操作不能再生�
   ].map(petTimerKey);
   assert.equal(new Set(keys).size, 5);
 });
+
+import { previewDeadline, RecentMedia } from "./src/liveMemory.ts";
+
+test("桌宠回放预览和所选片段一起过期，不能再延长三十秒", () => {
+  const clip = { start: 1000, end: 4000, blob: new Blob(["demo"]) };
+  assert.equal(previewDeadline(28000, clip), 31000);
+  assert.equal(previewDeadline(28000), 58000);
+  assert.ok(previewDeadline(32000, clip) < 32000);
+});
+
+test("回放只取所选片段的帧，切到近六秒不混入旧帧", () => {
+  const media = new RecentMedia();
+  const clip = { start: 1000, end: 4000, blob: new Blob(["demo"]) };
+  for (const time of [500, 1900, 3500, 4500, 8200, 14800, 19500, 20500])
+    media.appendFrame({ time, jpeg: String(time) }, time);
+  const values = (frames) => frames.map((frame) => frame.time);
+  assert.deepEqual(values(media.select(21000, 6, clip)), [1900, 3500]);
+  assert.deepEqual(values(media.select(21000, 6)), [19500, 20500]);
+  media.clear();
+  assert.deepEqual(media.select(21000, 30), []);
+});
