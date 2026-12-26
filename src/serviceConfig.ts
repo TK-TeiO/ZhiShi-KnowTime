@@ -7,6 +7,17 @@ export type ServiceConfig = {
   apiFrames?: boolean;
   deepseekFrames?: boolean;
 };
+// 问答按会话记住选择。接口地址只读当前设置，密钥不会进入对话。
+export function threadService(
+  defaults: ServiceConfig,
+  thread: { provider?: string; apiModel?: string },
+): ServiceConfig {
+  return {
+    provider: thread.provider ?? defaults.provider,
+    endpoint: defaults.endpoint,
+    model: thread.apiModel ?? defaults.model,
+  };
+}
 export const defaultService = (): ServiceConfig => ({
   provider: "codex",
   endpoint: "https://api.openai.com/v1/chat/completions",

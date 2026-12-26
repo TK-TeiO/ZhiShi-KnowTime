@@ -157,7 +157,7 @@ export function ThreadActions({
     name = headline(thread);
   const { anchor, close, show } = useActionMenu();
   const [dialog, set] = useState("");
-  const pending = chats.pendingId === id;
+  const pending = chats.pending.has(id);
   const update = (fields: Partial<Thread>) => chats.changeThread(id, fields);
   function move(folder?: string) {
     update({ folder });
@@ -468,8 +468,13 @@ export function ChatLibrary({ chats, today, choose, start }: LibraryProps) {
             <small>{excerpt(t.messages[hits[0]].text, term)}</small>
           ) : null}
         </button>
-        {chats.pendingId === t.id ? (
-          <i className="thread-dot" title="正在回答" />
+        {chats.pending.has(t.id) ? (
+          <i
+            className="thread-dot"
+            role="status"
+            aria-label="正在回答"
+            title={chats.pending.get(t.id) + " 正在回答"}
+          />
         ) : draft?.error ? (
           <small className="thread-error">失败</small>
         ) : draft?.q || draft?.image ? (

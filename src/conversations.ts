@@ -4,6 +4,8 @@ export type Message = {
   text: string;
   at?: number;
   imageAttached?: boolean;
+  // 发送时的显示名称，仅供本机核对，不参与构建上下文。
+  serviceLabel?: string;
   action?: "plan" | "note";
   // AI 整理时因请求长度未发送的开头消息数，只在本机记录。
   noteOmitted?: number;
@@ -16,6 +18,8 @@ export type Thread = {
   folder?: string;
   pinned?: boolean;
   archived?: boolean;
+  provider?: string;
+  apiModel?: string;
 };
 export type Folder = { id: string; name: string };
 export type ChatBook = {
@@ -94,6 +98,8 @@ export function removeFolder(book: ChatBook, id: string): ChatBook {
 export function forkChat(t: Thread, index: number): Thread {
   return {
     ...newThread(t.folder),
+    provider: t.provider,
+    apiModel: t.apiModel,
     title: "分支 · " + headline(t).slice(0, 55),
     messages: t.messages.slice(0, index + 1),
   };

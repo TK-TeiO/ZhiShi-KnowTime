@@ -814,3 +814,18 @@ main.chat-main {
 .chat-space .library-list .thread-link:focus-visible {
   outline-offset: -2px;
 }
+
+.chat-model {
+  display:inline-block;
+  max-width:min(38vw, 280px);
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.assistant-name .chat-model {
+  color:var(--muted);
+  font-size:12px;
+  font-weight:400;
+  padding-left:9px;
+  border-left:1px solid var(--edge);
+}

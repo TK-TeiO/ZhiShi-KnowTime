@@ -1,6 +1,11 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { rememberPicture } from "./studyPages";
-import { serviceArgs } from "./serviceConfig";
+import {
+  serviceArgs,
+  serviceName,
+  threadService,
+  type ServiceConfig,
+} from "./serviceConfig";
 import { call, type Data } from "./model";
 import {
   activeChat,
@@ -41,11 +46,19 @@ export function useChats(
   const book = d.chat,
     current = activeChat(book);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [pendingId, setPending] = useState("");
-  const sending = useRef(false);
+  // 同步占用会话，拦下同一次渲染里的双击。React 只读取不可变的快照。
+  const active = useRef(new Map<string, string>());
+  const [pending, setPending] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
   const draft = drafts[current.id] ?? empty;
-  const busy = !!pendingId;
-  const waiting = pendingId === current.id;
+  const waiting = pending.has(current.id);
+  const service = threadService(d, current);
+  function mark(id: string, label?: string) {
+    if (label === undefined) active.current.delete(id);
+    else active.current.set(id, label);
+    setPending(new Map(active.current));
+  }
   function edit(change: Partial<Draft>, id = current.id) {
     setDrafts((all) => ({
       ...all,
@@ -65,6 +78,34 @@ export function useChats(
   function changeThread(id: string, fields: Partial<Omit<Thread, "id">>) {
     changeBook((b) => updateChat(b, id, fields));
   }
+  function configureDefaults(change: Partial<ServiceConfig>) {
+    if (
+      change.endpoint !== undefined &&
+      change.endpoint !== ref.current.endpoint
+    ) {
+      // 自定义服务只有一个共享地址，换地址后不能再沿用旧接口的会话模型名。
+      const latest = ref.current.chat;
+      patch({
+        ...change,
+        chat: {
+          ...latest,
+          threads: latest.threads.map((t) =>
+            t.apiModel === undefined ? t : { ...t, apiModel: undefined },
+          ),
+        },
+      });
+    } else patch(change);
+  }
+  function configure(change: Partial<ServiceConfig>) {
+    if (change.endpoint !== undefined) return configureDefaults(change);
+    if (change.model !== undefined)
+      changeThread(current.id, { apiModel: change.model });
+    if (change.provider !== undefined)
+      changeThread(current.id, {
+        provider: change.provider,
+        ...(change.provider === "api" ? { apiModel: service.model } : {}),
+      });
+  }
   function open(id: string) {
     changeBook((b) =>
       b.threads.some((t) => t.id === id) ? { ...b, selected: id } : b,
@@ -77,6 +118,8 @@ export function useChats(
         !t.pinned &&
         !t.title &&
         !t.messages.length &&
+        !t.provider &&
+        t.apiModel === undefined &&
         t.folder === folder &&
         !drafts[t.id]?.q &&
         !drafts[t.id]?.image &&
@@ -103,7 +146,7 @@ export function useChats(
     edit({ ...empty, q, shareUntil }, id);
   }
   function remove(id: string) {
-    if (id === pendingId) return;
+    if (active.current.has(id)) return;
     changeBook((b) => removeChat(b, id));
     forget(id);
   }
@@ -115,7 +158,12 @@ export function useChats(
     [current.messages],
   );
   async function send(plan: ReturnType<typeof buildPrompt>) {
-    if (sending.current || !draft.q.trim() || !plan.prompt || current.archived)
+    if (
+      active.current.has(current.id) ||
+      !draft.q.trim() ||
+      !plan.prompt ||
+      current.archived
+    )
       return;
     const id = current.id,
       before = current.messages,
@@ -127,13 +175,19 @@ export function useChats(
       ...(draft.image ? { imageAttached: true } : {}),
     };
     const messages = [...before, question];
-    sending.current = true;
-    setPending(id);
-    changeThread(id, { messages, updated: question.at });
+    const route = serviceArgs("chat", service, token);
+    const serviceLabel = serviceName(service.provider, service);
+    mark(id, serviceLabel);
+    changeThread(id, {
+      messages,
+      updated: question.at,
+      provider: service.provider,
+      ...(service.provider === "api" ? { apiModel: service.model } : {}),
+    });
     edit(empty);
     try {
       const text = await call<string>("ask", {
-        ...serviceArgs("chat", d, token),
+        ...route,
         prompt: plan.prompt,
         image: draft.image,
       });
@@ -147,6 +201,7 @@ export function useChats(
             role: "assistant",
             text,
             at,
+            serviceLabel,
             action: plan.action,
             noteOmitted: plan.noteOmitted,
           },
@@ -155,18 +210,19 @@ export function useChats(
       });
     } catch (e) {
       changeThread(id, { messages: before, updated });
-      edit({ ...draft, error: String(e) }, id);
+      edit({ ...draft, error: serviceLabel + " · " + String(e) }, id);
     } finally {
-      sending.current = false;
-      setPending("");
+      mark(id);
     }
   }
   return {
     book,
     current,
-    busy,
+    pending,
     waiting,
-    pendingId,
+    service,
+    configure,
+    configureDefaults,
     draft,
     drafts,
     turns,

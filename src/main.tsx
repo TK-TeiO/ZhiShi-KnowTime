@@ -215,7 +215,7 @@ function App({ initial }: { initial: Data }) {
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
   const chats = useChats(d, ref, patch, key);
-  const { busy } = chats;
+  const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
   const attach = (image: string) => chats.edit({ image, error: "" });
   const sideOpen = page === 1 ? !chatHidden : drawer;
@@ -651,8 +651,8 @@ function App({ initial }: { initial: Data }) {
   }
   const services = {
     d,
-    busy,
-    patch,
+    busy: false,
+    patch: chats.configureDefaults,
     token: key,
     setToken: secret,
     clearError: () => fail(""),
@@ -971,7 +971,13 @@ function App({ initial }: { initial: Data }) {
               values={values}
               reference={reference}
               portrait={<Portrait look={look} />}
-              services={<Services {...services} />}
+              services={
+                <Services
+                  {...services}
+                  d={chats.service}
+                  patch={chats.configure}
+                />
+              }
               screenshot={screenshot}
               screen={screen}
               review={review}

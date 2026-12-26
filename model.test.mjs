@@ -936,6 +936,7 @@ import {
   defaultService,
   petFrames,
   serviceArgs,
+  threadService,
 } from "./src/serviceConfig.ts";
 
 test("旧版问答配置不自动成为桌宠服务，密钥和模型按用途传入", () => {
@@ -1391,4 +1392,43 @@ test("创建与追加计划均在确认前指出第一处错误，改正后保�
   }
   assert.match(previewError(rows, { ...create, title: "已存在" }), /同名/);
   assert.match(previewError(rows, { ...append, parentValid: false }), /上级/);
+});
+
+test("模型按会话选择，已发请求、旧对话默认值和分支相互独立", () => {
+  const defaults = {
+    provider: "codex",
+    model: "default-model",
+    endpoint: "https://study.example/chat",
+  };
+  const parent = {
+    id: "a",
+    messages: [{ role: "assistant", text: "回答" }],
+    provider: "api",
+    apiModel: "one",
+  };
+  const child = forkChat(parent, 0);
+  const sent = serviceArgs("chat", threadService(defaults, parent), "sample");
+  parent.provider = "deepseek";
+  defaults.model = "two";
+  assert.equal(sent.model, "one");
+  assert.equal(sent.provider, "api");
+  assert.equal(threadService(defaults, child).model, "one");
+  assert.equal(threadService(defaults, child).provider, "api");
+  assert.equal(threadService(defaults, {}).provider, "codex");
+  assert.equal(threadService(defaults, {}).model, "two");
+  const next = serviceArgs("chat", threadService(defaults, parent), "sample");
+  assert.deepEqual(
+    [next.key, next.provider, next.endpoint, next.model],
+    ["", "deepseek", "", ""],
+  );
+  assert(!JSON.stringify(child).includes("sample"));
+});
+test("发送历史不含本地的响应服务名", () => {
+  const turns = contextTurns([
+    { role: "user", text: "题目" },
+    { role: "assistant", text: "回答", serviceLabel: "local-service-example" },
+  ]);
+  const request = buildPrompt(turns, "追问", "");
+  assert.equal(request.count, 2);
+  assert(!request.prompt.includes("local-service-example"));
 });

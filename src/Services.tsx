@@ -193,7 +193,7 @@ export function Services({
               />
             </label>
             <label>
-              模型名称
+              {settings ? "模型名称" : "模型名称（仅当前对话）"}
               <input
                 disabled={locked}
                 value={d.model}
@@ -231,7 +231,7 @@ export function Services({
           {pet ? busy
             ? "正在使用这套服务。请先停止实时陪伴，再更换服务或密钥。"
             : "用于实时陪伴的语音对话和手动提问。密钥独立，切换造型不会改变服务。"
-            : "用于知识问答、计划拆解和复盘。也可在知识问答顶部快速切换。"}
+            : "这里设置新对话的默认服务。已选过模型的对话会保留各自的选择。"}
         </p>
         {prefs()}
         {pet && (active === "api" || active === "deepseek") && (
@@ -258,6 +258,7 @@ export function Services({
         <button
           type="button"
           className="servicePick"
+          title="切换当前对话的模型，对下一次发送生效"
           aria-label={"切换问答服务，当前为 " + name(d.provider, d)}
           disabled={locked}
           ref={trigger}
@@ -329,7 +330,7 @@ export function Services({
             </header>
             {prefs()}
             <footer>
-              <small>切换配置页不会改变当前问答服务。</small>
+              <small>{active === "api" ? "接口地址和密钥由知识问答共用，模型名称按对话保存。" : "切换配置页不会改变当前问答服务。"}</small>
               <button onClick={() => dialog.current?.close()}>完成</button>
             </footer>
           </div>

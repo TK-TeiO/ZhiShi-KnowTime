@@ -100,7 +100,8 @@ export function ChatSpace({
   suggest,
   review,
 }: Props) {
-  const { current, draft, edit, waiting, busy } = chats;
+  const { current, draft, edit, waiting } = chats;
+  const answering = chats.pending.get(current.id);
   const { q, shareUntil, image, error, includeHistory } = draft;
   const share = !!shareUntil;
   const { messages } = current;
@@ -289,8 +290,7 @@ export function ChatSpace({
     return () => window.removeEventListener("keydown", key);
   }, []);
   function send() {
-    if (!q.trim() || busy || plan.tooLarge || noNoteContext || !editable)
-      return;
+    if (!q.trim() || plan.tooLarge || noNoteContext || !editable) return;
     searchFor("");
     toggleScope(false);
     setAway(false);
@@ -337,6 +337,11 @@ export function ChatSpace({
                 <div className="assistant-name">
                   <Sparkles />
                   学习伙伴
+                  {m.serviceLabel && (
+                    <small className="chat-model" title={m.serviceLabel}>
+                      {m.serviceLabel}
+                    </small>
+                  )}
                 </div>
               )}
               <div className={mine ? "me" : "answer"}>
@@ -541,7 +546,10 @@ export function ChatSpace({
                 {waiting && (
                   <div className="chat-wait" role="status">
                     <Sparkles />
-                    正在思考<span>…</span>
+                    <span className="chat-model" title={answering}>
+                      {answering}
+                    </span>
+                    正在回答…
                   </div>
                 )}
               </div>
@@ -698,7 +706,7 @@ export function ChatSpace({
                     title="发送 (Enter)"
                     aria-label="发送"
                     disabled={
-                      busy || !q.trim() || plan.tooLarge || noNoteContext
+                      waiting || !q.trim() || plan.tooLarge || noNoteContext
                     }
                     onClick={send}
                   >
@@ -707,10 +715,8 @@ export function ChatSpace({
                 </div>
               </div>
               <div className="context-line">
-                {busy && !waiting ? (
-                  <button onClick={() => choose(chats.pendingId)}>
-                    另一段对话正在回答，点击查看
-                  </button>
+                {waiting ? (
+                  <span role="status">切换模型仅对下一条提问生效</span>
                 ) : plan.tooLarge ? (
                   <span className="thread-error">
                     本次问题或资料过长，请精简文字或取消附加资料。
@@ -719,27 +725,24 @@ export function ChatSpace({
                   <>
                     <button
                       className={includeHistory && omitted ? "clipped" : ""}
-                      disabled={waiting}
                       aria-expanded={showScope}
                       onClick={() => toggleScope(!showScope)}
                       title="调整发送范围"
                     >
                       <MessagesSquare />
-                      {waiting
-                        ? "正在等待回答"
-                        : !messages.length
-                          ? "新对话"
-                          : !includeHistory
-                            ? "仅本次问题"
-                            : !plan.count
-                              ? "未带入历史 · 共 " + omitted + " 条"
-                              : omitted
-                                ? "带上最近 " +
-                                  plan.count +
-                                  " 条，已省略 " +
-                                  omitted +
-                                  " 条"
-                                : "带上当前会话 " + plan.count + " 条历史"}
+                      {!messages.length
+                        ? "新对话"
+                        : !includeHistory
+                          ? "仅本次问题"
+                          : !plan.count
+                            ? "未带入历史 · 共 " + omitted + " 条"
+                            : omitted
+                              ? "带上最近 " +
+                                plan.count +
+                                " 条，已省略 " +
+                                omitted +
+                                " 条"
+                              : "带上当前会话 " + plan.count + " 条历史"}
                       <ChevronDown />
                     </button>
                     {noNoteContext ? (
