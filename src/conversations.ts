@@ -20,6 +20,7 @@ export type Thread = {
   archived?: boolean;
   provider?: string;
   apiModel?: string;
+  bookmarks?: number[];
 };
 export type Folder = { id: string; name: string };
 export type ChatBook = {
@@ -76,9 +77,16 @@ export function updateChat(
   id: string,
   fields: Partial<Omit<Thread, "id">>,
 ): ChatBook {
-  const threads = book.threads.map((t) =>
-    t.id === id ? { ...t, ...fields } : t,
-  );
+  const threads = book.threads.map((t) => {
+    if (t.id !== id) return t;
+    const next = { ...t, ...fields };
+    if (fields.messages && next.bookmarks) {
+      next.bookmarks = next.bookmarks.filter(
+        (i) => next.messages[i]?.role === "user",
+      );
+    }
+    return next;
+  });
   const next = { ...book, threads };
   return fields.archived && id === book.selected ? selectNext(next) : next;
 }
@@ -100,6 +108,7 @@ export function forkChat(t: Thread, index: number): Thread {
     ...newThread(t.folder),
     provider: t.provider,
     apiModel: t.apiModel,
+    bookmarks: t.bookmarks?.filter((i) => i <= index),
     title: "分支 · " + headline(t).slice(0, 55),
     messages: t.messages.slice(0, index + 1),
   };

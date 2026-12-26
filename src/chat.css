@@ -407,6 +407,7 @@ main.chat-main {
   min-height: 0;
   height: 100%;
   padding: 0 var(--gutter);
+  overflow-anchor: none;
   overscroll-behavior: contain;
   overflow: auto;
   scrollbar-color: var(--edge) transparent;
@@ -536,34 +537,164 @@ main.chat-main {
   width: 15px;
   height: 15px;
 }
-.question-map {
+.qm-wrap {
+  --rail: 35px;
   position: absolute;
-  right: 10px;
+  inset: 0;
+  pointer-events: none;
+  container-type: size;
+  z-index: 2;
+}
+.question-map {
+  position: relative;
   top: 50%;
   transform: translateY(-50%);
-  max-height: 64%;
+  width: var(--rail);
+  max-height: 76%;
   overflow: auto;
   scrollbar-width: none;
-  display: flex;
-  flex-direction: column;
-  padding: 3px;
+  overscroll-behavior: contain;
+  padding: 5px 0;
+  pointer-events: auto;
 }
 .question-map button {
-  padding: 5px 3px;
-  min-height: 13px;
-  justify-content: end;
-  border-radius: 4px;
-  width: 24px;
+  display: flex;
+  padding: 0 0 0 9px;
+  align-items: center;
+  justify-content: start;
+  height: 17px;
+  width: 100%;
+  border-radius: 3px;
 }
 .question-map i {
   height: 2px;
   border-radius: 3px;
-  width: 10px;
-  background: var(--tint);
+  width: 9px;
+  background: color-mix(in srgb, var(--muted) 37%, transparent);
+  transition:
+    width 0.14s,
+    background-color 0.14s;
 }
-.question-map button:hover i {
-  width: 18px;
+.question-map button[data-marked] i {
+  width: 14px;
   background: var(--green);
+}
+.question-map button[data-marked] i::after {
+  content: "";
+  display: block;
+  width: 5px;
+  height: 5px;
+  transform: translate(-2px, -1.5px);
+  background: inherit;
+  border-radius: 50%;
+}
+.question-map button[aria-current] i,
+.question-map button[data-peek] i {
+  width: calc(100% - 4px);
+  background: var(--ink);
+  height: 3px;
+}
+.question-map button[data-peek] i {
+  background: var(--green);
+}
+.qm-preview {
+  pointer-events: auto;
+  position: absolute;
+  left: calc(var(--rail) - 1px);
+  transform: translateY(-50%);
+  width: min(352px, 100cqw - var(--rail) - 16px);
+  padding-left: 5px;
+}
+.qm-card {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  box-shadow:
+    0 4px 8px #19322c08,
+    0 12px 32px #1329391c;
+  padding: 10px 14px 13px;
+  max-height: calc(100cqh - 8px);
+  overflow: auto;
+}
+.qm-tally {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 3px;
+}
+.qm-tally button {
+  width: 27px;
+  height: 26px;
+  padding: 4px;
+  color: var(--muted);
+  border-radius: 7px;
+}
+.qm-tally svg,
+.qm-open svg {
+  width: 16px;
+  height: 16px;
+}
+.qm-tally button[aria-pressed="true"],
+.qm-tally button:hover,
+.message-actions button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--green);
+}
+.qm-card .qm-open {
+  position: relative;
+  display: block;
+  text-align: left;
+  width: 100%;
+  color: var(--ink);
+  padding: 0 21px 0 0;
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: normal;
+}
+.qm-open strong,
+.qm-open span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.qm-open span {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.qm-open svg {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 8px);
+  color: var(--muted);
+}
+.qm-open:hover strong,
+.qm-open:hover svg {
+  color: var(--green);
+}
+.chat-reading .new-reply {
+  gap: 6px;
+  border-radius: 24px;
+  width: auto;
+  font-size: 13px;
+  font-weight: 600;
+  height: 36px;
+  padding: 0 15px;
+  color: var(--green);
+}
+.new-reply svg {
+  width: 16px;
+  height: 16px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .question-map i {
+    transition: none;
+  }
 }
 .to-bottom {
   position: absolute;
@@ -762,8 +893,11 @@ main.chat-main {
   .chat-bottom {
     width: calc(100% - 46px);
   }
-  .question-map {
-    display: none;
+  .qm-wrap {
+    --rail: 23px;
+  }
+  .question-map button {
+    padding-left: 4px;
   }
   .chat-bottom .composer .row {
     gap: 4px;
@@ -816,16 +950,16 @@ main.chat-main {
 }
 
 .chat-model {
-  display:inline-block;
-  max-width:min(38vw, 280px);
-  overflow:hidden;
-  white-space:nowrap;
-  text-overflow:ellipsis;
+  display: inline-block;
+  max-width: min(38vw, 280px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .assistant-name .chat-model {
-  color:var(--muted);
-  font-size:12px;
-  font-weight:400;
-  padding-left:9px;
-  border-left:1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  padding-left: 9px;
+  border-left: 1px solid var(--edge);
 }

@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   Play,
+  Bookmark,
   ArrowDown,
   ArrowUp,
   ArchiveRestore,
@@ -35,6 +36,8 @@ import { buildPrompt, matchingMessages } from "./conversations";
 import type { Chats } from "./useChats";
 import { brief, clock, date } from "./model";
 import { inform } from "./PromptHost";
+import { QuestionMap } from "./QuestionMap";
+import { useChatReading } from "./useChatReading";
 import "./chat.css";
 
 function CopyMessage({ text }: { text: string }) {
@@ -111,11 +114,16 @@ export function ChatSpace({
   const [finding, find] = useState(false),
     [term, search] = useState(""),
     [cursor, setCursor] = useState(0);
-  const [away, setAway] = useState(!!origin);
   const searchBox = useRef<HTMLInputElement>(null);
   const [jump, setJump] = useState(0);
   const hits = useMemo(() => matchingMessages(current, term), [current, term]);
   const focus = hits[cursor];
+  const { away, unseen, bottom, jumpTo, save } = useChatReading(
+    history,
+    chats.reading,
+    current,
+    focus !== undefined,
+  );
   const plan = useMemo(
     () => buildPrompt(chats.turns, q, reference, includeHistory),
     [chats.turns, q, reference, includeHistory],
@@ -126,7 +134,7 @@ export function ChatSpace({
   const [showScope, toggleScope] = useState(false);
   const editable = !current.archived && !waiting;
   function focusInput() {
-    requestAnimationFrame(() => input.current?.focus());
+    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
   function searchFor(value: string) {
     search(value);
@@ -150,12 +158,17 @@ export function ChatSpace({
   function move(delta: number) {
     if (hits.length) setCursor((cursor + delta + hits.length) % hits.length);
   }
-  function bottom() {
-    const el = history.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-      setAway(false);
-    }
+  function toggleBookmark(index: number) {
+    const marks = current.bookmarks ?? [];
+    chats.changeThread(current.id, {
+      bookmarks: marks.includes(index)
+        ? marks.filter((i) => i !== index)
+        : [...marks, index],
+    });
+  }
+  function follow(index: number) {
+    searchFor("");
+    jumpTo(index, true);
   }
   function view(index: number) {
     document
@@ -163,9 +176,6 @@ export function ChatSpace({
       ?.scrollIntoView({ block: "center" });
   }
 
-  useLayoutEffect(() => {
-    if (focus === undefined) bottom();
-  }, [current.id, jump]);
   useLayoutEffect(() => {
     if (focus === undefined) return;
     view(focus);
@@ -202,13 +212,6 @@ export function ChatSpace({
     };
   }, [current.id, focus, jump, term]);
   useLayoutEffect(() => {
-    const el = history.current;
-    if (!el || away || focus !== undefined) return;
-    const observer = new ResizeObserver(bottom);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [away, focus]);
-  useLayoutEffect(() => {
     if (!origin || origin.threadId !== current.id) return;
     const el = document.getElementById("msg-" + origin.messageIndex);
     if (!el) return;
@@ -218,9 +221,7 @@ export function ChatSpace({
       el.scrollIntoView({
         block: el.offsetHeight > scroller.clientHeight ? "start" : "center",
       });
-      setAway(
-        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 90,
-      );
+      save();
       if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
         el.animate(
           [
@@ -245,10 +246,20 @@ export function ChatSpace({
     const answer = messages[request.index];
     if (!answer || waiting) return;
     actionRequest.current = undefined;
-    if (answer.role !== "assistant") return;
+    // 用户等候时可能已翻到别处，保留回答下方的手动入口。
+    if (answer.role !== "assistant" || away || finding) return;
     if (answer.action === "plan") importPlan(answer.text, true);
     if (answer.action === "note") saveNote(request.index);
-  }, [current.id, messages, waiting, error, importPlan, saveNote]);
+  }, [
+    current.id,
+    messages,
+    waiting,
+    error,
+    importPlan,
+    saveNote,
+    away,
+    finding,
+  ]);
   const priorPending = useRef("");
   useLayoutEffect(() => {
     if (
@@ -260,9 +271,6 @@ export function ChatSpace({
     priorPending.current = waiting ? current.id : "";
   }, [current.id, waiting]);
 
-  useLayoutEffect(() => {
-    if (!away && focus === undefined) bottom();
-  }, [messages, waiting]);
   useLayoutEffect(() => {
     const el = input.current;
     if (el) {
@@ -293,7 +301,6 @@ export function ChatSpace({
     if (!q.trim() || plan.tooLarge || noNoteContext || !editable) return;
     searchFor("");
     toggleScope(false);
-    setAway(false);
     setJump((x) => x + 1);
     if (plan.action)
       actionRequest.current = {
@@ -362,6 +369,21 @@ export function ChatSpace({
                 <MessageBody text={m.text} />
               </div>
               <div className="message-actions">
+                {mine && (
+                  <button
+                    title={
+                      current.bookmarks?.includes(i) ? "取消书签" : "添加书签"
+                    }
+                    aria-pressed={current.bookmarks?.includes(i) ?? false}
+                    onClick={() => toggleBookmark(i)}
+                  >
+                    <Bookmark
+                      fill={
+                        current.bookmarks?.includes(i) ? "currentColor" : "none"
+                      }
+                    />
+                  </button>
+                )}
                 {m.at && <small>{clock(m.at)}</small>}
                 <CopyMessage text={m.text} />
                 {!mine && (
@@ -402,14 +424,7 @@ export function ChatSpace({
           </div>
         );
       }),
-    [messages, focus, today, current.id],
-  );
-  const points = useMemo(
-    () =>
-      messages.flatMap((m, i) =>
-        m.role === "user" ? [{ i, text: m.text }] : [],
-      ),
-    [messages],
+    [messages, focus, today, current.id, current.bookmarks],
   );
   return (
     <div className="chat-space">
@@ -501,14 +516,7 @@ export function ChatSpace({
           </div>
         )}
         <div className="chat-reading">
-          <div
-            className="history"
-            ref={history}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 90);
-            }}
-          >
+          <div className="history" ref={history} onScroll={() => save()}>
             {!messages.length ? (
               <div className="zero">
                 {portrait}
@@ -555,24 +563,33 @@ export function ChatSpace({
               </div>
             )}
           </div>
-          {points.length > 2 && (
-            <div className="question-map" aria-label="按问题跳转">
-              {points.map(({ i, text }, n) => (
-                <button
-                  key={i}
-                  aria-label={"跳到第 " + (n + 1) + " 个问题"}
-                  title={text.slice(0, 110)}
-                  onClick={() => view(i)}
-                >
-                  <i />
-                </button>
-              ))}
-            </div>
-          )}
-          {away && (
-            <button className="to-bottom" title="回到最新消息" onClick={bottom}>
+          <QuestionMap
+            key={current.id}
+            thread={current}
+            history={history}
+            jump={follow}
+            toggle={toggleBookmark}
+            waiting={waiting}
+          />
+          {unseen ? (
+            <button
+              className="to-bottom new-reply"
+              onClick={() => follow(messages.length - 1)}
+            >
               <ArrowDown />
+              查看新回答
             </button>
+          ) : (
+            away && (
+              <button
+                className="to-bottom"
+                aria-label="回到最新消息"
+                title="回到最新消息"
+                onClick={bottom}
+              >
+                <ArrowDown />
+              </button>
+            )
           )}
         </div>
         <div className="chat-bottom">

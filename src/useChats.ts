@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
+import type { ReadPosition } from "./chatReading";
 import { rememberPicture } from "./studyPages";
 import {
   serviceArgs,
@@ -45,6 +46,7 @@ export function useChats(
 ) {
   const book = d.chat,
     current = activeChat(book);
+  const reading = useRef(new Map<string, ReadPosition>());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // 同步占用会话，拦下同一次渲染里的双击。React 只读取不可变的快照。
   const active = useRef(new Map<string, string>());
@@ -147,6 +149,7 @@ export function useChats(
   }
   function remove(id: string) {
     if (active.current.has(id)) return;
+    reading.current.delete(id);
     changeBook((b) => removeChat(b, id));
     forget(id);
   }
@@ -218,6 +221,7 @@ export function useChats(
   return {
     book,
     current,
+    reading: reading.current,
     pending,
     waiting,
     service,

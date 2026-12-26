@@ -1432,3 +1432,53 @@ test("发送历史不含本地的响应服务名", () => {
   assert.equal(request.count, 2);
   assert(!request.prompt.includes("local-service-example"));
 });
+
+import { readingTarget, questionPreview } from "./src/chatReading.ts";
+test("阅读位置按会话恢复，长回答到来时尊重上翻位置", () => {
+  const old = { count: 3, top: 36, atEnd: false, unseen: false };
+  assert.equal(readingTarget(undefined, 2, "assistant"), "answer");
+  assert.equal(readingTarget(old, 3, "user"), "restore");
+  assert.equal(readingTarget(old, 4, "assistant"), "notify");
+  assert.equal(
+    readingTarget({ ...old, atEnd: true }, 4, "assistant"),
+    "answer",
+  );
+  assert.equal(readingTarget(old, 5, "user"), "end");
+  assert.equal(readingTarget(old, 0), "end");
+});
+test("问题导航只预览紧邻的回答，去掉链接地址和互动演示的数据", () => {
+  const q = { role: "user", text: "**例题**" };
+  const a = {
+    role: "assistant",
+    text: '# [答案](https://example.invalid)\n~~~zhishi-steps\n{"title":"示例"}\n~~~',
+  };
+  assert.deepEqual(questionPreview([q, a], 0), {
+    question: "例题",
+    answer: "答案 交互演示",
+  });
+  assert.equal(questionPreview([q, q, a], 0).answer, "");
+});
+test("分支只继承已有问题的书签，清空和发送回滚不留下旧标记", () => {
+  const t = {
+    id: "test",
+    title: "",
+    messages: [
+      { role: "user", text: "一" },
+      { role: "assistant", text: "内容" },
+      { role: "user", text: "二" },
+    ],
+    bookmarks: [0, 2],
+  };
+  assert.deepEqual(forkChat(t, 1).bookmarks, [0]);
+  const b = { threads: [t], selected: t.id, folders: [] };
+  assert.deepEqual(
+    updateChat(b, t.id, { messages: t.messages.slice(0, 2) }).threads[0]
+      .bookmarks,
+    [0],
+  );
+  assert.deepEqual(
+    updateChat(b, t.id, { messages: [] }).threads[0].bookmarks,
+    [],
+  );
+  assert.deepEqual(t.bookmarks, [0, 2]);
+});
