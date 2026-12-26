@@ -5,19 +5,24 @@ export function petTimerKey(
   d: Pick<
     Data,
     | "active"
+    | "logs"
     | "task"
     | "mode"
     | "countdownMinutes"
     | "focusMinutes"
     | "restMinutes"
   >,
+  windowSession = 0,
 ) {
   const a = d.active;
   return JSON.stringify(
     a
-      ? [a.task, a.phase, a.parts[0]?.[0], a.parts.length, a.since]
+      ? [windowSession, a.task, a.phase, a.parts[0]?.[0], a.parts.length, a.since]
       : [
+          windowSession,
           "idle",
+          // Consecutive rounds can have identical settings and task names.
+          d.logs.at(-1)?.id,
           d.task,
           d.mode,
           d.countdownMinutes,

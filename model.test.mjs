@@ -1524,7 +1524,7 @@ test("桌宠位置使用可用屏幕区域，支持负坐标、缩放和拔掉�
   assert.equal(fitPet(null, []), undefined);
 });
 test("计时切换、暂停或进入休息后，桌宠的旧操作不能再生效", () => {
-  const d = { active: null, task: "test" };
+  const d = { active: null, task: "test", logs: [] };
   const a = { task: d.task, since: 1000, parts: [], phase: "focus" };
   const keys = [
     d,
@@ -1532,8 +1532,23 @@ test("计时切换、暂停或进入休息后，桌宠的旧操作不能再生�
     { ...d, active: { ...a, parts: [[1000, 1400]], since: 0 } },
     { ...d, active: { ...a, phase: "rest" } },
     { ...d, active: { ...a, since: 2000 } },
-  ].map(petTimerKey);
+  ].map((state) => petTimerKey(state));
   assert.equal(new Set(keys).size, 5);
+});
+
+test("同一任务下一轮待机和重新唤醒的桌宠都不接收旧窗口的计时操作", () => {
+  const d = { ...blank(), mode: "pomodoro", focusMinutes: 1, restMinutes: 1 };
+  const t = slotTime("2026-12-21", 720);
+  const first = petTimerKey(d, 1);
+  d.active = startTimer(d, d.items[0], t);
+  Object.assign(d, finishTimer(d, t + 60000, true));
+  assert.equal(d.active.phase, "rest");
+  assert.notEqual(petTimerKey(d, 1), petTimerKey(d, 2));
+  Object.assign(d, finishTimer(d, t + 120000, true));
+  assert.equal(d.active, null);
+  assert.notEqual(petTimerKey(d, 1), first);
+  assert.notEqual(petTimerKey(d, 1), petTimerKey(d, 2));
+  assert.equal(sum(d.logs), 60000);
 });
 
 import { previewDeadline, RecentMedia } from "./src/liveMemory.ts";

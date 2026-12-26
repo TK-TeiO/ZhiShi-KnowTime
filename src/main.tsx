@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   getCurrentWindow,
+  getAllWindows,
   PhysicalPosition,
   availableMonitors,
   primaryMonitor,
@@ -224,9 +225,17 @@ function App({ initial }: { initial: Data }) {
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
   const changingPet = useRef(false);
+  const petSession = useRef(0);
   useEffect(() => {
     if (!native) return;
-    const unlisten = listen("pet-closed", () => setPet(false));
+    const unlisten = listen("pet-closed", async () => {
+      // A previous window can finish closing after the new one has opened.
+      const session = petSession.current;
+      const open = await getAllWindows()
+        .then((windows) => windows.some((w) => w.label === "pet"))
+        .catch(() => false);
+      if (!open && petSession.current === session) setPet(false);
+    });
     return () => {
       void unlisten.then((fn) => fn());
     };
@@ -405,7 +414,7 @@ function App({ initial }: { initial: Data }) {
     const sync = () =>
       channel.postMessage({
         petId: look.id,
-        timerKey: petTimerKey(d),
+        timerKey: petTimerKey(d, petSession.current),
         canFinish: !!a && (resting || elapsed(a, now) >= 1000),
         size: d.petSize ?? "medium",
         motion: d.petMotion !== false,
@@ -430,7 +439,7 @@ function App({ initial }: { initial: Data }) {
       if (
         e.data?.type === "timer" &&
         pet &&
-        e.data.key === petTimerKey(ref.current) &&
+        e.data.key === petTimerKey(ref.current, petSession.current) &&
         ref.current.active === a
       ) {
         if (e.data.action === "toggle") toggle();
@@ -480,6 +489,7 @@ function App({ initial }: { initial: Data }) {
         );
         if (!preview.current) throw Error("请允许弹出窗口");
       } else preview.current?.close();
+      petSession.current++;
       setPet(on);
     } catch (e) {
       inform("桌面伙伴操作失败", String(e));
