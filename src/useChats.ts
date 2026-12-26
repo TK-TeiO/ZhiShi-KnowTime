@@ -143,7 +143,13 @@ export function useChats(
       changeThread(id, {
         messages: [
           ...messages,
-          { role: "assistant", text, at, action: plan.action },
+          {
+            role: "assistant",
+            text,
+            at,
+            action: plan.action,
+            noteOmitted: plan.noteOmitted,
+          },
         ],
         updated: at,
       });

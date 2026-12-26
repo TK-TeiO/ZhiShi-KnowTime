@@ -1184,3 +1184,116 @@ test("跨凌晨四点从前半段或后半段横拖得到同一安排，跨年�
     }
   }
 });
+
+test("超长会话在生成笔记时保留省略范围和未发送的原文，不随七日资料再发", () => {
+  const early = [
+    { role: "user", text: "原始错题", imageAttached: true },
+    { role: "assistant", text: "较早的解答" + "长".repeat(51000) },
+    { role: "user", text: "整理为笔记" },
+    { role: "assistant", text: "早期概括".repeat(16000), action: "note" },
+  ];
+  const recent = [
+    { role: "user", text: "近期问题" },
+    { role: "assistant", text: "近期答案" },
+  ];
+  const request = { role: "user", text: "把本对话整理成笔记" };
+  const history = [...early, ...recent];
+  const plan = buildPrompt(contextTurns(history), request.text, "");
+  assert.equal(plan.noteOmitted, 4);
+  assert.equal(plan.count, 2);
+  assert(!plan.prompt.includes("原始错题"));
+  assert(plan.prompt.includes("近期答案"));
+  const response = {
+    role: "assistant",
+    text: "# 复习\n\n这是概括",
+    action: plan.action,
+    noteOmitted: plan.noteOmitted,
+  };
+  const thread = {
+    id: "sample",
+    title: "",
+    messages: [...history, request, response],
+  };
+  const note = collectPages(thread, "2027-01-01", 7);
+  assert.equal(note.document.pages.length, 2);
+  assert.equal(note.document.summaryOmitted, 1);
+  assert.equal(note.document.pages[0].question, "原始错题");
+  assert.equal(note.document.pages[0].missing, true);
+  assert.equal(JSON.parse(JSON.stringify(note)).document.summaryOmitted, 1);
+  assert(!JSON.stringify(sharedNotes([note], [note.day])).includes("原始错题"));
+  assert(
+    !buildPrompt(contextTurns(thread.messages), "继续", "").prompt.includes(
+      "noteOmitted",
+    ),
+  );
+  assert.equal(
+    collectPages(thread, note.day).document.summaryOmitted,
+    undefined,
+  );
+  assert.equal(
+    buildPrompt(contextTurns(history), request.text, "", false).noteOmitted,
+    undefined,
+  );
+  assert.equal(
+    buildPrompt(contextTurns(history), "解释概念", "").noteOmitted,
+    undefined,
+  );
+  assert.equal(
+    buildPrompt(contextTurns(recent), request.text, "").noteOmitted,
+    undefined,
+  );
+});
+test("前一次带图直接记错题的问答仍可再次收录，普通的整理命令不重复入册", () => {
+  const q = {
+    role: "user",
+    text: "帮我把这道错题存进笔记",
+    imageAttached: true,
+  };
+  const a = { role: "assistant", text: "这里是原题讲解", action: "note" };
+  const image = "data:image/png;base64,YWJj";
+  rememberPicture(q, image);
+  const thread = {
+    id: "sample",
+    title: "",
+    messages: [
+      q,
+      a,
+      { role: "user", text: "继续" },
+      { role: "assistant", text: "补充说明" },
+      { role: "user", text: "做成笔记" },
+      { role: "assistant", action: "note", text: "概括" },
+    ],
+  };
+  const one = collectPages(thread, "2027-01-01", 5);
+  const local = collectPages(thread, one.day);
+  for (const note of [one, local]) {
+    assert.deepEqual(
+      note.document.pages.map((p) => p.answer),
+      ["这里是原题讲解", "补充说明"],
+    );
+    assert.equal(note.document.pages[0].picture, image);
+    assert(!JSON.stringify(sharedNotes([note], [note.day])).includes(image));
+  }
+  assert.equal(
+    collectPages(structuredClone(thread), one.day).document.pages[0].missing,
+    true,
+  );
+  assert.equal(
+    collectPages(
+      { id: "t", messages: [{ role: "user", text: "写成一篇笔记" }, a] },
+      one.day,
+    ).document.pages.length,
+    1,
+  );
+});
+test("最近一轮过长时能区分零历史和新对话", () => {
+  const turns = contextTurns([
+    { role: "user", text: "原题" },
+    { role: "assistant", text: "大".repeat(60000) },
+  ]);
+  const plan = buildPrompt(turns, "把本对话整理成笔记", "");
+  assert.equal(plan.count, 0);
+  assert.equal(plan.noteOmitted, 2);
+  assert.equal(plan.tooLarge, false);
+  assert.equal(buildPrompt([], "记录成笔记", "").noteOmitted, undefined);
+});

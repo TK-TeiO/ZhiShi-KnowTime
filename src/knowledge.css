@@ -423,3 +423,35 @@
 .ks-sequence button small {
   flex: none;
 }
+
+.ks-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  background: var(--soft);
+  border-left: 3px solid var(--green);
+  padding: 9px 12px;
+  margin: 4px 0 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  border-radius: 0 10px 10px 0;
+  color: var(--ink);
+}
+.ks-scope span {
+  flex: 1 1 210px;
+}
+.ks-scope button,
+.context-line .ks-local {
+  color: var(--green);
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--mint);
+  font-weight: 600;
+  font-size: 13px;
+}
+.ks-not-sent {
+  color: var(--green);
+  margin-left: 12px;
+}

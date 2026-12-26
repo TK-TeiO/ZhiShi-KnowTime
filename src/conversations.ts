@@ -5,6 +5,8 @@ export type Message = {
   at?: number;
   imageAttached?: boolean;
   action?: "plan" | "note";
+  // AI 整理时因请求长度未发送的开头消息数，只在本机记录。
+  noteOmitted?: number;
 };
 export type Thread = {
   id: string;
@@ -138,7 +140,7 @@ function instructions(q: string, action?: Message["action"]) {
   if (action === "plan")
     return "请把对话中最近确定的学习计划整理成计划书预览。首行 # 计划书名称，按科目、阶段到可执行任务分层。随后仅用 Markdown 无序列表，每级缩进两个空格，每行 - 任务名 | 分钟数 | YYYY-MM-DD，未知时用 - 占位。保留用户明确的时长与日期，不重复根标题。用户确认后才写入，不声称已经保存。";
   if (action === "note")
-    return "请整理当前对话为可复习的笔记，首行 # 简短标题。按要点、原题与解法、易错原因、下次自测组织 Markdown，根据实际材料取舍。不要虚构截图内容和错因。原问答与可用原图会由知时单独附上，不用复制整段对话。用户确认后才保存。";
+    return "仅根据本次实际提供的内容整理为可复习的笔记，不声称涵盖了所有历史，首行 # 简短标题。按要点、原题与解法、易错原因、下次自测组织 Markdown，根据实际材料取舍。不要虚构截图内容和错因。原问答与可用原图会由知时单独附上，不用复制整段对话。用户确认后才保存。";
   if (/计划|规划|安排/.test(q))
     return "制定学习计划时若用户未指定格式，请以 # 计划书名称 开头，按科目、阶段和行动分层，使用每级缩进两个空格的 Markdown 列表，每行 - 任务名 | 分钟数 | YYYY-MM-DD。未知字段用 - 代替。";
   return "";
@@ -184,6 +186,15 @@ export function buildPrompt(
   }
   return {
     action: action === "note" && !includeHistory ? undefined : action,
+    noteOmitted:
+      action === "note" &&
+      includeHistory &&
+      parts.length < turns.length &&
+      remaining >= 0
+        ? turns
+            .slice(parts.length)
+            .reduce((total, turn) => total + turn.count, 0)
+        : undefined,
     prompt: remaining < 0 ? "" : prefix + parts.reverse().join("") + suffix,
     count,
     tooLarge: remaining < 0,

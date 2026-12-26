@@ -33,6 +33,7 @@ export function StudyReader({
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
+  const omitted = doc.summaryOmitted ?? 0;
   const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
   const missing = doc.pages.filter((p) => p.missing).length;
   const invalid =
@@ -162,6 +163,11 @@ export function StudyReader({
               <>
                 <small>
                   问答 {index + 1} / {doc.pages.length}
+                  {index < omitted && (
+                    <span className="ks-not-sent">
+                      本次 AI 整理未带入这组问答
+                    </span>
+                  )}
                 </small>
                 {editing ? (
                   <textarea
@@ -225,6 +231,17 @@ export function StudyReader({
                   placeholder="填写标题"
                   onChange={(e) => setDoc({ ...doc, title: e.target.value })}
                 />
+                {omitted > 0 && (
+                  <div role="note" className="ks-scope">
+                    <span>
+                      对话较长，前 {omitted} 组原始问答未随本次 AI
+                      整理请求发送，仍保留在左侧目录中。
+                    </span>
+                    <button type="button" onClick={() => select(0)}>
+                      查看原文
+                    </button>
+                  </div>
+                )}
                 {editing ? (
                   <>
                     <input

@@ -120,6 +120,8 @@ export function ChatSpace({
     [chats.turns, q, reference, includeHistory],
   );
   const omitted = messages.length - plan.count;
+  const noNoteContext =
+    !!plan.noteOmitted && plan.count === 0 && !image && !share;
   const [showScope, toggleScope] = useState(false);
   const editable = !current.archived && !waiting;
   function focusInput() {
@@ -287,7 +289,8 @@ export function ChatSpace({
     return () => window.removeEventListener("keydown", key);
   }, []);
   function send() {
-    if (!q.trim() || busy || plan.tooLarge || !editable) return;
+    if (!q.trim() || busy || plan.tooLarge || noNoteContext || !editable)
+      return;
     searchFor("");
     toggleScope(false);
     setAway(false);
@@ -345,6 +348,12 @@ export function ChatSpace({
                       : "已附图片 · 原图未保存"}
                   </small>
                 )}
+                {m.noteOmitted ? (
+                  <div className="ks-scope">
+                    本次 AI 整理未带入最早的 {m.noteOmitted}{" "}
+                    条历史消息。保存笔记时仍可查看原问答。
+                  </div>
+                ) : null}
                 <MessageBody text={m.text} />
               </div>
               <div className="message-actions">
@@ -688,7 +697,9 @@ export function ChatSpace({
                     aria-keyshortcuts="Enter"
                     title="发送 (Enter)"
                     aria-label="发送"
-                    disabled={busy || !q.trim() || plan.tooLarge}
+                    disabled={
+                      busy || !q.trim() || plan.tooLarge || noNoteContext
+                    }
                     onClick={send}
                   >
                     <ArrowUp />
@@ -720,22 +731,36 @@ export function ChatSpace({
                           ? "新对话"
                           : !includeHistory
                             ? "仅本次问题"
-                            : omitted
-                              ? "带上最近 " +
-                                plan.count +
-                                " 条，已省略 " +
-                                omitted +
-                                " 条"
-                              : "带上当前会话 " + plan.count + " 条历史"}
+                            : !plan.count
+                              ? "未带入历史 · 共 " + omitted + " 条"
+                              : omitted
+                                ? "带上最近 " +
+                                  plan.count +
+                                  " 条，已省略 " +
+                                  omitted +
+                                  " 条"
+                                : "带上当前会话 " + plan.count + " 条历史"}
                       <ChevronDown />
                     </button>
-                    <small>
-                      {plan.action === "plan"
-                        ? "回答后预览新计划书，确认后添加"
-                        : plan.action === "note"
-                          ? "AI 整理后预览笔记，确认后保存"
-                          : "截图仅本次发送，存入笔记后可保留"}
-                    </small>
+                    {noNoteContext ? (
+                      <button
+                        className="ks-local"
+                        onClick={collect}
+                        title="整段问答保留在本机，不发起 AI 请求"
+                      >
+                        最近一轮过长，直接整理到本机
+                      </button>
+                    ) : (
+                      <small>
+                        {plan.action === "plan"
+                          ? "回答后预览新计划书，确认后添加"
+                          : plan.action === "note"
+                            ? plan.noteOmitted
+                              ? "AI 仅整理本次发送的内容，原问答仍可保存"
+                              : "AI 整理后预览笔记，确认后保存"
+                            : "截图仅本次发送，存入笔记后可保留"}
+                      </small>
+                    )}
                   </>
                 )}
                 {showScope && (

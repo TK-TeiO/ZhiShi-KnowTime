@@ -12,6 +12,8 @@ export type StudyDocument = {
   title: string;
   section: string;
   pages: StudyPage[];
+  // 原始问答按时间排列，前几页只留在本机，不参与本次 AI 提炼。
+  summaryOmitted?: number;
 };
 
 // 消息对象只在当前运行中持有原图。序列化对话、历史上下文和复盘资料时都不包含缓存。
@@ -41,6 +43,9 @@ export function collectPages(
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
   if (summary && summary.role !== "assistant") return;
   const pages: StudyPage[] = [];
+  let summaryOmitted = 0;
+  const boundary =
+    !single && summary?.action === "note" ? (summary.noteOmitted ?? 0) : 0;
   const end =
     summaryIndex === undefined
       ? thread.messages.length
@@ -55,11 +60,16 @@ export function collectPages(
     if (message.role !== "assistant") continue;
     if (
       (single && i !== summaryIndex) ||
-      (!single && message.action === "note")
+      // 只合并整理指令产生的重复摘要，保留首篇和用户附图的独立错题。
+      (!single &&
+        message.action === "note" &&
+        pages.length > 0 &&
+        !question?.imageAttached)
     ) {
       question = undefined;
       continue;
     }
+    if (i < boundary) summaryOmitted++;
     const picture = question && pictureFor(question);
     pages.push({
       question: question?.text || "回答 " + (i + 1),
@@ -111,6 +121,7 @@ export function collectPages(
         ? "错题本"
         : "学习笔记",
       pages,
+      ...(summaryOmitted ? { summaryOmitted } : {}),
     },
   };
 }
