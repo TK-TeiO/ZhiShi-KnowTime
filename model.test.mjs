@@ -111,3 +111,91 @@ test("周历只统计安排内本任务和后代的有效计时，重叠去重",
     0,
   );
 });
+
+import {
+  calendarLogs,
+  periodRange,
+  summarize,
+  rangeIssue,
+} from "./src/review.ts";
+test("本周从周一算到今天，支持跨年、周日与闰年", () => {
+  assert.deepEqual(periodRange("week", "2027-01-03"), {
+    from: "2026-12-28",
+    to: "2027-01-03",
+  });
+  assert.equal(periodRange("week", "2027-01-04").from, "2027-01-04");
+  assert.equal(periodRange("month", "2024-02-29").from, "2024-02-01");
+  assert.equal(periodRange("today", "2024-02-29").from, "2024-02-29");
+});
+test("区间包含两端、未计时日算入日均，跨午夜计时与小时分布不重不漏", () => {
+  const begin = new Date(2026, 11, 20, 23, 45).getTime();
+  const logs = calendarLogs([
+    {
+      id: "a",
+      task: "reading",
+      title: "阅读",
+      start: begin,
+      end: begin + 90 * 60000,
+    },
+  ]);
+  const day = "2026-12-21";
+  const stats = summarize(logs, [{ day }, { day: "2026-12-23" }], {
+    from: day,
+    to: "2026-12-22",
+  });
+  assert.equal(stats.count, 2);
+  assert.equal(stats.notes, 1);
+  assert.equal(stats.total, 75 * 60000);
+  assert.equal(stats.mean, 37.5 * 60000);
+  assert.equal(stats.active, 1);
+  assert.equal(stats.parts, 1);
+  assert.equal(stats.longest, 75 * 60000);
+  const one = summarize(logs, [], { from: day, to: day });
+  assert.equal(one.bins.length, 24);
+  assert.deepEqual(
+    one.bins.slice(0, 2).map((b) => b.ms),
+    [3600000, 900000],
+  );
+  assert.equal(
+    one.bins.reduce((s, x) => s + x.ms, 0),
+    one.total,
+  );
+  const all = summarize(logs, [], { from: "2026-12-20", to: day });
+  assert.equal(all.total, 90 * 60000);
+  assert.equal(all.tasks.length, 1);
+});
+test("自定义区间检测空白、日历无效、逆序和未来日期", () => {
+  for (const [from, to] of [
+    ["", "2026-12-21"],
+    ["2025-02-29", "2025-03-01"],
+    ["2026-12-23", "2026-12-21"],
+    ["2026-12-20", "2026-12-27"],
+  ]) {
+    assert.ok(rangeIssue({ from, to }, "2026-12-26"));
+  }
+  assert.equal(
+    rangeIssue({ from: "2026-12-26", to: "2026-12-26" }, "2026-12-26"),
+    "",
+  );
+});
+test("长区间按组统计，最后一天不遗漏，多个自由专注事项独立列出", () => {
+  const end = +new Date(2026, 11, 31, 19);
+  const entries = ["复习", "阅读"].map((title, i) => ({
+    task: "base",
+    title,
+    start: end + i * 3600000,
+    end: end + (i + 1) * 3600000,
+  }));
+  const stats = summarize(entries, [], {
+    from: "2026-01-01",
+    to: "2026-12-31",
+  });
+  assert.ok(stats.bins.length <= 31);
+  assert.equal(stats.bins.at(-1).ms, 7200000);
+  assert.equal(stats.tasks.length, 2);
+  assert.equal(stats.count, 365);
+  assert.equal(
+    summarize([], [], { from: "2026-12-31", to: "2026-12-31" }).mean,
+    0,
+  );
+});

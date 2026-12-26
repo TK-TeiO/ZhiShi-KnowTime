@@ -533,23 +533,6 @@ footer {
   color: var(--muted);
   margin: 9px 0 14px;
 }
-.chart {
-  display: flex;
-  justify-content: space-between;
-}
-.chart button {
-  width: 14%;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-.chart button div {
-  width: 32%;
-  background: var(--tint, #78b39c);
-  border-radius: 5px;
-}
-.chart button:last-child div {
-  background: var(--green);
-}
 .tabs {
   margin: 16px 0;
   flex-wrap: wrap;

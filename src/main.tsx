@@ -55,6 +55,7 @@ import { scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, Dictation, TimerControls } from "./Controls";
 import "./workspace.css";
+import { ReviewStats } from "./ReviewStats";
 
 const withPet = import.meta.env.MODE !== "lite";
 const isPet = withPet && location.hash === "#pet";
@@ -216,7 +217,7 @@ function App({ initial }: { initial: Data }) {
     return () => clearTimeout(timer);
   }, [notice]);
   const live = a ? split(a, now) : [],
-    all = [...d.logs, ...live];
+    all = live.length ? [...d.logs, ...live] : d.logs;
   const forDay = (day: string) =>
     all.filter((t) => date(new Date(t.start)) === day);
   const total = (id: string) => {
@@ -421,6 +422,20 @@ function App({ initial }: { initial: Data }) {
     r.onload = () => attach(String(r.result));
     r.readAsDataURL(f);
   }
+  const selectDay = React.useCallback(
+    (next: string, scroll = false) => {
+      if (!next || next > today || next.length !== 10) return;
+      view(next);
+      pick(0);
+      if (scroll)
+        requestAnimationFrame(() =>
+          document
+            .getElementById("dailyDetails")
+            ?.scrollIntoView({ block: "start" }),
+        );
+    },
+    [today],
+  );
   function review() {
     permit(true);
     query(
@@ -878,7 +893,11 @@ function App({ initial }: { initial: Data }) {
                       <button onClick={suggest} disabled={busy}>
                         拆解学习计划
                       </button>
-                      <button onClick={review} disabled={busy}>
+                      <button
+                        title={"复盘截至 " + day + " 的最近七天"}
+                        onClick={review}
+                        disabled={busy}
+                      >
                         复盘近七天
                       </button>
                     </div>
@@ -982,70 +1001,41 @@ function App({ initial }: { initial: Data }) {
           )}
 
           {page === 2 && (
-            <div className="review">
-              <section>
+            <div className="review rv-page">
+              <ReviewStats
+                today={today}
+                day={day}
+                all={all}
+                notes={d.notes}
+                items={d.items}
+                onDay={selectDay}
+              />
+              <section className="rv-details" id="dailyDetails">
                 <header>
-                  <h2>七日专注</h2>
-                  <button onClick={() => view(shift(day, -1))}>
-                    <ChevronLeft />
-                  </button>
-                  <input
-                    aria-label="选择日期"
-                    type="date"
-                    max={today}
-                    value={day}
-                    onChange={(e) =>
-                      e.target.value &&
-                      e.target.value <= today &&
-                      view(e.target.value)
-                    }
-                  />
-                  <button
-                    disabled={day >= today}
-                    onClick={() => view(shift(day, 1))}
-                  >
-                    <ChevronRight />
-                  </button>
-                  <button onClick={() => view(today)}>今天</button>
-                </header>
-                <div className="metrics">
-                  <div>
-                    <small>合计专注</small>
-                    <b>{brief(values.reduce((s, x) => s + x, 0))}</b>
-                  </div>
-                  <div>
-                    <small>有计时的天数</small>
-                    <b>{values.filter(Boolean).length} 天</b>
-                  </div>
-                  <div>
-                    <small>总结与笔记</small>
-                    <b>
-                      {d.notes.filter((n) => days.includes(n.day)).length} 篇
-                    </b>
-                  </div>
-                </div>
-                <div className="chart">
-                  {days.map((s, i) => (
-                    <button key={s} onClick={() => view(s)}>
-                      <small>{brief(values[i])}</small>
-                      <div
-                        style={{
-                          height: Math.max(
-                            4,
-                            (values[i] * 98) / Math.max(1, ...values),
-                          ),
-                        }}
-                      />
-                      <small>{s.slice(5).replace("-", "/")}</small>
+                  <h2>当日明细 · {brief(values[6])}</h2>
+                  <div className="rv-daybar">
+                    <button
+                      aria-label="前一天"
+                      onClick={() => selectDay(shift(day, -1))}
+                    >
+                      <ChevronLeft />
                     </button>
-                  ))}
-                </div>
-              </section>
-              <section>
-                <header>
-                  <h2>
-                    {day} · {brief(values[6])}
-                  </h2>
+                    <input
+                      aria-label="选择日期"
+                      type="date"
+                      max={today}
+                      value={day}
+                      onChange={(e) => selectDay(e.target.value)}
+                    />
+                    <button
+                      aria-label="后一天"
+                      disabled={day >= today}
+                      onClick={() => selectDay(shift(day, 1))}
+                    >
+                      <ChevronRight />
+                    </button>
+                    <button onClick={() => selectDay(today)}>今天</button>
+                  </div>
                   <button onClick={review} disabled={busy}>
                     <Sparkles />
                     AI 复盘
@@ -1055,15 +1045,21 @@ function App({ initial }: { initial: Data }) {
                     写总结
                   </button>
                 </header>
-                {forDay(day).map((l) => (
-                  <div key={l.id} className="log">
-                    <small>
-                      {clock(l.start)} – {clock(l.end)}
-                    </small>
-                    <strong>{l.title}</strong>
-                    {brief(l.end - l.start)}
-                  </div>
-                ))}
+                {!forDay(day).length && (
+                  <p className="rv-nodata">当天还没有专注时段。</p>
+                )}
+                {forDay(day)
+                  .sort((x, y) => x.start - y.start)
+                  .map((l) => (
+                    <div key={l.id} className="log">
+                      <small>
+                        {clock(l.start)} –{" "}
+                        {date(new Date(l.end)) !== day ? "24:00" : clock(l.end)}
+                      </small>
+                      <strong>{l.title}</strong>
+                      {brief(l.end - l.start)}
+                    </div>
+                  ))}
                 <div className="row tabs">
                   {["当天", "全部记录", "知识笔记"].map((k, i) => (
                     <button
