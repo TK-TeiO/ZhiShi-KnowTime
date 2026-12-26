@@ -74,10 +74,28 @@ test("旧版自由计时兼容，跨计划书浏览不会改写原时段归属",
   const result = finishTimer(d, 5000, false);
   assert.equal(result.task, "next");
   assert.equal(result.logs[0].task, "base");
+  assert.equal(result.logs[0].title, "旧计时");
+});
+test("计时沿用开始时的任务名，不读取旧版草稿或改写历史标题", () => {
+  const d = { ...blank(), title: "未使用的草稿" };
+  const item = {
+    ...d.items[0],
+    id: "chapter",
+    parent: "base",
+    name: "章节练习",
+  };
+  d.items.push(item);
+  assert.equal(startTimer(d, d.items[0], 1000).title, "自由专注");
+  d.active = startTimer(d, item, 1000);
+  item.name = "更名后的练习";
+  const result = finishTimer(d, 5000, false);
+  assert.equal(result.logs[0].task, "chapter");
+  assert.equal(result.logs[0].title, "章节练习");
+  assert.equal(startTimer(d, item, 6000).title, "更名后的练习");
 });
 test("倒计时暂停重开，过期只保存到截止秒", () => {
   const d = { ...blank(), mode: "down", countdownMinutes: 1 };
-  const a = startTimer(d, "base", "倒计时", 10000);
+  const a = startTimer(d, d.items[0], 10000);
   d.active = { ...a, parts: parts(a, 20000), since: 0 };
   assert.equal(displayTime(d, 100000), "00:00:50");
   d.active.since = 100000;
@@ -89,7 +107,7 @@ test("倒计时暂停重开，过期只保存到截止秒", () => {
 test("番茄钟跨日、休息、长时间离开和反复刷新都不会增加有效时长", () => {
   const t = slotTime("2026-12-21", 1439);
   const d = { ...blank(), mode: "pomodoro", focusMinutes: 2, restMinutes: 1 };
-  d.active = startTimer(d, "base", "番茄钟", t);
+  d.active = startTimer(d, d.items[0], t);
   const late = finishTimer(d, t + 900000, true);
   assert.equal(late.active, null);
   assert.equal(sum(late.logs), 120000);

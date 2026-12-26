@@ -69,7 +69,7 @@ async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
     } else if on {
         let w = WebviewWindowBuilder::new(&app, "pet", WebviewUrl::App("index.html#pet".into()))
             .data_directory(data_dir().map_err(err)?.join("WebView"))
-            .title("知时 · deepseek1号机")
+            .title("知时 · 桌面伙伴")
             .inner_size(320., 400.)
             .transparent(true)
             .decorations(false)

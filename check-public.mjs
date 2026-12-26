@@ -16,6 +16,7 @@ const approved = new Set([
   "package-lock.json",
   "rust-toolchain",
   "tsconfig.json",
+  "vite.config.ts",
   "环境.ps1",
   "构建试用版.ps1",
   "check-public.mjs",

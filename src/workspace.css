@@ -176,11 +176,8 @@ main > .review {
   letter-spacing: -1.5px;
   color: var(--ink);
 }
-.hero .titleInput {
-  width: 100%;
-  border-color: #ffffffb0;
-  background: #ffffffe3;
-  margin: 16px 0;
+.hero .scene + .row {
+  margin-top: 21px;
 }
 .hero .big {
   height: 44px;
@@ -197,7 +194,7 @@ main > .review {
 .petLink {
   position: absolute;
   right: 0;
-  bottom: -7px;
+  bottom: -5px;
   width: 30%;
   padding: 0;
   flex-direction: column;

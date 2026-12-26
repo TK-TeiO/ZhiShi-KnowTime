@@ -339,7 +339,7 @@ section > header:first-child {
   margin-bottom: 19px;
 }
 .hero {
-  min-height: 335px;
+  min-height: 0;
   position: relative;
   overflow: hidden;
   padding: 0;
@@ -394,15 +394,6 @@ section > header:first-child {
 .current svg {
   margin-right: 8px;
   vertical-align: middle;
-}
-.hero .titleInput {
-  display: block;
-  width: 65%;
-  height: 43px;
-  background: #ffffffc9;
-  border-color: var(--edge);
-  margin: 14px 0 21px;
-  color: #263e34;
 }
 .primary {
   background: var(--green);

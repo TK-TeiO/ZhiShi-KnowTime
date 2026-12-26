@@ -8,6 +8,7 @@ import {
   ChartNoAxesCombined,
   ChevronLeft,
   ChevronRight,
+  Grid2X2,
   Clock3,
   Hourglass,
   MessageCircle,
@@ -44,7 +45,14 @@ import {
 } from "./model";
 import type { Data, Item, Entry, Message } from "./model";
 import { Hills } from "./Art";
-import { Deepseek } from "./Deepseek";
+import {
+  CompanionPicker,
+  CompanionSettings,
+  Portrait,
+  companions,
+  companionFor,
+  adjacent,
+} from "./Companions";
 import { Services } from "./Services";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
@@ -55,6 +63,7 @@ import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, Dictation, TimerControls } from "./Controls";
 import "./workspace.css";
+import "./companions.css";
 import { ReviewStats } from "./ReviewStats";
 import { ask, inform, PromptHost } from "./PromptHost";
 
@@ -171,6 +180,7 @@ function App({ initial }: { initial: Data }) {
     [parent, under] = useState(""),
     [note, noteEdit] = useState<Entry>(),
     [pet, setPet] = useState(false),
+    [choosing, choosePet] = useState(false),
     [q, query] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
@@ -179,6 +189,7 @@ function App({ initial }: { initial: Data }) {
     [key, secret] = useState(apiKey);
   const history = useRef<HTMLDivElement>(null),
     preview = useRef<Window | null>(null);
+  const look = companionFor(d.petId);
   const a = d.active,
     resting = a?.phase === "rest",
     find = (id: string) => d.items.find((i) => i.id === id)!,
@@ -287,12 +298,42 @@ function App({ initial }: { initial: Data }) {
       history.current.scrollTop = history.current.scrollHeight;
   }, [page, busy, d.messages]);
   useEffect(() => {
+    if (!withPet) return;
+    const sync = () =>
+      channel.postMessage({
+        petId: look.id,
+        size: d.petSize ?? "medium",
+        motion: d.petMotion !== false,
+        resting,
+        name: resting ? "番茄钟 · 休息中" : a?.title || find(d.task).name,
+        time: timerText,
+        state: a ? (a.since ? "暂停" : "继续") : "开始",
+        last:
+          d.messages.at(-1)?.role === "assistant"
+            ? d.messages.at(-1)?.text.slice(0, 90)
+            : "",
+      });
     channel.onmessage = (e) => {
-      if (!withPet) return;
+      if (e.data === "ready" && pet) sync();
+      if (
+        (e.data === "previous" || e.data === "next") &&
+        companions.length > 1
+      ) {
+        patch({
+          petId: adjacent(ref.current.petId, e.data === "previous" ? -1 : 1).id,
+        });
+        return;
+      }
       if (e.data === "close") togglePet(false);
       if (e.data === "toggle") toggle();
-      if (e.data === "open" || e.data === "screen") {
-        go(1);
+      if (e.data === "open" || e.data === "screen" || e.data === "choose") {
+        if (e.data === "choose") {
+          if (
+            companions.length > 1 &&
+            !document.querySelector("dialog[open],.shade")
+          )
+            choosePet(true);
+        } else go(1);
         if (e.data === "screen" && !q && !busy)
           query("请看这张截图，解释我卡住的地方，给出下一步建议。");
         if (native) {
@@ -305,18 +346,13 @@ function App({ initial }: { initial: Data }) {
       }
     };
     if (pet) {
-      channel.postMessage({
-        name: resting ? "番茄钟 · 休息中" : a?.title || find(d.task).name,
-        time: timerText,
-        state: a ? (a.since ? "暂停" : "继续") : "开始",
-        last:
-          d.messages.at(-1)?.role === "assistant"
-            ? d.messages.at(-1)?.text.slice(0, 90)
-            : "",
-      });
+      sync();
       if (!native && preview.current?.closed) setPet(false);
     }
-  }, [now, pet, d]);
+    return () => {
+      channel.onmessage = null;
+    };
+  }, [now, pet, d, q, busy]);
   async function togglePet(on: boolean) {
     try {
       if (native) await call("companion", { on });
@@ -333,23 +369,21 @@ function App({ initial }: { initial: Data }) {
       inform("桌面伙伴操作失败", String(e));
     }
   }
-  function begin(task: string, fromWeek = false) {
+  function begin(task: string) {
     if (ref.current.active) {
       inform("已有任务正在计时", "请先结束当前计时，再开始其他任务。");
       return;
     }
     const t = Date.now();
-    let root = find(task);
+    const selected = find(task);
+    let root = selected;
     while (root.parent) root = find(root.parent);
-    const title =
-      (!fromWeek && d.title.trim()) ||
-      (task === "base" ? "自由专注" : find(task).name);
     tick(t);
     notify("");
     remind("");
     expand(false);
     if (withPet && d.autoPet !== false && !pet) void togglePet(true);
-    patch({ book: root.id, task, active: startTimer(d, task, title, t) });
+    patch({ book: root.id, task, active: startTimer(d, selected, t) });
     go(0);
   }
   function toggle() {
@@ -742,20 +776,12 @@ function App({ initial }: { initial: Data }) {
             <div className="notice" role="status">
               <Bell />
               已到安排时间 · {find(upcoming.task)?.name}
-              <button onClick={() => begin(upcoming.task, true)}>
-                开始计时
-              </button>
+              <button onClick={() => begin(upcoming.task)}>开始计时</button>
               <button onClick={() => remind("")}>忽略</button>
             </div>
           )}
           {page === 4 && (
-            <Week
-              d={d}
-              patch={patch}
-              now={now}
-              all={all}
-              startTask={(task) => begin(task, true)}
-            />
+            <Week d={d} patch={patch} now={now} all={all} startTask={begin} />
           )}
           {page === 0 && (
             <div className="columns">
@@ -768,9 +794,19 @@ function App({ initial }: { initial: Data }) {
                       {withPet && (
                         <button
                           className="petLink"
+                          title={
+                            look.name +
+                            (companions.length > 1 ? " · 右键更换伙伴" : "")
+                          }
+                          onContextMenu={(e) => {
+                            if (companions.length > 1) {
+                              e.preventDefault();
+                              choosePet(true);
+                            }
+                          }}
                           onClick={() => togglePet(!pet)}
                         >
-                          <Deepseek happy={!!resting} />
+                          <Portrait look={look} happy={resting} />
                           <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
                         </button>
                       )}
@@ -794,24 +830,6 @@ function App({ initial }: { initial: Data }) {
                         {find(d.task).name}
                       </div>
                     </div>
-                    <input
-                      aria-label="专注事项"
-                      className="titleInput"
-                      placeholder={
-                        d.task === "base"
-                          ? "这次想专注做什么？"
-                          : find(d.task).name
-                      }
-                      value={a ? a.title : d.title}
-                      disabled={!!a}
-                      maxLength={100}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" &&
-                        !e.nativeEvent.isComposing &&
-                        toggle()
-                      }
-                      onChange={(e) => patch({ title: e.target.value })}
-                    />
                     <div className="row">
                       <button className="primary big" onClick={toggle}>
                         {a?.since ? <Pause /> : <Play />}
@@ -957,7 +975,7 @@ function App({ initial }: { initial: Data }) {
               <div className="history" ref={history}>
                 {!d.messages.length && (
                   <div className="zero">
-                    <Deepseek />
+                    <Portrait look={look} />
                     <h2>想弄懂什么？</h2>
                     <p>可以问一道题，也可以把屏幕截图粘贴到输入框。</p>
                     <div className="row">
@@ -1194,38 +1212,34 @@ function App({ initial }: { initial: Data }) {
           {page === 3 && (
             <div className="review">
               <Appearance d={d} patch={patch} />
+              {withPet && (
+                <CompanionSettings
+                  d={d}
+                  patch={patch}
+                  awake={pet}
+                  wake={() => togglePet(!pet)}
+                  choose={() => choosePet(true)}
+                />
+              )}
               <Services {...services} settings />
               <StorageSettings
                 ready={readyForMigration}
                 download={() => download(d)}
               />
-              {withPet && (
-                <section>
-                  <h2>桌面伙伴 · deepseek1号机</h2>
-                  <label className="autoPet">
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={d.autoPet !== false}
-                      onChange={(e) =>
-                        patch({ autoPet: e.currentTarget.checked })
-                      }
-                    />
-                    开始计时时自动唤醒桌宠
-                  </label>
-                  <p>
-                    关闭后仍可手动唤醒。点击角色互动，拖动可移位。唤醒不会截图或调用
-                    AI，问答服务由上方设置决定。
-                  </p>
-                  <button className="primary" onClick={() => togglePet(!pet)}>
-                    {pet ? "收起桌宠" : "唤醒桌宠"}
-                  </button>
-                </section>
-              )}
             </div>
           )}
         </main>
       </div>
+      {withPet && choosing && (
+        <CompanionPicker
+          current={look}
+          close={() => choosePet(false)}
+          apply={(id) => {
+            patch({ petId: id });
+            choosePet(false);
+          }}
+        />
+      )}
       {modal === "plan" && (
         <WindowCard
           title={(editing ? "编辑" : "新建") + (parent ? "任务" : "计划书")}
@@ -1257,7 +1271,7 @@ function App({ initial }: { initial: Data }) {
                   ? d.items.map((i) => (i.id === x.id ? x : i))
                   : [...d.items, x],
                 ...(!editing && !a
-                  ? { task: x.id, book: parent ? d.book : x.id, title: "" }
+                  ? { task: x.id, book: parent ? d.book : x.id }
                   : {}),
               });
 
@@ -1390,11 +1404,32 @@ function App({ initial }: { initial: Data }) {
 function Pet() {
   const [info, set] = useState({
       name: "知时",
+      petId: "",
+      size: "medium",
+      motion: true,
+      resting: false,
       time: "00:00:00",
       state: "开始",
       last: "",
     }),
     [reply, say] = useState("");
+  const look = companionFor(info.petId);
+  const previous = useRef(info);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = info;
+    if (!before.petId) return;
+    if (info.petId !== before.petId) say("你好，我是" + look.name + "。");
+    else if (info.resting && !before.resting)
+      say("这一轮完成了，起来活动一下吧。");
+    else if (info.state === "开始" && before.state !== "开始")
+      say(
+        before.resting
+          ? "休息结束，准备好再开始吧。"
+          : "这一段完成了，伸个懒腰吧。",
+      );
+    else if (info.state !== before.state) say("");
+  }, [info, look]);
   // Keep the grab point stable even when the cursor moves beyond this borderless window.
   type Grab = {
     x: number;
@@ -1440,22 +1475,56 @@ function Pet() {
     channel.onmessage = (e) => {
       if (e.data?.name) set(e.data);
     };
+    channel.postMessage("ready");
+    return () => {
+      channel.onmessage = null;
+    };
   }, []);
+  if (!info.petId) return null;
   return (
-    <div className="petwrap">
+    <div
+      className={
+        "petwrap pet-size-" + info.size + (info.motion ? "" : " pet-still")
+      }
+    >
       <div className="bubble">
         <header>
-          <b>deepseek1号机</b>
+          <b title={look.name + " · " + look.variant}>{look.name}</b>
+          {companions.length > 1 && (
+            <>
+              <button
+                title="上一款"
+                onClick={() => channel.postMessage("previous")}
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                title="更换伙伴"
+                onClick={() => channel.postMessage("choose")}
+              >
+                <Grid2X2 />
+              </button>
+              <button
+                title="下一款"
+                onClick={() => channel.postMessage("next")}
+              >
+                <ChevronRight />
+              </button>
+            </>
+          )}
           <button title="收起" onClick={() => channel.postMessage("close")}>
             <X />
           </button>
         </header>
         <p>
           {reply ||
-            info.last ||
-            (info.state === "暂停"
-              ? "你在专注「" + info.name + "」，我在旁边陪你。"
-              : "挑件最小的事，先做五分钟吧。")}
+            (info.resting
+              ? "休息一下，让眼睛看看远处吧。"
+              : info.state === "继续"
+                ? "计时已暂停，准备好再继续吧。"
+                : info.state === "暂停"
+                  ? "你在专注「" + info.name + "」，我在旁边陪你。"
+                  : info.last || "挑件最小的事，先做五分钟吧。")}
         </p>
         <div className="row">
           <b>{info.time}</b>
@@ -1468,7 +1537,17 @@ function Pet() {
       </div>
       <button
         className="petAvatar"
-        title="点我互动，拖动可移位"
+        title={
+          companions.length > 1
+            ? "点我互动，拖动可移位，右键换伙伴"
+            : "点我互动，拖动可移位"
+        }
+        onContextMenu={(e) => {
+          if (companions.length > 1) {
+            e.preventDefault();
+            channel.postMessage("choose");
+          }
+        }}
         onPointerDown={(e) => {
           if (e.button === 0) {
             dragged.current = false;
@@ -1506,7 +1585,7 @@ function Pet() {
             say(
               reply
                 ? ""
-                : info.name.includes("休息中")
+                : info.resting
                   ? "起来活动一下吧。"
                   : info.state === "暂停"
                     ? "加油！我陪你把这一小段做完。"
@@ -1514,7 +1593,7 @@ function Pet() {
             );
         }}
       >
-        <Deepseek happy={!!reply} />
+        <Portrait look={look} happy={!!reply || info.resting} />
       </button>
     </div>
   );

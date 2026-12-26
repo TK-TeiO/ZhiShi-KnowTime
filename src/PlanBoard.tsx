@@ -128,12 +128,12 @@ export function PlanBoard({
 
   function select(id: string) {
     if (d.active) browse(id);
-    else if (id !== d.task) patch({ task: id, title: "" });
+    else if (id !== d.task) patch({ task: id });
   }
 
   function switchBook(id: string) {
     browse("");
-    patch(d.active ? { book: id } : { book: id, task: id, title: "" });
+    patch(d.active ? { book: id } : { book: id, task: id });
   }
 
   return (

@@ -36,7 +36,6 @@ export type Data = {
   items: Item[];
   book: string;
   task: string;
-  title: string;
   logs: Log[];
   active: Active | null;
   notes: Entry[];
@@ -49,6 +48,9 @@ export type Data = {
   restMinutes?: number;
   theme?: string;
   autoPet?: boolean;
+  petId?: string;
+  petSize?: "small" | "medium" | "large";
+  petMotion?: boolean;
   provider: string;
   endpoint: string;
   model: string;
@@ -67,7 +69,6 @@ export function blank(): Data {
     ],
     book: "base",
     task: "base",
-    title: "",
     logs: [],
     active: null,
     notes: [],
@@ -109,15 +110,10 @@ export function duration(d: Data) {
   if (d.mode === "pomodoro") return (d.focusMinutes ?? 25) * 60000;
   return undefined;
 }
-export function startTimer(
-  d: Data,
-  task: string,
-  title: string,
-  now: number,
-): Active {
+export function startTimer(d: Data, selected: Item, now: number): Active {
   return {
-    task,
-    title,
+    task: selected.id,
+    title: selected.id === "base" ? "自由专注" : selected.name,
     since: now,
     parts: [],
     mode: d.mode ?? "up",
@@ -159,7 +155,6 @@ export function finishTimer(
       : null;
   return {
     active,
-    title: "",
     logs: [...d.logs, ...split(a, now)],
     task:
       active || childIds(d.items, d.book).includes(a.task) ? a.task : d.book,
