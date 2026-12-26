@@ -178,11 +178,10 @@ export function PlanBoard({
           {columns.map((parent, depth) => {
             const list = tree.children.get(parent.id)!;
             const finished = list.filter(tree.complete).length;
-            const label = depth ? parent.name : "一级任务";
             return (
               <div className="pb-column" key={parent.id}>
                 <div className="pb-label">
-                  <b title={label}>{label}</b>
+                  <b title={parent.name}>{parent.name}</b>
                   <span title="本层已完成数 / 本层总数">
                     任务进度 {finished} / {list.length}
                   </span>
