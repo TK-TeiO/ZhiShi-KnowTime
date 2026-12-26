@@ -1,0 +1,38 @@
+node_modules/
+dist/
+.tools/
+src-tauri/target/
+src-tauri/gen/
+*.log
+.env*
+测试输出/
+知时数据/
+知时.exe
+知时-无桌宠.exe
+
+# 本机记录、备份和导出文件
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal
+知时-????-??-??.json
+*.bak
+*.backup
+# 本机凭据与签名文件
+.codex/
+.auth/
+auth.json
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+# 本地运行产物和开发工具
+*.exe
+*.msi
+*.pdb
+*.exe.WebView2/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
