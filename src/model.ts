@@ -41,6 +41,7 @@ export type Data = {
   notes: Entry[];
   messages: Message[];
   schedule?: Slot[];
+  scheduleStep?: 5 | 15;
   mode?: TimerMode;
   countdownMinutes?: number;
   focusMinutes?: number;

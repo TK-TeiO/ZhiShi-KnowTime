@@ -51,7 +51,7 @@ import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
 import { Week } from "./Week";
 import { PlanBoard } from "./PlanBoard";
-import { scheduledMs, slotTime } from "./schedule";
+import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, Dictation, TimerControls } from "./Controls";
 import "./workspace.css";
@@ -184,21 +184,27 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
-  const todays = (d.schedule ?? [])
-    .filter((s) => s.day === today)
-    .sort((x, y) => x.start - y.start);
+  const todays = agendaForDay(d.schedule ?? [], today);
   const ongoing = todays.find(
-    (s) => slotTime(today, s.start) <= now && now < slotTime(today, s.end),
-  );
-  const upcoming = ongoing?.id === alertId ? ongoing : null;
+    ({ source: s }) =>
+      slotTime(s.day, s.start) <= now && now < slotTime(s.day, s.end),
+  )?.source;
+  // 始终用原始开始时间标识提醒，不能把次日的延续片段当作新安排。
+  const alertKey =
+    ongoing && ongoing.id + ":" + ongoing.day + ":" + ongoing.start;
+  const upcoming = alertKey === alertId ? ongoing : null;
   useEffect(() => {
-    if (!ongoing || a) return;
-    const key = ongoing.id + ":" + ongoing.day + ":" + ongoing.start;
-    if (key !== lastSlot.current) {
-      lastSlot.current = key;
-      if (!scheduledMs(ongoing, d.items, d.logs)) remind(ongoing.id);
-    }
-  }, [ongoing, a, d.items, d.logs]);
+    if (
+      !ongoing ||
+      !alertKey ||
+      a ||
+      ongoing.day !== today ||
+      alertKey === lastSlot.current
+    )
+      return;
+    lastSlot.current = alertKey;
+    if (!scheduledMs(ongoing, d.items, d.logs)) remind(alertKey);
+  }, [ongoing, alertKey, today, a, d.items, d.logs]);
   useEffect(() => {
     if (!a || ref.current.active !== a || now < deadline(a)) return;
     const result = finishTimer(ref.current, now, true);
@@ -218,21 +224,19 @@ function App({ initial }: { initial: Data }) {
   }, [notice]);
   const live = a ? split(a, now) : [],
     all = live.length ? [...d.logs, ...live] : d.logs;
-  const forDay = (day: string) =>
-    all.filter((t) => date(new Date(t.start)) === day);
+  const forDay = (day: string) => logsForDay(all, day);
   const total = (id: string) => {
     const ids = new Set(childIds(d.items, id));
     return sum(all.filter((l) => ids.has(l.task)));
   };
-  const recent = d.logs
-    .filter((l) => date(new Date(l.start)) === today)
-    .sort((a, b) => b.start - a.start);
+  const recent = logsForDay(d.logs, today).sort((a, b) => b.start - a.start);
   const trail = (id: string): string =>
     find(id)?.parent
       ? trail(find(id).parent) + " / " + find(id).name
       : find(id)?.name || "历史任务";
   const days = Array.from({ length: 7 }, (_, i) => shift(day, i - 6)),
-    values = days.map((s) => sum(forDay(s)));
+    dailyLogs = days.map(forDay),
+    values = dailyLogs.map(sum);
   const [mode, pick] = useState(0);
   updateStatus = report;
   useEffect(() => {
@@ -498,19 +502,24 @@ function App({ initial }: { initial: Data }) {
     const context = share
       ? JSON.stringify({
           计划: d.items,
-          周历: (d.schedule ?? [])
-            .filter((s) => days.includes(s.day))
-            .map((s) => ({
-              任务: trail(s.task),
-              日期: s.day,
-              开始: clock(slotTime(s.day, s.start)),
-              安排分钟: s.end - s.start,
-              实际秒: Math.round(scheduledMs(s, d.items, all) / 1000),
-            })),
+          周历: days.flatMap((date, i) =>
+            agendaForDay(d.schedule ?? [], date).map(
+              ({ slice: s, source }) => ({
+                任务: trail(s.task),
+                日期: s.day,
+                开始: clock(slotTime(s.day, s.start)),
+                ...(source.day !== date && { 延续自昨日: true }),
+                安排分钟: s.end - s.start,
+                实际秒: Math.round(
+                  scheduledMs(s, d.items, dailyLogs[i]) / 1000,
+                ),
+              }),
+            ),
+          ),
           统计: days.map((date, i) => ({
             date,
             秒: Math.round(values[i] / 1000),
-            内容: forDay(date).map((x) => x.title),
+            内容: dailyLogs[i].map((x) => x.title),
           })),
           总结: d.notes.filter((n) => days.includes(n.day)),
         })
@@ -643,7 +652,7 @@ function App({ initial }: { initial: Data }) {
               <CalendarDays />
               今日安排
             </h2>
-            {todays.map((s) => (
+            {todays.map(({ source, slice: s }) => (
               <button
                 key={s.id}
                 onClick={() => {
@@ -651,7 +660,11 @@ function App({ initial }: { initial: Data }) {
                   expand(false);
                 }}
               >
-                <small>{clock(slotTime(today, s.start))}</small>
+                <small>
+                  {source.day !== today
+                    ? "昨日续至 " + clock(slotTime(today, s.end))
+                    : clock(slotTime(today, s.start))}
+                </small>
                 {find(s.task)?.name}
               </button>
             ))}
@@ -827,14 +840,21 @@ function App({ initial }: { initial: Data }) {
                     recent.map((l) => (
                       <div className="log" key={l.id}>
                         <small>
-                          {clock(l.start)} – {clock(l.end)}
+                          {clock(l.start)} –{" "}
+                          {l.end === slotTime(today, 1440)
+                            ? "24:00"
+                            : clock(l.end)}
                         </small>
                         <strong>{l.title}</strong>
                         <b>{brief(l.end - l.start)}</b>
                         <button
                           aria-label="删除时段"
                           onClick={() =>
-                            confirm("删除该时段？") &&
+                            confirm(
+                              d.logs.includes(l)
+                                ? "删除该时段？"
+                                : "这条记录跨越午夜，确定删除包括其他日期在内的整条记录？",
+                            ) &&
                             patch({ logs: d.logs.filter((t) => t.id !== l.id) })
                           }
                         >
@@ -980,7 +1000,7 @@ function App({ initial }: { initial: Data }) {
                       checked={share}
                       onChange={(e) => permit(e.target.checked)}
                     />
-                    附上计划、周历与七日记录（截至 {day}）
+                    附上计划、周历与七日记录（{days[0]} 至 {day}）
                   </label>
                   <div className="spacer" />
                   <button

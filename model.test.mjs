@@ -1,3 +1,10 @@
+import {
+  axisDay,
+  onAxis,
+  visiblePart,
+  newSlot,
+  place,
+} from "./src/weekAxis.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
@@ -46,7 +53,14 @@ import {
   finishTimer,
   deadline,
 } from "./src/model.ts";
-import { scheduledMs, slotTime } from "./src/schedule.ts";
+import {
+  agendaForDay,
+  calendarSlice,
+  conflict,
+  logsForDay,
+  scheduledMs,
+  slotTime,
+} from "./src/schedule.ts";
 
 test("旧版自由计时兼容，跨计划书浏览不会改写原时段归属", () => {
   const d = blank();
@@ -197,5 +211,194 @@ test("长区间按组统计，最后一天不遗漏，多个自由专注事项�
   assert.equal(
     summarize([], [], { from: "2026-12-31", to: "2026-12-31" }).mean,
     0,
+  );
+});
+
+test("跨午夜安排按实际自然日拆分，跨年和 04:00 都不改变原记录", () => {
+  const slot = Object.freeze({
+    id: "n",
+    task: "a",
+    day: "2026-12-31",
+    start: 1410,
+    end: 1710,
+  });
+  const day = "2027-01-01";
+  assert.deepEqual(calendarSlice(slot, slot.day), { ...slot, end: 1440 });
+  assert.deepEqual(calendarSlice(slot, day), {
+    ...slot,
+    day,
+    start: 0,
+    end: 270,
+  });
+  assert.equal(calendarSlice(slot, "2027-01-02"), null);
+  assert.equal(calendarSlice(slot, "2026-12-30"), null);
+  assert.equal(calendarSlice({ ...slot, end: 1440 }, day), null);
+  const early = { ...slot, id: "early", day, start: 15, end: 30 };
+  assert.equal(calendarSlice(early, slot.day), null);
+  assert.deepEqual(calendarSlice(early, day), early);
+  const later = { ...early, start: 300, end: 345 };
+  const agenda = agendaForDay([later, slot], day);
+  assert.deepEqual(
+    agenda.map((x) => x.slice.start),
+    [0, 300],
+  );
+  // 两天只对应一个原始提醒，不能把延续片段当成 00:00 新安排。
+  assert.equal(agenda[0].source, agendaForDay([slot], slot.day)[0].source);
+});
+
+test("跨日冲突双向判断，忽略自身、前后相接与无交集的时段", () => {
+  const a = { id: "a", task: "x", day: "2024-02-29", start: 1420, end: 1500 };
+  const b = { id: "b", task: "y", day: "2024-03-01", start: 59, end: 80 };
+  assert.equal(conflict(a, [b]), true);
+  assert.equal(conflict(b, [a]), true);
+  assert.equal(conflict({ ...b, start: 60 }, [a]), false);
+  assert.equal(
+    conflict(a, [{ ...b, day: a.day, start: 1400, end: a.start }]),
+    false,
+  );
+  assert.equal(conflict(a, [{ ...b, id: a.id }]), false);
+  assert.equal(conflict(a, [{ ...b, day: "2024-03-02" }]), false);
+  assert.equal(
+    conflict({ ...a, end: a.start + 1440 }, [{ ...b, start: 1420, end: 1440 }]),
+    false,
+  );
+});
+
+test("复盘范围仅包含选中自然日，跨午夜安排和计时均在两端裁剪", () => {
+  const day = "2027-01-01",
+    before = "2026-12-31",
+    after = "2027-01-02";
+  const at = (m) => slotTime(day, m);
+  const items = [
+    { id: "course", parent: "" },
+    { id: "part", parent: "course" },
+  ];
+  const slots = [
+    { id: "a", task: "course", day: before, start: 1410, end: 1500 },
+    { id: "b", task: "course", day, start: 1410, end: 1470 },
+    { id: "c", task: "course", day: after, start: 40, end: 90 },
+  ];
+  const logs = [
+    [-30, 20],
+    [70, 90],
+    [1430, 1460],
+    [1440, 1510],
+    [-20, 0],
+  ].map(([a, b], i) => ({
+    id: String(i),
+    task: "part",
+    title: "示例",
+    start: at(a),
+    end: at(b),
+  }));
+  const records = logsForDay(logs, day);
+  assert.equal(sum(records), 50 * 60000);
+  assert.deepEqual(
+    records.map((l) => l.id),
+    ["0", "1", "2"],
+  );
+  const agenda = agendaForDay(slots, day);
+  assert.deepEqual(
+    agenda.map(({ slice }) => [
+      slice.start,
+      slice.end,
+      scheduledMs(slice, items, records),
+    ]),
+    [
+      [0, 60, 20 * 60000],
+      [1410, 1440, 10 * 60000],
+    ],
+  );
+  assert.equal(scheduledMs(slots[0], items, logs), 50 * 60000);
+  assert.equal(logs[0].start, at(-30));
+});
+
+test("周历从 04:00 起算，跨周的凌晨时段存入真实日期", () => {
+  const sun = "2027-01-03",
+    mon = "2027-01-04";
+  assert.equal(axisDay(mon, 239), sun);
+  assert.equal(axisDay(mon, 240), mon);
+  const night = newSlot(sun, 1432, "a", 15, []);
+  assert.deepEqual(night, {
+    id: "",
+    task: "a",
+    day: sun,
+    start: 1425,
+    end: 1455,
+  });
+  const early = newSlot(sun, 1478, "a", 5, []);
+  assert.deepEqual(early, { ...night, day: mon, start: 35, end: 65 });
+  assert.deepEqual(onAxis(early, sun), { start: 1475, end: 1505 });
+  assert.equal(visiblePart(early, mon), null);
+  assert.deepEqual(newSlot(sun, 1679, "a", 5, []), {
+    ...early,
+    start: 235,
+    end: 240,
+  });
+  assert.deepEqual(
+    newSlot(sun, 1476, "a", 15, [{ ...early, id: "b", start: 45 }]),
+    { ...early, start: 30, end: 45 },
+  );
+});
+test("拖动两端保留未操作的时间，移动主体保留时长和标识", () => {
+  const day = "2027-05-01";
+  const slot = Object.freeze({ id: "s", task: "a", day, start: 540, end: 600 });
+  const gesture = { originDay: day, origin: 550, slot, task: "a" };
+  const change = (kind, delta, step = 15, to = day) =>
+    place({ ...gesture, kind }, to, 550 + delta, step, [slot]);
+  assert.deepEqual(change("start", -14), { ...slot, start: 525 });
+  assert.deepEqual(change("end", 36, 5), { ...slot, end: 635 });
+  assert.deepEqual(change("end", -100), { ...slot, end: 555 });
+  assert.deepEqual(change("start", 100, 5), { ...slot, start: 595 });
+  assert.deepEqual(change("move", 31, 15, "2027-05-03"), {
+    ...slot,
+    day: "2027-05-03",
+    start: 570,
+    end: 630,
+  });
+  assert.deepEqual(change("move", 930), {
+    ...slot,
+    day: "2027-05-02",
+    start: 30,
+    end: 90,
+  });
+  assert.deepEqual(change("move", 1450), {
+    ...slot,
+    day: "2027-05-02",
+    start: 180,
+    end: 240,
+  });
+  assert.deepEqual(change("draw", -35), {
+    ...slot,
+    id: "",
+    start: 510,
+    end: 540,
+  });
+  assert.deepEqual(change("draw", 2), { ...slot, id: "", end: 555 });
+});
+test("跨 04:00 的旧记录分列显示，调整一端不会截断另一列的时长", () => {
+  const day = "2027-01-01",
+    prev = "2026-12-31";
+  const slot = { id: "s", task: "a", day, start: 210, end: 270 };
+  assert.deepEqual(visiblePart(slot, prev), {
+    start: 1650,
+    end: 1680,
+    head: true,
+    tail: false,
+  });
+  assert.deepEqual(visiblePart(slot, day), {
+    start: 240,
+    end: 270,
+    head: false,
+    tail: true,
+  });
+  const g = { originDay: prev, origin: 1650, task: "a", slot };
+  assert.deepEqual(place({ ...g, kind: "start" }, prev, 1635, 15, []), {
+    ...slot,
+    start: 195,
+  });
+  assert.deepEqual(
+    place({ ...g, originDay: day, origin: 270, kind: "end" }, day, 300, 5, []),
+    { ...slot, end: 300 },
   );
 });
