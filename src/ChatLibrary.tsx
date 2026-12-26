@@ -477,7 +477,7 @@ export function ChatLibrary({ chats, today, choose, start }: LibraryProps) {
           />
         ) : draft?.error ? (
           <small className="thread-error">失败</small>
-        ) : draft?.q || draft?.image ? (
+        ) : draft?.q || draft?.image || draft?.imageRequest ? (
           <small>草稿</small>
         ) : term && t.archived ? (
           <Archive />

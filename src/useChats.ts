@@ -36,6 +36,7 @@ export type Pending = {
 type Draft = {
   q: string;
   image: string;
+  imageRequest?: symbol;
   shareUntil: string;
   error: string;
   includeHistory: boolean;
@@ -43,6 +44,7 @@ type Draft = {
 const empty: Draft = {
   q: "",
   image: "",
+  imageRequest: undefined,
   shareUntil: "",
   error: "",
   includeHistory: true,
@@ -98,6 +100,23 @@ export function useChats(
       ...all,
       [id]: { ...(all[id] ?? empty), ...change },
     }));
+  }
+  // 每次选图只对发起它的那份草稿生效。切换会话不会取消读取，
+  // 重新选图、移除附件或删除对话后，旧的成功和失败回调都应忽略。
+  function beginImage() {
+    const id = current.id;
+    const request = Symbol();
+    edit({ imageRequest: request, error: "" }, id);
+    return (result: { image: string } | { error: string }) => {
+      setDrafts((all) => {
+        const target = all[id];
+        if (target?.imageRequest !== request) return all;
+        return {
+          ...all,
+          [id]: { ...target, imageRequest: undefined, error: "", ...result },
+        };
+      });
+    };
   }
   function forget(id: string) {
     setDrafts((all) => {
@@ -157,6 +176,7 @@ export function useChats(
         t.folder === folder &&
         !drafts[t.id]?.q &&
         !drafts[t.id]?.image &&
+        !drafts[t.id]?.imageRequest &&
         !drafts[t.id]?.shareUntil,
     );
     if (unused) {
@@ -174,6 +194,7 @@ export function useChats(
       current.archived ||
       draft.q ||
       draft.image ||
+      draft.imageRequest ||
       draft.shareUntil
         ? start()
         : current.id;
@@ -195,6 +216,7 @@ export function useChats(
   async function send(plan: ReturnType<typeof buildPrompt>) {
     if (
       active.current.has(current.id) ||
+      draft.imageRequest ||
       !draft.q.trim() ||
       !plan.prompt ||
       current.archived
@@ -280,6 +302,7 @@ export function useChats(
     configureDefaults,
     draft,
     drafts,
+    beginImage,
     turns,
     edit,
     changeBook,

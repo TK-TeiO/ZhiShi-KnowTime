@@ -232,7 +232,6 @@ function App({ initial }: { initial: Data }) {
   const chats = useChats(d, ref, patch, key);
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
-  const attach = (image: string) => chats.edit({ image, error: "" });
   const sideOpen = page === 1 ? !chatHidden : drawer;
   const look = companionFor(d.petId);
   const a = d.active,
@@ -547,8 +546,9 @@ function App({ initial }: { initial: Data }) {
     }
   }
   async function screen() {
+    const finish = chats.beginImage();
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      fail("请用 Win + Shift + S 截图，然后将图片粘贴到输入框。");
+      finish({ error: "请用 Win + Shift + S 截图，然后将图片粘贴到输入框。" });
       return;
     }
     let stream: MediaStream | undefined;
@@ -569,10 +569,11 @@ function App({ initial }: { initial: Data }) {
       c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
       const url = c.toDataURL("image/png");
       if (url.length > 7800000) throw Error("图片太大");
-      fail("");
-      attach(url);
+      finish({ image: url });
     } catch {
-      fail("没有取得截图。也可以用 Win + Shift + S 截图后粘贴到输入框。");
+      finish({
+        error: "没有取得截图。也可以用 Win + Shift + S 截图后粘贴到输入框。",
+      });
     } finally {
       stream?.getTracks().forEach((t) => t.stop());
     }
@@ -581,9 +582,16 @@ function App({ initial }: { initial: Data }) {
     if (!f) return;
     if (f.type !== "image/png" || f.size > 5800000)
       return inform("无法添加图片", "请选择小于 5.8 MB 的 PNG 截图。");
+    const finish = chats.beginImage();
+    const failed = () => finish({ error: "无法读取图片，请重新选择。" });
     const r = new FileReader();
-    r.onload = () => attach(String(r.result));
-    r.readAsDataURL(f);
+    r.onload = () => finish({ image: String(r.result) });
+    r.onerror = r.onabort = failed;
+    try {
+      r.readAsDataURL(f);
+    } catch {
+      failed();
+    }
   }
   const selectDay = React.useCallback(
     (next: string, scroll = false) => {

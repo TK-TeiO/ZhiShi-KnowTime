@@ -141,6 +141,7 @@ export function ChatSpace({
   const { current, draft, edit, waiting } = chats;
   const answering = chats.pending.get(current.id);
   const { q, shareUntil, image, error, includeHistory } = draft;
+  const addingImage = !!draft.imageRequest;
   const share = !!shareUntil;
   const { messages } = current;
   const folder = chats.book.folders.find((f) => f.id === current.folder);
@@ -337,7 +338,8 @@ export function ChatSpace({
     return () => window.removeEventListener("keydown", key);
   }, []);
   function send() {
-    if (!q.trim() || plan.tooLarge || noNoteContext || !editable) return;
+    if (addingImage || !q.trim() || plan.tooLarge || noNoteContext || !editable)
+      return;
     searchFor("");
     toggleScope(false);
     setJump((x) => x + 1);
@@ -666,14 +668,15 @@ export function ChatSpace({
                 </div>
               )}
               <div className="composer">
-                {image && (
+                {(image || addingImage) && (
                   <button
                     className="remove-shot"
-                    onClick={() => edit({ image: "" })}
+                    onClick={() => edit({ image: "", imageRequest: undefined })}
                   >
-                    <img width="58" src={image} alt="待发截图" />
+                    {image && <img width="58" src={image} alt="待发截图" />}
+                    {addingImage && <span role="status">正在添加图片…</span>}
                     <X />
-                    移除截图
+                    {image ? "移除截图" : "取消添加"}
                   </button>
                 )}
                 <textarea
@@ -766,7 +769,11 @@ export function ChatSpace({
                       title="发送 (Enter)"
                       aria-label="发送"
                       disabled={
-                        waiting || !q.trim() || plan.tooLarge || noNoteContext
+                        waiting ||
+                        addingImage ||
+                        !q.trim() ||
+                        plan.tooLarge ||
+                        noNoteContext
                       }
                       onClick={send}
                     >
