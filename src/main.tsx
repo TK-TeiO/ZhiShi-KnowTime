@@ -512,7 +512,8 @@ function App({ initial }: { initial: Data }) {
     let stream: MediaStream | undefined;
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: true,
+        // Prefer the whole screen in the system picker. A window remains selectable.
+        video: { displaySurface: "monitor" },
         audio: false,
       });
       const v = document.createElement("video");

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   BookOpen,
   CalendarDays,
   ChevronRight,
@@ -90,6 +91,30 @@ function Duration({ ms, target }: { ms: number; target: number }) {
   );
 }
 
+function revealBranch(board: HTMLDivElement, animate: boolean) {
+  const behavior =
+    animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "smooth"
+      : "instant";
+  // Each column scrolls independently. Revealing every ancestor with
+  // scrollIntoView would also move the horizontal viewport back and forth.
+  for (const row of board.querySelectorAll<HTMLElement>(".pb-path")) {
+    const list = row.parentElement!;
+    const item = row.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    const delta =
+      item.top < box.top || item.height > box.height
+        ? item.top - box.top - 5
+        : item.bottom > box.bottom
+          ? item.bottom - box.bottom + 5
+          : 0;
+    if (delta) list.scrollBy({ top: delta, behavior });
+  }
+  board.scrollTo({ left: board.scrollWidth - board.clientWidth, behavior });
+  if (animate)
+    board.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
+}
+
 export function PlanBoard({
   d,
   patch,
@@ -105,9 +130,11 @@ export function PlanBoard({
   const [browsing, browse] = useState("");
   const previous = useRef(d.items);
   const scroller = useRef<HTMLDivElement>(null);
+  const mounted = useRef(false);
   const cursor = d.active && browsing ? browsing : d.task;
   const path = tree.path(book, cursor);
   const columns = path.filter((x) => tree.children.has(x.id));
+  const folded = path.length > 5 ? path.slice(1, -3) : [];
 
   useLayoutEffect(() => {
     // During a session, adding a task only opens its branch.
@@ -118,15 +145,26 @@ export function PlanBoard({
   }, [d.items, d.active]);
 
   useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    el.querySelectorAll(".pb-path").forEach((row) => {
-      row.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const board = scroller.current;
+    if (!board) return;
+    revealBranch(board, mounted.current);
+    mounted.current = true;
+    // A window resize or the shortcuts panel can change the number of visible levels.
+    let width = board.clientWidth;
+    const size = new ResizeObserver(() => {
+      if (board.clientWidth === width) return;
+      width = board.clientWidth;
+      revealBranch(board, false);
     });
-    el.scrollLeft = el.scrollWidth;
+    size.observe(board);
+    return () => size.disconnect();
   }, [cursor, book.id, columns.length]);
 
   function select(id: string) {
+    if (id === cursor && scroller.current) {
+      revealBranch(scroller.current, true);
+      return;
+    }
     if (d.active) browse(id);
     else if (id !== d.task) patch({ task: id });
   }
@@ -170,6 +208,66 @@ export function PlanBoard({
         </button>
       </div>
       <div className="pb-stats">
+        {count > 0 && (
+          <div className="pb-navigation">
+            {path.length > 1 && (
+              <button
+                className="pb-back"
+                title="返回上一级"
+                aria-label="返回上一级"
+                onClick={() => select(path[path.length - 2].id)}
+              >
+                <ArrowLeft />
+              </button>
+            )}
+            <nav aria-label="当前任务路径" className="pb-trail">
+              {path.map((item, i) => {
+                if (i > 0 && i <= folded.length) {
+                  if (i !== 1) return null;
+                  return (
+                    <span key="folded" className="pb-fold">
+                      <ChevronRight aria-hidden="true" />
+                      <label title="跳转到上级任务">
+                        <span aria-hidden="true">···</span>
+                        <select
+                          aria-label="跳转到上级任务"
+                          value=""
+                          onChange={(e) => select(e.currentTarget.value)}
+                        >
+                          <option disabled value="">
+                            上级任务
+                          </option>
+                          {folded.map((ancestor, j) => (
+                            <option key={ancestor.id} value={ancestor.id}>
+                              第 {j + 1} 级 · {ancestor.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </span>
+                  );
+                }
+                return (
+                  <span key={item.id}>
+                    {i > 0 && <ChevronRight aria-hidden="true" />}
+                    {i === path.length - 1 ? (
+                      <b aria-current="location" title={item.name}>
+                        {item.name}
+                      </b>
+                    ) : (
+                      <button
+                        title={"返回「" + item.name + "」"}
+                        onClick={() => select(item.id)}
+                      >
+                        {item.name}
+                      </button>
+                    )}
+                  </span>
+                );
+              })}
+            </nav>
+          </div>
+        )}
         <Duration ms={total(book.id)} target={book.target} />
         <Deadline due={book.due} today={today} />
       </div>
@@ -179,10 +277,16 @@ export function PlanBoard({
             const list = tree.children.get(parent.id)!;
             const finished = list.filter(tree.complete).length;
             return (
-              <div className="pb-column" key={parent.id}>
+              <div
+                className="pb-column"
+                role="group"
+                aria-label={"第 " + (depth + 1) + " 级 · " + parent.name}
+                key={parent.id}
+              >
                 <div className="pb-label">
+                  <span className="pb-level">第 {depth + 1} 级</span>
                   <b title={parent.name}>{parent.name}</b>
-                  <span title="本层已完成数 / 本层总数">
+                  <span className="pb-progress" title="本层已完成数 / 本层总数">
                     任务进度 {finished} / {list.length}
                   </span>
                 </div>
@@ -191,7 +295,8 @@ export function PlanBoard({
                     const group = tree.children.has(x.id);
                     const complete = tree.complete(x);
                     const chosen = x.id === path[depth + 1]?.id;
-                    const timed = x.id === (d.active?.task ?? d.task);
+                    const current = chosen && x.id === cursor;
+                    const timed = x.id === d.active?.task;
                     const status = complete ? (
                       <CircleCheck />
                     ) : group ? (
@@ -208,6 +313,7 @@ export function PlanBoard({
                         className={
                           "pb-item" +
                           (chosen ? " pb-path" : "") +
+                          (current ? " pb-current" : "") +
                           (timed ? " pb-timed" : "") +
                           (complete ? " pb-done" : "")
                         }
@@ -241,13 +347,18 @@ export function PlanBoard({
                         <button
                           className="pb-open"
                           aria-pressed={chosen}
+                          aria-current={current ? "true" : undefined}
+                          aria-expanded={group ? chosen : undefined}
                           title={
                             title +
                             (d.active ? " · 浏览任务" : " · 选为计时任务")
                           }
                           onClick={() => select(x.id)}
                         >
-                          <strong>{x.name}</strong>
+                          <strong>
+                            {timed && <Timer aria-label="当前计时对象" />}
+                            {x.name}
+                          </strong>
                           <Duration ms={total(x.id)} target={x.target} />
                           <Deadline due={x.due} today={today} />
                         </button>
