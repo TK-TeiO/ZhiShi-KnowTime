@@ -117,6 +117,9 @@ export function brief(ms: number) {
       ? m + "分钟"
       : Math.floor(ms / 1000) + "秒";
 }
+export const reviewDuration = (ms: number, exact = false) =>
+  ms > 0 && ms < 1000 ? "不足1秒" : exact ? span(ms) : brief(ms);
+
 export function duration(d: Data) {
   if (d.mode === "down") return (d.countdownMinutes ?? 45) * 60000;
   if (d.mode === "pomodoro") return (d.focusMinutes ?? 25) * 60000;

@@ -149,6 +149,7 @@ test("周历只统计安排内本任务和后代的有效计时，重叠去重",
 import {
   calendarLogs,
   periodRange,
+  reviewWeek,
   summarize,
   rangeIssue,
 } from "./src/review.ts";
@@ -160,6 +161,22 @@ test("本周从周一算到今天，支持跨年、周日与闰年", () => {
   assert.equal(periodRange("week", "2027-01-04").from, "2027-01-04");
   assert.equal(periodRange("month", "2024-02-29").from, "2024-02-01");
   assert.equal(periodRange("today", "2024-02-29").from, "2024-02-29");
+});
+test("复盘周历在跨年区间两端只允许定位到所选日期", () => {
+  const today = "2027-01-09";
+  const range = { from: "2026-12-31", to: "2027-01-05" };
+  const end = reviewWeek(today, today, range);
+  assert.equal(end.dates[0], "2027-01-04");
+  assert.equal(end.next, null);
+  assert.equal(end.previous, range.from);
+  const start = reviewWeek(end.previous, today, range);
+  assert.equal(start.dates[6], "2027-01-03");
+  assert.equal(start.previous, null);
+  assert.equal(start.next, range.to);
+  const single = reviewWeek(today, today, periodRange("today", today));
+  assert.equal(single.previous, null);
+  assert.equal(single.next, null);
+  assert.equal(reviewWeek(today, today).previous, "2027-01-02");
 });
 test("区间包含两端、未计时日算入日均，跨午夜计时与小时分布不重不漏", () => {
   const begin = new Date(2026, 11, 20, 23, 45).getTime();

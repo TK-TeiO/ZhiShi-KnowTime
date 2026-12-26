@@ -6,13 +6,15 @@ import {
   ChevronsUpDown,
   Timer,
 } from "lucide-react";
-import { brief, clock, pad, shift, type Log } from "./model";
+import { clock, pad, reviewDuration, shift, type Log } from "./model";
+import { reviewWeek, type Range } from "./review";
 import { arrange } from "./intervalLayout";
 import "./focus-week.css";
 
 type Props = {
   day: string;
   today: string;
+  range?: Range;
   all: Log[];
   onDay: (day: string, scroll?: boolean) => void;
   colorFor: (log: Log) => string;
@@ -30,8 +32,6 @@ type Block = {
 const HOUR = 76;
 const hour = (n: number) => pad(n) + ":00";
 const midnight = (day: string) => +new Date(day + "T00:00:00");
-const monday = (day: string) =>
-  shift(day, -((new Date(day + "T12:00").getDay() + 6) % 7));
 const shortDate = (day: string) =>
   Number(day.slice(5, 7)) + "月" + Number(day.slice(8)) + "日";
 function position(t: number) {
@@ -65,7 +65,7 @@ function splitDay(day: string, logs: Log[], colorFor: Props["colorFor"]) {
       end: end > start ? end : Math.min(24, start + (b - a) / 3600000),
       title: log.title?.trim() || "未命名专注",
       when: stamp(a) + "–" + stamp(b),
-      duration: b - a < 1000 ? "不足 1 秒" : brief(b - a),
+      duration: reviewDuration(b - a),
       color: colorFor(log),
     });
     total += b - a;
@@ -85,19 +85,20 @@ function bandsFor(blocks: Block[], full: boolean) {
   return bands;
 }
 
-export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
+export function FocusWeek({ day, today, range, all, onDay, colorFor }: Props) {
   const [full, setFull] = useState(false);
-  const first = monday(day);
-  const last = shift(first, 6);
-  const current = first === monday(today);
+  const { dates, from, to, previous, next } = reviewWeek(day, today, range);
+  const first = dates[0];
+  const last = dates[6];
   const left = midnight(first),
     right = midnight(shift(last, 1));
   const logs = all
     .filter((l) => l.start < right && l.end > left)
     .sort((a, b) => a.start - b.start);
-  const days = Array.from({ length: 7 }, (_, i) =>
-    splitDay(shift(first, i), logs, colorFor),
-  );
+  const days = dates.map((date) => {
+    const included = date >= from && date <= to;
+    return { included, ...splitDay(date, included ? logs : [], colorFor) };
+  });
   const blocks = days.flatMap((d) => d.blocks);
   const bands = bandsFor(blocks, full);
   const compact = days.flatMap((d) =>
@@ -105,7 +106,6 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
       .filter((b) => (b.end - b.start) * HOUR < 36)
       .map((b) => ({ day: d.day, b })),
   );
-  const next = shift(day, 7);
   return (
     <section className="fw-panel">
       <header>
@@ -117,7 +117,8 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
           <button
             title="上一周"
             aria-label="上一周"
-            onClick={() => onDay(shift(day, -7))}
+            disabled={!previous}
+            onClick={() => previous && onDay(previous)}
           >
             <ChevronLeft />
           </button>
@@ -129,16 +130,13 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
           <button
             title="下一周"
             aria-label="下一周"
-            disabled={last >= today}
-            onClick={() => onDay(next > today ? today : next)}
+            disabled={!next}
+            onClick={() => next && onDay(next)}
           >
             <ChevronRight />
           </button>
-          <button
-            disabled={current && day === today}
-            onClick={() => onDay(today)}
-          >
-            回本周
+          <button disabled={day === to} onClick={() => onDay(to)}>
+            {to === today ? "回本周" : "回到区间末"}
           </button>
           <button
             className="fw-toggle"
@@ -157,23 +155,32 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
             {days.map((d, i) => (
               <button
                 key={d.day}
-                disabled={d.day > today}
+                disabled={!d.included}
                 aria-pressed={d.day === day}
                 aria-current={d.day === today ? "date" : undefined}
-                title={shortDate(d.day) + " · 查看当日明细"}
+                title={
+                  shortDate(d.day) + (d.included ? " · 查看当日明细" : " · 区间外")
+                }
                 onClick={() => onDay(d.day, true)}
               >
                 <span>
                   周{"一二三四五六日"[i]}
                   <b>{Number(d.day.slice(8))}</b>
                 </span>
-                <small>{d.total ? brief(d.total) : "—"}</small>
+                <small>
+                  {!d.included && range
+                    ? "区间外"
+                    : d.total
+                      ? reviewDuration(d.total)
+                      : "—"}
+                </small>
               </button>
             ))}
           </div>
           {!blocks.length && (
             <div className="fw-empty">
-              <Timer /> 这一周还没有专注记录
+              <Timer />
+              {range ? "本周所选日期内没有专注记录" : "这一周还没有专注记录"}
             </div>
           )}
           {(blocks.length > 0 || full) &&
@@ -277,7 +284,7 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
       {!!blocks.length && (
         <small className="fw-hint">
           点击日期或色块查看当天明细。
-          {!full && "仅折叠全周都没有计时的整点时段。"}
+          {!full && "仅折叠图中没有计时的整点时段。"}
         </small>
       )}
     </section>

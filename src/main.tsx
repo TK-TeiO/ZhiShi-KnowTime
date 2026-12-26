@@ -61,6 +61,7 @@ import {
   split,
   sum,
   brief,
+  reviewDuration,
   uid,
   native,
 } from "./model";
@@ -1092,7 +1093,7 @@ function App({ initial }: { initial: Data }) {
               />
               <section className="rv-details" id="dailyDetails">
                 <header>
-                  <h2>当日明细 · {brief(sum(forDay(day)))}</h2>
+                  <h2>当日明细 · {reviewDuration(sum(forDay(day)))}</h2>
                   <div className="rv-daybar">
                     <button
                       aria-label="前一天"
@@ -1137,7 +1138,7 @@ function App({ initial }: { initial: Data }) {
                         {date(new Date(l.end)) !== day ? "24:00" : clock(l.end)}
                       </small>
                       <strong>{l.title}</strong>
-                      {brief(l.end - l.start)}
+                      {reviewDuration(l.end - l.start)}
                     </div>
                   ))}
                 <Notebook

@@ -17,6 +17,25 @@ export function periodRange(
   if (period === "month") from = today.slice(0, 8) + "01";
   return { from, to: today };
 }
+// 日期只在日历上移动，计时片段仍按本地午夜切分。
+export function reviewWeek(day: string, today: string, range?: Range) {
+  const { from, to } = range ?? { from: "0001-01-01", to: today };
+  const clamp = (d: string) => (d < from ? from : d > to ? to : d);
+  const anchor = clamp(day);
+  const monday = stamp(periodRange("week", anchor).from);
+  const dates = Array.from({ length: 7 }, (_, i) =>
+    calendarDay(monday + i * daySize),
+  );
+  return {
+    dates,
+    from,
+    to,
+    previous:
+      dates[0] > from ? clamp(calendarDay(stamp(anchor) - 7 * daySize)) : null,
+    next: dates[6] < to ? clamp(calendarDay(stamp(anchor) + 7 * daySize)) : null,
+  };
+}
+
 export function rangeIssue({ from, to }: Range, today: string) {
   const valid = (s: string) =>
     /^\d{4}-\d\d-\d\d$/.test(s) &&

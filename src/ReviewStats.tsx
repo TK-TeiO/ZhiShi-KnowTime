@@ -19,7 +19,13 @@ import {
   Gauge,
   CalendarRange,
 } from "lucide-react";
-import { brief, pad, span, type Entry, type Item, type Log } from "./model";
+import {
+  pad,
+  reviewDuration as format,
+  type Entry,
+  type Item,
+  type Log,
+} from "./model";
 import { FocusWeek } from "./FocusWeek";
 import {
   calendarLogs,
@@ -48,7 +54,6 @@ const palette = [
   "#697f3b",
   "#8c6449",
 ];
-const format = (ms: number) => (ms > 0 && ms < 1000 ? "不足1秒" : brief(ms));
 const pct = (ms: number, total: number) =>
   ms === 0
     ? "0%"
@@ -210,7 +215,7 @@ function Breakdown({
               tabIndex={0}
               className="rv-line"
               key={taskKey(log)}
-              title={path(log) + " · " + span(ms)}
+              title={path(log) + " · " + format(ms, true)}
               onMouseEnter={() => highlight(i)}
               onFocus={() => highlight(i)}
               onBlur={() => highlight(-1)}
@@ -336,13 +341,13 @@ function ReviewStatsContent({
               {
                 name: "累计时长",
                 value: format(stats.total),
-                tip: span(stats.total),
+                tip: format(stats.total, true),
                 Icon: Clock3,
               },
               {
                 name: "日均时长",
                 value: format(stats.mean),
-                tip: span(stats.mean),
+                tip: format(stats.mean, true),
                 Icon: Gauge,
               },
               {
@@ -360,7 +365,7 @@ function ReviewStatsContent({
               {
                 name: "最长时段",
                 value: format(stats.longest),
-                tip: span(stats.longest),
+                tip: format(stats.longest, true),
                 Icon: Timer,
               },
               {
@@ -405,13 +410,16 @@ function ReviewStatsContent({
           onDay={onDay}
         />
       )}
-      <FocusWeek
-        today={today}
-        day={day}
-        all={logs}
-        onDay={onDay}
-        colorFor={colorFor}
-      />
+      {stats && (
+        <FocusWeek
+          today={today}
+          day={day}
+          range={mode === "week" ? undefined : range}
+          all={logs}
+          onDay={onDay}
+          colorFor={colorFor}
+        />
+      )}
     </>
   );
 }
