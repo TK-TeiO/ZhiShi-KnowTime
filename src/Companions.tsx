@@ -120,10 +120,18 @@ type Prefs = {
   d: Data;
   patch: (data: Partial<Data>) => void;
   awake: boolean;
+  resetPosition?: () => void;
   wake: () => void;
   choose: () => void;
 };
-export function CompanionSettings({ d, patch, awake, wake, choose }: Prefs) {
+export function CompanionSettings({
+  d,
+  patch,
+  awake,
+  wake,
+  choose,
+  resetPosition,
+}: Prefs) {
   const look = companionFor(d.petId);
   return (
     <section className="companion-settings">
@@ -180,13 +188,19 @@ export function CompanionSettings({ d, patch, awake, wake, choose }: Prefs) {
               更换伙伴
             </button>
           )}
+          {awake && resetPosition && (
+            <button onClick={resetPosition} title="移回主屏幕右下角">
+              位置复位
+            </button>
+          )}
           <button className="primary" onClick={wake}>
             {awake ? "收起桌宠" : "唤醒桌宠"}
           </button>
         </div>
       </div>
       <p>
-        轻点桌宠打招呼，按住拖动可移位。支持学习动作的伙伴会在专注时写字、暂停时思考、番茄钟休息时小睡。
+        轻点打招呼，按住拖动可移位，按 Esc
+        收起。可在气泡里开始、暂停或结束专注。支持学习动作的伙伴会在专注时写字、暂停时思考、番茄钟休息时小睡。
         {companions.length > 1 && "右键可以更换伙伴。"}唤醒不会截图或调用
         AI，造型不影响问答服务。
       </p>

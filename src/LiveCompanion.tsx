@@ -39,8 +39,10 @@ export function usePetSpeech() {
 
 export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   const state = voice.stage;
-  const action =
-    state === "reading"
+  const canInterrupt = state === "thinking" || state === "decoding";
+  const action = canInterrupt
+    ? "打断"
+    : state === "reading"
       ? "停止朗读"
       : state === "paused"
         ? "继续对话"
@@ -48,11 +50,13 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   function send() {
     const channel = new BroadcastChannel(topic);
     channel.postMessage(
-      state === "reading"
-        ? "stop-reading"
-        : state === "paused"
-          ? "resume-voice"
-          : "pause-voice",
+      canInterrupt
+        ? "skip-turn"
+        : state === "reading"
+          ? "stop-reading"
+          : state === "paused"
+            ? "resume-voice"
+            : "pause-voice",
     );
     channel.close();
   }
@@ -60,23 +64,25 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
     <div className={"pet-speech stage-" + state} role="status">
       <div>
         <b>
-          {state === "thinking"
-            ? "正在想…"
-            : state === "listening"
-              ? "正在听…"
-              : state === "reading"
-                ? "正在回答"
-                : state === "paused"
-                  ? "已暂停"
-                  : state === "error"
-                    ? "语音提示"
-                    : state === "decoding"
-                      ? "正在识别"
-                      : state === "answer"
-                        ? "伙伴"
-                        : "语音对话"}
+          {state === "replay"
+            ? "回放中"
+            : state === "thinking"
+              ? "正在想…"
+              : state === "listening"
+                ? "正在听…"
+                : state === "reading"
+                  ? "正在回答"
+                  : state === "paused"
+                    ? "已暂停"
+                    : state === "error"
+                      ? "语音提示"
+                      : state === "decoding"
+                        ? "正在识别"
+                        : state === "answer"
+                          ? "伙伴"
+                          : "语音对话"}
         </b>
-        <button onClick={send}>{action}</button>
+        {state !== "replay" && <button onClick={send}>{action}</button>}
       </div>
       <span title={voice.text}>
         {state === "thinking" && voice.heard
@@ -88,24 +94,53 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
     </div>
   );
 }
+type CaptureMode = "idle" | "starting" | "screen" | "voice" | "both";
+const captureTitles = {
+  idle: "看屏幕",
+  starting: "授权中",
+  screen: "共享中",
+  voice: "语音中",
+  both: "画面和语音",
+};
 export function LivePetButton({ text }: { text?: string }) {
-  const [on, setOn] = useState(false);
+  const [mode, setMode] = useState<CaptureMode>("idle");
   const bus = useRef<BroadcastChannel | null>(null);
   useEffect(() => {
     const ch = (bus.current = new BroadcastChannel(topic));
     ch.onmessage = (e) => {
-      if (typeof e.data === "boolean") setOn(e.data);
+      if (e.data?.type === "capture") setMode(e.data.mode);
     };
     ch.postMessage("status");
     return () => ch.close();
   }, []);
+  const on = mode !== "idle";
+  if (!text) {
+    if (!on) return null;
+    const label =
+      mode === "starting"
+        ? "取消授权"
+        : mode === "voice"
+          ? "停止麦克风并清空"
+          : "停止共享并清空";
+    return (
+      <button
+        className="live-on pet-end-live"
+        aria-label={label}
+        title={label}
+        onClick={() => bus.current?.postMessage("end-session")}
+      >
+        <Square fill="currentColor" />
+        {mode === "starting" ? "取消" : mode === "voice" ? "关麦" : "停止共享"}
+      </button>
+    );
+  }
   return (
     <button
       className={on ? "live-on" : ""}
-      title={on ? "实时陪伴中，点击管理或停止" : "打开实时陪伴"}
+      title={on ? "管理实时陪伴" : "打开实时陪伴"}
       onClick={() => bus.current?.postMessage("show")}
     >
-      {text ?? <MonitorPlay />}
+      {on ? captureTitles[mode] : text}
     </button>
   );
 }
@@ -159,7 +194,8 @@ export const LiveCompanion = memo(function LiveCompanion({
   currentService.current = service;
   const [keyState, setKeyState] = useState("");
   const selected = session.current?.service ?? service;
-  const issue = selected.issue || (selected.kind === "deepseek" ? keyState : "");
+  const issue =
+    selected.issue || (selected.kind === "deepseek" ? keyState : "");
   const [shared, sound] = useState(false),
     [mic, microphone] = useState(false);
   const [waiting, wait] = useState(false),
@@ -175,6 +211,11 @@ export const LiveCompanion = memo(function LiveCompanion({
   const bus = useRef<BroadcastChannel | null>(null);
   const [voice, showVoice] = useState<VoiceUpdate>();
   const currentVoice = useRef<VoiceUpdate | undefined>(undefined);
+  const captureMode = useRef<CaptureMode>("idle");
+  function shareStatus(mode: CaptureMode) {
+    captureMode.current = mode;
+    bus.current?.postMessage({ type: "capture", mode });
+  }
   function publish(next?: VoiceUpdate) {
     currentVoice.current = next;
     showVoice(next);
@@ -183,13 +224,19 @@ export const LiveCompanion = memo(function LiveCompanion({
   useEffect(() => {
     session.current?.playing(!!clip);
   }, [clip]);
+  function play(next?: Clip) {
+    session.current?.playing(!!next);
+    replay(next);
+  }
   function open() {
     const el = dialog.current;
     if (!el || el.open || document.querySelector("dialog[open],.shade")) return;
     if (!session.current && currentService.current.kind === "deepseek") {
       setKeyState("正在检查桌宠密钥…");
       void call<boolean>("deepseek_status", { scope: "pet" })
-        .then(ok => setKeyState(ok ? "" : "请先在桌宠服务中验证并保存 DeepSeek 密钥。"))
+        .then((ok) =>
+          setKeyState(ok ? "" : "请先在桌宠服务中验证并保存 DeepSeek 密钥。"),
+        )
         .catch(() => setKeyState("无法读取桌宠密钥，请在桌宠服务中重新验证。"));
     }
     el.showModal();
@@ -206,7 +253,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     onActive(false);
     old?.close();
     publish();
-    bus.current?.postMessage(false);
+    shareStatus("idle");
     update(null);
     replay(undefined);
     preview(undefined);
@@ -224,10 +271,12 @@ export const LiveCompanion = memo(function LiveCompanion({
     ch.onmessage = (e) => {
       if (e.data === "voice-status")
         ch.postMessage({ type: "voice", voice: currentVoice.current });
+      if (e.data === "skip-turn") session.current?.skipTurn();
       if (e.data === "stop-reading") session.current?.stopReading();
       if (e.data === "pause-voice" || e.data === "resume-voice")
         session.current?.pauseVoice(e.data === "pause-voice");
-      if (e.data === "status") ch.postMessage(!!session.current);
+      if (e.data === "end-session") end();
+      if (e.data === "status") shareStatus(captureMode.current);
       if (e.data === "show") {
         if (native)
           void getCurrentWindow()
@@ -274,14 +323,17 @@ export const LiveCompanion = memo(function LiveCompanion({
     );
     session.current = active;
     onActive(true);
-    bus.current?.postMessage(true);
+    shareStatus("starting");
     try {
       await active.start({
         shared: voiceOnly ? false : shared,
         mic,
         voiceOnly,
       });
-      if (mic && session.current === active) wake();
+      if (session.current === active) {
+        shareStatus(voiceOnly ? "voice" : mic ? "both" : "screen");
+        if (mic) wake();
+      }
     } catch (e) {
       if (session.current === active) end(captureMessage(e));
     }
@@ -313,12 +365,15 @@ export const LiveCompanion = memo(function LiveCompanion({
     reply("");
     preview(undefined);
     try {
-      const result = await s.service.ask({
-        question,
-        image: sheet.image,
-        count: sheet.count,
-        captions: sheet.captions,
-      });
+      const result = await s.service.ask(
+        {
+          question,
+          image: sheet.image,
+          count: sheet.count,
+          captions: sheet.captions,
+        },
+        s.signal,
+      );
       if (s === session.current) reply(result);
     } catch (e) {
       if (s === session.current) report(String(e));
@@ -428,16 +483,31 @@ export const LiveCompanion = memo(function LiveCompanion({
             </div>
             <div className="live-service">
               <div>
-                <small>桌宠服务 · {selected.images && !summary?.voiceOnly ? "可发送画面" : "仅文字"}</small>
+                <small>
+                  桌宠服务 ·{" "}
+                  {selected.images && !summary?.voiceOnly
+                    ? "可发送画面"
+                    : "仅文字"}
+                </small>
                 <b title={selected.name}>{selected.name}</b>
               </div>
               {!on && (
-                <button onClick={() => { hide(); configure(); }}>
-                  <Settings />桌宠设置
+                <button
+                  onClick={() => {
+                    hide();
+                    configure();
+                  }}
+                >
+                  <Settings />
+                  桌宠设置
                 </button>
               )}
             </div>
-            {issue && <p role="status" className="live-warning">{issue}</p>}
+            {issue && (
+              <p role="status" className="live-warning">
+                {issue}
+              </p>
+            )}
             {summary ? (
               <>
                 <div className="live-source">
@@ -481,7 +551,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                             key={c.start}
                             disabled={!!sheet || making}
                             aria-pressed={c === clip}
-                            onClick={() => replay(c === clip ? undefined : c)}
+                            onClick={() => play(c === clip ? undefined : c)}
                           >
                             {timeLabel(c.start - summary.started)}
                           </button>
@@ -549,7 +619,9 @@ export const LiveCompanion = memo(function LiveCompanion({
                 </label>
                 <p>
                   {mic
-                    ? "开启后会将发言转写、" + (selected.images ? "已共享的近期画面、" : "") + "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
+                    ? "开启后会将发言转写、" +
+                      (selected.images ? "已共享的近期画面、" : "") +
+                      "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
                     : "先在本机采集和听写，手动提问前可确认发送内容。"}
                 </p>
                 <button
@@ -580,12 +652,19 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div className="live-voice">
                     <div>
                       <b>麦克风对话</b>
+                      {(voice.stage === "thinking" ||
+                        voice.stage === "decoding") && (
+                        <button onClick={() => session.current?.skipTurn()}>
+                          打断
+                        </button>
+                      )}
                       {voice.stage === "reading" && (
                         <button onClick={() => session.current?.stopReading()}>
                           停止朗读
                         </button>
                       )}
                       <button
+                        disabled={!!clip}
                         onClick={() =>
                           session.current?.pauseVoice(voice.stage !== "paused")
                         }
@@ -598,9 +677,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                       {clip ? "回放中，暂时不听写。" : voice.text}
                     </p>
                     <small>
-                      {voice.stage === "paused"
-                        ? "已暂停自动提问。停止并清空才会关闭采集。"
-                        : "说完稍停，自动发送。等回答结束后再说下一句。"}
+                      {clip
+                        ? "回到实时后继续，已暂停的对话需手动恢复。"
+                        : voice.stage === "paused"
+                          ? "已暂停自动提问。停止并清空才会关闭采集。"
+                          : "说完稍停，自动发送。要改口时先点「打断」或「停止朗读」。"}
                     </small>
                   </div>
                 )}
@@ -622,7 +703,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                               将附带媒体转写「{sheet.captions}」
                             </span>
                           )}{" "}
-                          {sheet.count ? "这 " + sheet.count + " 帧和问题" : "仅文字"}将发送给 {selected.name}，可能消耗额度。预览 30 秒后失效。
+                          {sheet.count
+                            ? "这 " + sheet.count + " 帧和问题"
+                            : "仅文字"}
+                          将发送给 {selected.name}，可能消耗额度。预览 30
+                          秒后失效。
                         </small>
                       </>
                     ) : (
@@ -669,14 +754,21 @@ export const LiveCompanion = memo(function LiveCompanion({
                     ) : (
                       <button
                         className="primary"
-                        disabled={busy || making || !!issue || (selected.images && !summary.samples)}
+                        disabled={
+                          busy ||
+                          making ||
+                          !!issue ||
+                          (selected.images && !summary.samples)
+                        }
                         onClick={make}
                       >
                         {busy
                           ? "桌宠正在回答…"
                           : making
                             ? "整理画面中…"
-                            : selected.images ? "预览要发送的画面" : "预览要发送的文字"}
+                            : selected.images
+                              ? "预览要发送的画面"
+                              : "预览要发送的文字"}
                       </button>
                     )}
                     <small>
@@ -702,7 +794,7 @@ export const LiveCompanion = memo(function LiveCompanion({
           <footer>
             <span>
               {voice
-                ? "收起后仍采集。桌宠气泡可暂停对话，顶部可停止采集。"
+                ? "收起后仍采集。在桌宠上可暂停对话或停止采集。"
                 : "收起后继续采集，可在顶部随时停止。"}
             </span>
             <button onClick={hide}>收起面板</button>

@@ -40,6 +40,7 @@ pub(super) fn stop(id: u32) -> bool {
 pub(super) struct Request {
     id: Option<u32>,
     limit: Duration,
+    long_chat: bool,
     progress: Box<dyn Fn(&'static str) + Send + Sync>,
     cancel: Option<AbortRegistration>,
 }
@@ -49,6 +50,7 @@ impl Request {
         Self {
             id: None,
             limit: SHORT_LIMIT,
+            long_chat: false,
             progress: Box::new(|_| {}),
             cancel: None,
         }
@@ -69,11 +71,29 @@ impl Request {
         let request = Self {
             id: Some(id),
             limit: CHAT_LIMIT,
+            long_chat: true,
             progress: Box::new(progress),
             cancel: Some(cancel),
         };
         (request.progress)("starting");
         Ok(request)
+    }
+    pub(super) fn pet(id: u32, progress: impl Fn(&'static str) + Send + Sync + 'static) -> R<Self> {
+        let mut request = Self::chat(id, progress)?;
+        request.limit = SHORT_LIMIT;
+        request.long_chat = false;
+        Ok(request)
+    }
+    pub(super) async fn api(
+        mut self,
+        task: impl std::future::Future<Output = R<String>>,
+    ) -> R<String> {
+        match self.cancel.take() {
+            Some(cancel) => Abortable::new(task, cancel)
+                .await
+                .unwrap_or_else(|_| Err("已停止桌宠提问".into())),
+            None => task.await,
+        }
     }
 }
 
@@ -214,7 +234,7 @@ pub(super) async fn receive(
         );
         let outcome = tokio::time::timeout(request.limit, Abortable::new(operation, cancel)).await;
         let result = match outcome {
-            Err(_) if request.id.is_some() => {
+            Err(_) if request.long_chat => {
                 Err("知时已等待 15 分钟，仍未收到完整回答。问题已保留，可重试或切换服务。".into())
             }
             Err(_) => Err("回答超时，请稍后再试".into()),
@@ -284,6 +304,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn stop_pet_drops_only_its_own_pending_api() {
+        tauri::async_runtime::block_on(async {
+            let request = Request::pet(211, |_| {}).unwrap();
+            let chat = Request::chat(212, |_| {}).unwrap();
+            assert_eq!(request.limit, SHORT_LIMIT);
+            let task = tokio::spawn(request.api(std::future::pending()));
+            tokio::task::yield_now().await;
+            assert!(stop(211));
+            let result = tokio::time::timeout(Duration::from_secs(1), task)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(result.unwrap_err().contains("停止"));
+            assert!(!stop(211));
+            assert!(!chat.cancel.as_ref().unwrap().handle().is_aborted());
+        });
+    }
     #[test]
     fn stop_is_scoped_to_one_request() {
         let one = Request::chat(71, |_| {}).unwrap();

@@ -250,7 +250,10 @@ export async function call<T>(
         model: args.model,
         messages: [{ role: "user", content }],
       }),
-      signal: AbortSignal.timeout(120000),
+      signal:
+        args.signal instanceof AbortSignal
+          ? AbortSignal.any([args.signal, AbortSignal.timeout(120000)])
+          : AbortSignal.timeout(120000),
     });
     if (!res.ok) throw Error("API " + res.status);
     const result = (await res.json()).choices?.[0]?.message?.content;

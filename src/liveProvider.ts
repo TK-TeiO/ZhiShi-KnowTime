@@ -1,5 +1,12 @@
-import { call } from "./model";
-import { customReady, petFrames, serviceArgs, serviceName, type ServiceConfig } from "./serviceConfig";
+import { Channel } from "@tauri-apps/api/core";
+import { call, native } from "./model";
+import {
+  customReady,
+  petFrames,
+  serviceArgs,
+  serviceName,
+  type ServiceConfig,
+} from "./serviceConfig";
 
 export type VisualQuestion = {
   question: string;
@@ -14,23 +21,29 @@ export type LiveProvider = {
   kind: string;
   images: boolean;
   issue: string;
-  ask: (input: VisualQuestion) => Promise<string>;
+  ask: (input: VisualQuestion, signal?: AbortSignal) => Promise<string>;
   // 预留连续音视频接口。当前 UI 不调用它，后续需单独取得云端共享授权。
   connect?: (stream: MediaStream, signal: AbortSignal) => Promise<void>;
 };
 export function petProvider(d: ServiceConfig, token: string): LiveProvider {
   const args = serviceArgs("pet", d, token);
   const images = petFrames(d);
-  const issue = args.provider === "api" && !customReady(d, token)
-    ? "请先在「设置 → 桌宠服务」填写接口、模型和本次运行的密钥。本机接口可不填密钥。"
-    : ["api", "codex", "deepseek"].includes(args.provider) ? "" : "请重新选择桌宠服务。";
-  const host = args.provider === "api" && !issue ? " · " + new URL(args.endpoint).host : "";
+  const issue =
+    args.provider === "api" && !customReady(d, token)
+      ? "请先在「设置 → 桌宠服务」填写接口、模型和本次运行的密钥。本机接口可不填密钥。"
+      : ["api", "codex", "deepseek"].includes(args.provider)
+        ? ""
+        : "请重新选择桌宠服务。";
+  const host =
+    args.provider === "api" && !issue
+      ? " · " + new URL(args.endpoint).host
+      : "";
   return {
     name: serviceName(args.provider, d) + host,
     kind: args.provider,
     images,
     issue,
-    async ask({ image, count, question, captions, voice, previous }) {
+    async ask({ image, count, question, captions, voice, previous }, signal) {
       if (issue) throw new Error(issue);
       if (!images) {
         image = "";
@@ -58,13 +71,36 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
       ]
         .filter(Boolean)
         .join("\n");
-      const answer = await call<string>("ask", {
-        ...args,
-        prompt,
-        image,
-      });
-      if (!answer.trim()) throw new Error("没有收到有效回答，请重试。");
-      return answer;
+      signal?.throwIfAborted();
+      const progress = native && signal ? new Channel<string>() : undefined;
+      let registered = false;
+      const cancel = () => {
+        if (progress && registered)
+          void call("stop_pet_request", { requestId: progress.id }).catch(
+            () => {},
+          );
+      };
+      if (progress)
+        progress.onmessage = (stage) => {
+          if (stage === "starting") {
+            registered = true;
+            if (signal?.aborted) cancel();
+          }
+        };
+      signal?.addEventListener("abort", cancel, { once: true });
+      try {
+        const answer = await call<string>("ask", {
+          ...args,
+          prompt,
+          image,
+          ...(progress ? { progress } : !native && signal ? { signal } : {}),
+        });
+        signal?.throwIfAborted();
+        if (!answer.trim()) throw new Error("没有收到有效回答，请重试。");
+        return answer;
+      } finally {
+        signal?.removeEventListener("abort", cancel);
+      }
     },
   };
 }

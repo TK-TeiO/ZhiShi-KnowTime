@@ -12,6 +12,7 @@ export type VoiceUpdate = {
     | "reading"
     | "answer"
     | "error"
+    | "replay"
     | "paused";
   text: string;
   heard?: string;
@@ -57,6 +58,7 @@ export class VoiceLoop {
   private paused = false;
   private replay = false;
   private working = false;
+  private request?: AbortController;
   private previous?: { time: number; question: string; answer: string };
   private speaking = false;
   private notify: (text: string) => void;
@@ -183,7 +185,8 @@ export class VoiceLoop {
     }
     this.working = true;
     const id = this.epoch;
-    const valid = () => id === this.epoch && !this.ended;
+    const valid = () =>
+      id === this.epoch && !this.ended && !this.paused && !this.replay;
     this.emit({ stage: "decoding", text: "正在听写…" });
     const ended = now();
     this.background?.flush();
@@ -205,13 +208,17 @@ export class VoiceLoop {
       if (!valid()) return;
       const captions = this.recent(ended - 15000, ended + 50);
       const previous = this.previous;
-      const answer = await this.provider.ask({
-        ...frame,
-        question: heard,
-        captions,
-        voice: true,
-        previous,
-      });
+      const request = (this.request = new AbortController());
+      const answer = await this.provider.ask(
+        {
+          ...frame,
+          question: heard,
+          captions,
+          voice: true,
+          previous,
+        },
+        request.signal,
+      );
       if (!valid()) return;
       this.previous = {
         time: now(),
@@ -257,6 +264,7 @@ export class VoiceLoop {
       if (valid()) this.emit({ stage: "error", text: String(e).slice(0, 250) });
     } finally {
       if (valid()) {
+        this.request = undefined;
         this.working = false;
         this.player = undefined;
         if (this.speaking) this.outputUntil = now() + 650;
@@ -264,8 +272,15 @@ export class VoiceLoop {
       }
     }
   }
+  skipTurn() {
+    if (!this.working || this.ended || this.paused || this.replay) return;
+    this.interrupt();
+    this.emit({ stage: "ready", text: "已打断这一轮，可以重新说了。" });
+  }
   interrupt() {
     this.epoch++;
+    this.request?.abort();
+    this.request = undefined;
     this.input?.reset();
     this.background?.reset();
     this.working = false;
@@ -277,7 +292,15 @@ export class VoiceLoop {
     }
   }
   setPaused(paused: boolean) {
+    if (
+      this.ended ||
+      (this.replay && !paused) ||
+      !this.input ||
+      this.paused === paused
+    )
+      return;
     this.paused = paused;
+    if (this.replay) return;
     this.interrupt();
     this.emit(
       paused
@@ -286,10 +309,18 @@ export class VoiceLoop {
     );
   }
   duringPlayback(play: boolean) {
+    if (this.ended || this.replay === play) return;
     this.replay = play;
-    this.input?.reset();
-    this.background?.reset();
-    if (!play) this.outputUntil = now() + 550;
+    // 回放时取消旧听写、还未发送的问题与朗读；用户主动暂停时不自动恢复。
+    this.interrupt();
+    if (this.input)
+      this.emit(
+        play
+          ? { stage: "replay", text: "正在回放，已暂停听写与自动提问。" }
+          : this.paused
+            ? { stage: "paused", text: "已暂停听写和自动提问。" }
+            : { stage: "ready", text: "已回到实时，可以继续对话。" },
+      );
   }
   stopReading() {
     if (this.speaking) {

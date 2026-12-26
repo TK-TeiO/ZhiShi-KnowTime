@@ -1,6 +1,13 @@
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
-import { getCurrentWindow, PhysicalPosition } from "@tauri-apps/api/window";
+import {
+  getCurrentWindow,
+  PhysicalPosition,
+  availableMonitors,
+  primaryMonitor,
+} from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
+import { petTimerKey, fitPet, positionKey } from "./petControls";
 import {
   AlarmClock,
   BookOpen,
@@ -214,6 +221,14 @@ function App({ initial }: { initial: Data }) {
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
+  const changingPet = useRef(false);
+  useEffect(() => {
+    if (!native) return;
+    const unlisten = listen("pet-closed", () => setPet(false));
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
   const chats = useChats(d, ref, patch, key);
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
@@ -374,6 +389,8 @@ function App({ initial }: { initial: Data }) {
     const sync = () =>
       channel.postMessage({
         petId: look.id,
+        timerKey: petTimerKey(d),
+        canFinish: !!a && (resting || elapsed(a, now) >= 1000),
         size: d.petSize ?? "medium",
         motion: d.petMotion !== false,
         pose: timerPose(a),
@@ -394,7 +411,21 @@ function App({ initial }: { initial: Data }) {
         return;
       }
       if (e.data === "close") togglePet(false);
-      if (e.data === "toggle") toggle();
+      if (
+        e.data?.type === "timer" &&
+        pet &&
+        e.data.key === petTimerKey(ref.current) &&
+        ref.current.active === a
+      ) {
+        if (e.data.action === "toggle") toggle();
+        if (
+          e.data.action === "finish" &&
+          a &&
+          (resting || elapsed(a, Date.now()) >= 1000)
+        )
+          stop();
+        return;
+      }
       if (e.data === "open" || e.data === "choose") {
         if (e.data === "choose") {
           if (
@@ -421,6 +452,8 @@ function App({ initial }: { initial: Data }) {
     };
   }, [now, pet, d]);
   async function togglePet(on: boolean) {
+    if (changingPet.current) return;
+    changingPet.current = true;
     try {
       if (native) await call("companion", { on });
       else if (on) {
@@ -434,6 +467,8 @@ function App({ initial }: { initial: Data }) {
       setPet(on);
     } catch (e) {
       inform("桌面伙伴操作失败", String(e));
+    } finally {
+      changingPet.current = false;
     }
   }
   function begin(task: string) {
@@ -1102,6 +1137,11 @@ function App({ initial }: { initial: Data }) {
                 d={d}
                 patch={patch}
                 awake={pet}
+                resetPosition={
+                  native
+                    ? () => channel.postMessage("reset-position")
+                    : undefined
+                }
                 wake={() => togglePet(!pet)}
                 choose={() => choosePet(true)}
               />
@@ -1262,6 +1302,8 @@ function Pet() {
   const [info, set] = useState({
       name: "知时",
       petId: "",
+      timerKey: "",
+      canFinish: false,
       size: "medium",
       motion: true,
       pose: timerPose(null),
@@ -1296,7 +1338,30 @@ function Pet() {
   };
   const origin = useRef<Grab | null>(null);
   const moveFrame = useRef<number | undefined>(undefined);
-  function movePet(e: React.PointerEvent<HTMLButtonElement>) {
+  const movement = useRef(0);
+  async function settle(
+    point: { x: number; y: number } | null,
+    version: number,
+  ) {
+    if (!native) return;
+    try {
+      const monitors = await availableMonitors(),
+        primary = await primaryMonitor();
+      const position = fitPet(
+        point,
+        primary ? [primary, ...monitors] : monitors,
+      );
+      if (!position || version !== movement.current) return;
+      await getCurrentWindow().setPosition(
+        new PhysicalPosition(position.x, position.y),
+      );
+      if (version === movement.current)
+        localStorage.setItem(positionKey, JSON.stringify(position));
+    } catch {
+      say("暂时无法调整位置，请重新唤醒。");
+    }
+  }
+  function movePet(e: React.PointerEvent<HTMLButtonElement>, final = false) {
     const from = origin.current;
     if (!from) return;
     const dx = e.screenX - from.x,
@@ -1307,16 +1372,18 @@ function Pet() {
     // Coalesce move events, and keep the final position on a fast mouse release.
     if (moveFrame.current !== undefined)
       cancelAnimationFrame(moveFrame.current);
+    const version = ++movement.current;
     moveFrame.current = requestAnimationFrame(async () => {
       moveFrame.current = undefined;
       const pos = await from.topLeft;
-      if (!pos) return;
+      if (!pos || version !== movement.current) return;
       const dest = new PhysicalPosition(
         Math.round(pos.x + dx * from.scale),
         Math.round(pos.y + dy * from.scale),
       );
       try {
-        await getCurrentWindow().setPosition(dest);
+        if (final) await settle(dest, version);
+        else await getCurrentWindow().setPosition(dest);
       } catch {
         say("暂时无法移动窗口，请收起后重新唤醒。");
       }
@@ -1330,10 +1397,28 @@ function Pet() {
   }, [reply]);
   useEffect(() => {
     channel.onmessage = (e) => {
-      if (e.data?.name) set(e.data);
+      if (e.data?.petId) set(e.data);
+      if (e.data === "reset-position") void settle(null, ++movement.current);
     };
     channel.postMessage("ready");
+    if (native) {
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem(positionKey) ?? "null");
+      } catch {
+        /* invalid saved position */
+      }
+      void settle(saved, ++movement.current);
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") channel.postMessage("close");
+    };
+    window.addEventListener("keydown", key);
     return () => {
+      window.removeEventListener("keydown", key);
+      movement.current++;
+      if (moveFrame.current !== undefined)
+        cancelAnimationFrame(moveFrame.current);
       channel.onmessage = null;
     };
   }, []);
@@ -1382,17 +1467,51 @@ function Pet() {
               (info.resting
                 ? "休息一下，让眼睛看看远处吧。"
                 : info.state === "继续"
-                  ? "计时已暂停，准备好再继续吧。"
+                  ? "「" + info.name + "」已暂停，准备好再继续吧。"
                   : info.state === "暂停"
                     ? "你在专注「" + info.name + "」，我在旁边陪你。"
-                    : "挑件最小的事，先做五分钟吧。")}
+                    : "准备开始「" + info.name + "」吗？")}
           </p>
         )}
         <div className="row">
-          <b>{info.time}</b>
-          <button onClick={() => channel.postMessage("toggle")}>
+          <b className="pet-clock" title={info.name}>
+            {info.time}
+          </b>
+          <button
+            className="pet-toggle"
+            onClick={() =>
+              channel.postMessage({
+                type: "timer",
+                key: info.timerKey,
+                action: "toggle",
+              })
+            }
+          >
             {info.state}
           </button>
+          {info.state !== "开始" && (
+            <button
+              className="pet-finish"
+              disabled={!info.canFinish}
+              aria-label={info.resting ? "结束休息" : "结束并保存专注"}
+              title={
+                !info.canFinish
+                  ? "专注满 1 秒后可保存"
+                  : info.resting
+                    ? "结束休息"
+                    : "结束并保存专注"
+              }
+              onClick={() =>
+                channel.postMessage({
+                  type: "timer",
+                  key: info.timerKey,
+                  action: "finish",
+                })
+              }
+            >
+              结束
+            </button>
+          )}
           <LivePetButton text="看屏幕" />
           <button
             title="打开知识问答，使用知识问答服务"
@@ -1438,7 +1557,7 @@ function Pet() {
           if (e.buttons & 1) movePet(e);
         }}
         onPointerUp={(e) => {
-          movePet(e);
+          movePet(e, true);
           origin.current = null;
         }}
         onLostPointerCapture={() => {
@@ -1462,8 +1581,12 @@ function Pet() {
       >
         <Portrait
           look={look}
-          happy={!!reply || speech?.stage === "reading"}
-          pose={info.pose}
+          happy={speech ? speech.stage === "reading" : !!reply}
+          pose={
+            speech?.stage === "thinking" || speech?.stage === "decoding"
+              ? "think"
+              : info.pose
+          }
         />
       </button>
     </div>

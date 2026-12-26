@@ -8,7 +8,7 @@ use base64::Engine;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{env, path::PathBuf, time::Duration};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::process::Command;
 
 type R<T> = Result<T, String>;
@@ -70,6 +70,7 @@ async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
         let w = WebviewWindowBuilder::new(&app, "pet", WebviewUrl::App("index.html#pet".into()))
             .data_directory(data_dir().map_err(err)?.join("WebView"))
             .title("知时 · 桌面伙伴")
+            .focused(false)
             .inner_size(320., 400.)
             .transparent(true)
             .decorations(false)
@@ -146,6 +147,11 @@ fn stop_codex(request_id: u32) -> bool {
 }
 
 #[tauri::command]
+fn stop_pet_request(request_id: u32) -> bool {
+    codex_reply::stop(request_id)
+}
+
+#[tauri::command]
 async fn ask(
     webview: tauri::Webview,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
@@ -166,20 +172,30 @@ async fn ask(
     if !image.is_empty() && !image.starts_with("data:image/png;base64,") {
         return Err("请选择 PNG 图片或粘贴截图".into());
     }
-    if provider == "codex" {
-        let request = if scope == "chat" {
-            let channel = progress
-                .ok_or("缺少问答通道，请重启知时。")?
-                .channel_on::<_, &'static str>(webview);
+    let request = match (scope.as_str(), progress) {
+        ("pet", Some(id)) => {
+            let channel = id.channel_on::<_, &'static str>(webview);
+            codex_reply::Request::pet(channel.id(), move |stage| {
+                let _ = channel.send(stage);
+            })?
+        }
+        ("chat", Some(id)) if provider == "codex" => {
+            let channel = id.channel_on::<_, &'static str>(webview);
             codex_reply::Request::chat(channel.id(), move |stage| {
                 let _ = channel.send(stage);
             })?
-        } else {
-            codex_reply::Request::short()
-        };
+        }
+        ("chat", None) if provider == "codex" => return Err("缺少问答通道，请重启知时。".into()),
+        _ => codex_reply::Request::short(),
+    };
+    if provider == "codex" {
         return run_codex(prompt, &image, request).await;
     }
-    ask_api(scope, provider, endpoint, model, key, prompt, image).await
+    request
+        .api(ask_api(
+            scope, provider, endpoint, model, key, prompt, image,
+        ))
+        .await
 }
 
 async fn ask_api(
@@ -468,6 +484,7 @@ fn main() {
             companion,
             ask,
             stop_codex,
+            stop_pet_request,
             voice_input,
             voice_output,
             codex_status,
@@ -489,8 +506,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                window.app_handle().exit(0)
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                match window.label() {
+                    "main" => window.app_handle().exit(0),
+                    "pet" => {
+                        let _ = window.app_handle().emit("pet-closed", ());
+                    }
+                    _ => {}
+                }
             }
         })
         .run(tauri::generate_context!())

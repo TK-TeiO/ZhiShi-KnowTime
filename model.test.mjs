@@ -1482,3 +1482,39 @@ test("分支只继承已有问题的书签，清空和发送回滚不留下旧�
   );
   assert.deepEqual(t.bookmarks, [0, 2]);
 });
+
+import { fitPet, petTimerKey } from "./src/petControls.ts";
+
+test("桌宠位置使用可用屏幕区域，支持负坐标、缩放和拔掉副屏", () => {
+  const home = {
+    scaleFactor: 1.5,
+    workArea: { position: { x: 0, y: 0 }, size: { width: 1920, height: 1040 } },
+  };
+  const side = {
+    scaleFactor: 1,
+    workArea: {
+      position: { x: -1280, y: 20 },
+      size: { width: 1280, height: 740 },
+    },
+  };
+  const monitors = [home, side];
+  assert.deepEqual(fitPet(null, monitors), { x: 1416, y: 416 });
+  assert.deepEqual(fitPet({ x: -720, y: 210 }, monitors), { x: -720, y: 210 });
+  assert.deepEqual(fitPet({ x: -1320, y: -10 }, monitors), { x: -1280, y: 20 });
+  assert.deepEqual(fitPet({ x: 1810, y: 880 }, monitors), { x: 1440, y: 440 });
+  assert.deepEqual(fitPet({ x: -720, y: 210 }, [home]), fitPet(null, [home]));
+  assert.deepEqual(fitPet({ x: NaN, y: 1 }, monitors), fitPet(null, monitors));
+  assert.equal(fitPet(null, []), undefined);
+});
+test("计时切换、暂停或进入休息后，桌宠的旧操作不能再生效", () => {
+  const d = { active: null, task: "test" };
+  const a = { task: d.task, since: 1000, parts: [], phase: "focus" };
+  const keys = [
+    d,
+    { ...d, active: a },
+    { ...d, active: { ...a, parts: [[1000, 1400]], since: 0 } },
+    { ...d, active: { ...a, phase: "rest" } },
+    { ...d, active: { ...a, since: 2000 } },
+  ].map(petTimerKey);
+  assert.equal(new Set(keys).size, 5);
+});

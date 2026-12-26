@@ -38,6 +38,13 @@ export class CaptureSession {
   private closed = false;
   private voice?: VoiceLoop;
   private voiceOnly = false;
+  private manual = new AbortController();
+  get signal() {
+    return this.manual.signal;
+  }
+  skipTurn() {
+    this.voice?.skipTurn();
+  }
   private broadcast: (event: VoiceUpdate) => void;
   pauseVoice(paused: boolean) {
     this.voice?.setPaused(paused);
@@ -184,7 +191,10 @@ export class CaptureSession {
         ctx,
         this.service,
         this.broadcast,
-        () => this.sheet(6),
+        () =>
+          this.voiceOnly
+            ? Promise.resolve({ image: "", count: 0 })
+            : this.sheet(6),
         (warning) => {
           this.warning = warning;
         },
@@ -272,6 +282,8 @@ export class CaptureSession {
       v = this.video;
     const ctx = this.canvas.getContext("2d");
     if (
+      !this.voiceOnly &&
+      this.service.images &&
       v.videoWidth &&
       v.videoHeight &&
       v.readyState >= 2 &&
@@ -315,7 +327,8 @@ export class CaptureSession {
       clip?.start ?? now - seconds * 1000,
       clip?.end ?? now,
     );
-    if (!this.service.images) return { image: "", count: 0, at: now, captions };
+    if (this.voiceOnly || !this.service.images)
+      return { image: "", count: 0, at: now, captions };
     const frames = this.media.select(now, seconds, clip);
     if (!frames.length)
       throw new CaptureError(
@@ -333,11 +346,16 @@ export class CaptureSession {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.manual.abort();
     this.voice?.close();
     clearTimeout(this.segmentTimer);
     clearInterval(this.tickTimer);
-    if (this.recorder && this.recorder.state !== "inactive")
-      this.recorder.stop();
+    try {
+      if (this.recorder && this.recorder.state !== "inactive")
+        this.recorder.stop();
+    } catch {
+      /* 即使编码器关闭失败，也必须释放所有采集设备。 */
+    }
     release(this.output);
     release(this.screen);
     release(this.microphone);
