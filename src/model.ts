@@ -1,3 +1,4 @@
+import type { Slot } from "./schedule";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export const native = isTauri();
 export const uid = () => crypto.randomUUID();
@@ -16,7 +17,13 @@ export type Log = {
   start: number;
   end: number;
 };
+
+export type TimerMode = "up" | "down" | "pomodoro";
 export type Active = {
+  mode?: TimerMode;
+  limit?: number;
+  restMinutes?: number;
+  phase?: "focus" | "rest";
   task: string;
   title: string;
   parts: number[][];
@@ -33,6 +40,12 @@ export type Data = {
   active: Active | null;
   notes: Entry[];
   messages: Message[];
+  schedule?: Slot[];
+  mode?: TimerMode;
+  countdownMinutes?: number;
+  focusMinutes?: number;
+  restMinutes?: number;
+  theme?: string;
   autoPet?: boolean;
   provider: string;
   endpoint: string;
@@ -89,13 +102,81 @@ export function brief(ms: number) {
       ? m + "分钟"
       : Math.floor(ms / 1000) + "秒";
 }
+export function duration(d: Data) {
+  if (d.mode === "down") return (d.countdownMinutes ?? 45) * 60000;
+  if (d.mode === "pomodoro") return (d.focusMinutes ?? 25) * 60000;
+  return undefined;
+}
+export function startTimer(
+  d: Data,
+  task: string,
+  title: string,
+  now: number,
+): Active {
+  return {
+    task,
+    title,
+    since: now,
+    parts: [],
+    mode: d.mode ?? "up",
+    phase: "focus",
+    limit: duration(d),
+    restMinutes: d.restMinutes ?? 5,
+  };
+}
+export function deadline(a: Active) {
+  if (!a.since || !a.limit) return Infinity;
+  return (
+    a.since +
+    Math.max(
+      0,
+      a.limit - a.parts.reduce((ms, [start, end]) => ms + end - start, 0),
+    )
+  );
+}
 export function parts(a: Active, now: number) {
-  return a.since ? [...a.parts, [a.since, Math.max(a.since, now)]] : a.parts;
+  return a.since
+    ? [...a.parts, [a.since, Math.max(a.since, Math.min(now, deadline(a)))]]
+    : a.parts;
+}
+export function finishTimer(
+  d: Data,
+  now: number,
+  automatic: boolean,
+): Partial<Data> {
+  const a = d.active;
+  if (!a || (automatic && now < deadline(a))) return {};
+  const until = deadline(a);
+  const rest = (a.restMinutes ?? 5) * 60000;
+  const active: Active | null =
+    automatic &&
+    a.mode === "pomodoro" &&
+    a.phase !== "rest" &&
+    now < until + rest
+      ? { ...a, phase: "rest", since: until, parts: [], limit: rest }
+      : null;
+  return {
+    active,
+    title: "",
+    logs: [...d.logs, ...split(a, now)],
+    task:
+      active || childIds(d.items, d.book).includes(a.task) ? a.task : d.book,
+  };
+}
+export function displayTime(d: Data, now: number) {
+  const a = d.active;
+  const limit = a ? a.limit : duration(d);
+  return span(
+    limit
+      ? Math.ceil(Math.max(0, limit - elapsed(a, now)) / 1000) * 1000
+      : elapsed(a, now),
+  );
 }
 export const elapsed = (a: Active | null, t: number) =>
   a ? parts(a, t).reduce((s, [x, y]) => s + y - x, 0) : 0;
 export function split(a: Active, now: number): Log[] {
   const out: Log[] = [];
+  if (a.phase === "rest") return out;
   for (let [x, y] of parts(a, now)) {
     while (x < y) {
       let d = new Date(x);

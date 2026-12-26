@@ -8,14 +8,14 @@ export function Hills() {
     >
       <defs>
         <linearGradient id="sky" x1="0" x2=".8" y1=".2" y2="1">
-          <stop stopColor="#f0f6ec" />
+          <stop stopColor="var(--soft)" />
           <stop offset=".72" stopColor="#ffe9c6" />
           <stop offset="1" stopColor="#ffd5a8" />
         </linearGradient>
         <linearGradient id="mist">
-          <stop stopColor="#eef5ed" />
-          <stop offset=".35" stopColor="#edf5ed" stopOpacity=".93" />
-          <stop offset=".78" stopColor="#f2f5ea" stopOpacity="0" />
+          <stop stopColor="var(--soft)" />
+          <stop offset=".35" stopColor="var(--soft)" stopOpacity=".93" />
+          <stop offset=".78" stopColor="var(--soft)" stopOpacity="0" />
         </linearGradient>
         <g id="pine">
           <path d="M0 0L-5 14 -2 13 -10 27 -6 26 -15 43 -9 41 -19 58 -3 55 -2 68 2 68 3 55 19 58 9 41 15 43 6 26 10 27 2 13 5 14Z" />
@@ -29,19 +29,19 @@ export function Hills() {
         d="M406 108q35-8 53-6q12-10 32 0l61 6M536 60l55-8q12-8 21-2l34 4"
       />
       <path
-        fill="#c6d9cb"
+        fill="color-mix(in srgb,var(--green) 22%,white)"
         d="M0 228L288 176L323 165L380 182L410 170L456 149L483 158L524 136L540 138L578 118L594 120L640 98V345H0"
       />
       <path
-        fill="#96bdaf"
+        fill="color-mix(in srgb,var(--green) 45%,white)"
         d="M0 260L285 191L323 181L408 205L450 196L477 184L507 186L560 161L589 154L640 127V345H0"
       />
       <path
-        fill="#76a698"
+        fill="var(--tint)"
         d="M0 270L226 196L345 219L407 232L475 216L575 191L640 151V345H0"
       />
       <path
-        fill="#c9dfd4"
+        fill="color-mix(in srgb,var(--green) 22%,white)"
         d="M0 235H574Q426 244 487 252T452 281Q394 292 450 345H0Z"
       />
       <path
@@ -71,8 +71,11 @@ export function Hills() {
           />
         ))}
       </g>
-      <path fill="#245750" d="M640 235Q528 241 477 292L324 345H640Z" />
-      <g fill="#245750">
+      <path
+        fill="color-mix(in srgb,var(--green) 80%,black)"
+        d="M640 235Q528 241 477 292L324 345H640Z"
+      />
+      <g fill="color-mix(in srgb,var(--green) 80%,black)">
         {Array.from({ length: 19 }, (_, i) => (
           <use
             key={i}

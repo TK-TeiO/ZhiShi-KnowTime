@@ -40,8 +40,8 @@ button {
 }
 button:hover,
 .file:hover {
-  background: #edf3ed;
-  color: #17624d;
+  background: var(--mint);
+  color: var(--green);
 }
 button:disabled {
   opacity: 0.48;
@@ -51,14 +51,14 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #469978;
+  outline: 2px solid var(--green);
   outline-offset: 1px;
 }
 input:not([type="checkbox"]),
 select,
 textarea {
   background: white;
-  border: 1px solid #dce4db;
+  border: 1px solid var(--edge);
   border-radius: 10px;
   padding: 10px 13px;
   width: 100%;
@@ -125,16 +125,6 @@ header button {
   height: 100vh;
   overflow: hidden;
 }
-aside {
-  width: 196px;
-  flex: none;
-  padding: 33px 18px 21px;
-  display: flex;
-  flex-direction: column;
-  background: #fff;
-  border-right: 1px solid var(--edge);
-  overflow: auto;
-}
 .brand {
   display: flex;
   align-items: center;
@@ -157,31 +147,9 @@ aside {
   width: 22px;
   height: 22px;
 }
-nav,
-aside {
-  gap: 6px;
-}
-nav {
-  display: flex;
-  flex-direction: column;
-}
-nav button,
-aside > button {
-  width: 100%;
-  padding: 12px 16px;
-  justify-content: flex-start;
-  gap: 12px;
-  color: #586d66;
-  font-size: 15px;
-}
-nav button svg,
-aside button svg:not(.mascot) {
-  width: 19px;
-  height: 19px;
-}
 .on {
   background: var(--mint);
-  color: #1c6953;
+  color: var(--green);
   font-weight: 600;
 }
 .save {
@@ -198,15 +166,6 @@ i {
   background: #56a37e;
   border-radius: 50%;
   flex: none;
-}
-aside .petLink {
-  flex-direction: column;
-  padding: 9px;
-  margin: 10px auto 22px;
-  gap: 1px;
-  font-size: 13px;
-  position: relative;
-  color: #456b5e;
 }
 .mascot {
   width: 86px;
@@ -356,16 +315,6 @@ main > * {
   max-width: 1250px;
   margin: auto;
 }
-.heading {
-  margin-bottom: 23px;
-}
-.heading span {
-  color: #62796d;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: 13px;
-}
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1.55fr) minmax(330px, 1fr);
@@ -418,7 +367,7 @@ section > header:first-child {
   gap: 9px;
   letter-spacing: 1px;
   font-weight: 600;
-  color: #34715c;
+  color: var(--green);
   font-size: 14px;
 }
 .eyebrow i {
@@ -440,7 +389,7 @@ section > header:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 65%;
-  color: #386755;
+  color: var(--muted);
 }
 .current svg {
   margin-right: 8px;
@@ -451,7 +400,7 @@ section > header:first-child {
   width: 65%;
   height: 43px;
   background: #ffffffc9;
-  border-color: #d9e4d9;
+  border-color: var(--edge);
   margin: 14px 0 21px;
   color: #263e34;
 }
@@ -462,7 +411,7 @@ section > header:first-child {
   font-weight: 600;
 }
 .primary:hover {
-  background: #185441;
+  background: color-mix(in srgb, var(--green) 80%, black);
   color: #fff;
 }
 .big {
@@ -501,29 +450,6 @@ section > header:first-child {
   color: var(--muted);
   font-size: 13px;
 }
-.plan {
-  min-height: 571px;
-}
-.plan select {
-  font-weight: 600;
-  background: #f6f8f5;
-  border: 1px solid #e9eee6;
-}
-.progress {
-  margin: 20px 0;
-}
-.progress > div {
-  margin-top: 8px;
-  background: #eaf0e9;
-  height: 6px;
-  border-radius: 5px;
-  overflow: hidden;
-}
-.progress span {
-  display: block;
-  height: 100%;
-  background: #419774;
-}
 .zero {
   text-align: center;
   display: flex;
@@ -532,94 +458,9 @@ section > header:first-child {
   align-items: center;
   gap: 8px;
 }
-.plan .zero {
-  height: 227px;
-}
 .zero p {
   font-size: 13px;
   color: var(--muted);
-}
-.paper {
-  position: relative;
-  width: 61px;
-  height: 65px;
-  background: #e9f2e9;
-  border-radius: 14px;
-  transform: rotate(-8deg);
-  margin: 0 0 13px;
-  display: grid;
-  place-items: center;
-  box-shadow: 7px 6px 0 #f5f6eb;
-}
-.paper svg:first-child {
-  width: 34px;
-  height: 34px;
-  color: #559478;
-}
-.paper svg + svg {
-  position: absolute;
-  right: -6px;
-  bottom: 0;
-  color: #fff;
-  background: #559478;
-  border-radius: 50%;
-  width: 23px;
-  height: 23px;
-  padding: 4px;
-}
-.dashed,
-.assist {
-  width: 100%;
-  height: 42px;
-  color: var(--green);
-  margin-top: 12px;
-}
-.dashed {
-  border: 1px dashed #b8ccbf;
-}
-.assist {
-  background: #f1f5ee;
-  margin-top: 11px;
-  font-size: 13px;
-}
-.back {
-  font-size: 12px;
-  color: var(--muted);
-}
-.task {
-  display: flex;
-  align-items: center;
-  padding: 4px 0;
-  margin: 4px 0;
-  border-radius: 10px;
-  border-bottom: 1px solid var(--edge);
-}
-.task:hover,
-.selected {
-  background: #eef6f0;
-}
-.task button {
-  padding: 5px;
-  color: var(--muted);
-}
-.task button:hover {
-  background: #d9eae0;
-}
-.task button.taskname {
-  color: #22453b;
-  flex: 1;
-  display: block;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-.taskname small {
-  display: block;
-  font-size: 11px;
-  margin-top: 2px;
-}
-.done {
-  text-decoration: line-through;
-  opacity: 0.6;
 }
 .log {
   display: flex;
@@ -668,7 +509,7 @@ form label,
 .review label {
   display: block;
   margin: 14px 0 8px;
-  color: #597568;
+  color: var(--muted);
   font-size: 13px;
 }
 form label input,
@@ -689,7 +530,7 @@ footer {
   flex: 1;
 }
 .review p {
-  color: #567269;
+  color: var(--muted);
   margin: 9px 0 14px;
 }
 .chart {
@@ -703,11 +544,11 @@ footer {
 }
 .chart button div {
   width: 32%;
-  background: #78b39c;
+  background: var(--tint, #78b39c);
   border-radius: 5px;
 }
 .chart button:last-child div {
-  background: #266c59;
+  background: var(--green);
 }
 .tabs {
   margin: 16px 0;
@@ -715,7 +556,7 @@ footer {
 }
 article {
   padding: 16px;
-  background: #f7f9f6;
+  background: var(--soft, #f7f9f6);
   margin-top: 12px;
   border-radius: 10px;
 }
@@ -744,7 +585,7 @@ article {
 .answer button,
 .bubble button {
   background: var(--mint);
-  color: #246550;
+  color: var(--green);
   font-size: 13px;
 }
 .answer,
@@ -754,7 +595,7 @@ article {
   line-height: 1.85;
 }
 .me {
-  background: #e9f4ec;
+  background: var(--mint);
   width: fit-content;
   max-width: 84%;
   padding: 11px 16px;
@@ -775,12 +616,12 @@ article {
 .answer pre,
 article pre {
   overflow: auto;
-  background: #edf1ef;
+  background: var(--soft, #f7f9f6);
   padding: 14px;
 }
 .composer {
   background: #fff;
-  border: 1px solid #cad9cd;
+  border: 1px solid var(--edge);
   border-radius: 16px;
   padding: 10px;
 }
@@ -795,7 +636,7 @@ article pre {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #547464;
+  color: var(--muted);
 }
 .file {
   padding: 5px;
@@ -843,81 +684,9 @@ article pre {
 .petAvatar .mascot {
   width: 181px;
 }
-@media (max-width: 1080px) {
-  aside {
-    width: 158px;
-    padding-inline: 9px;
-  }
-  main {
-    padding: 23px 19px;
-  }
-  .columns {
-    gap: 14px;
-    grid-template-columns: minmax(0, 1.45fr) minmax(288px, 1fr);
-  }
-  section {
-    padding: 17px;
-  }
-  .hero .titleInput {
-    width: 75%;
-  }
-  .metrics b {
-    font-size: 18px;
-  }
-  .hero {
-    min-height: 0;
-  }
-  .layer {
-    background: linear-gradient(
-      90deg,
-      #eff6ed 5%,
-      #eff6edc4 40%,
-      transparent 88%
-    );
-  }
-}
 @media (max-width: 830px) {
-  aside {
-    width: 74px;
-  }
-  .brand {
-    font-size: 0;
-    margin: 0 0 18px 9px;
-  }
-  nav button,
-  aside > button {
-    font-size: 0;
-    gap: 0;
-    justify-content: center;
-    padding: 14px 6px;
-  }
-  .petLink b,
-  .save {
-    display: none;
-  }
-  aside .mascot {
-    width: 48px;
-  }
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .plan {
-    min-height: 0;
-  }
-  .plan .zero {
-    height: 165px;
-  }
-  .heading span {
-    font-size: 11px;
-  }
-  .heading h1 {
-    font-size: 20px;
-  }
   .review header {
     flex-wrap: wrap;
-  }
-  .metrics div + div {
-    padding-left: 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -940,7 +709,7 @@ article pre {
   flex: 1;
 }
 .miniChart > div > div {
-  background: #81b79f;
+  background: var(--tint, #78b39c);
   min-width: 24px;
   width: 40%;
   border-radius: 4px 4px 0 0;
@@ -951,7 +720,7 @@ article pre {
 }
 .file {
   font-size: 12px;
-  color: #547464;
+  color: var(--muted);
 }
 .composer img {
   max-height: 110px;
@@ -995,7 +764,7 @@ article th {
 }
 .configLine b {
   color: var(--green);
-  background: #eaf4ed;
+  background: var(--mint);
   border-radius: 6px;
   padding: 3px 8px;
   font-size: 13px;
@@ -1022,7 +791,7 @@ article th {
 }
 .review .storagePath {
   margin: 14px 0;
-  background: #f6f8f5;
+  background: var(--soft, #f7f9f6);
   padding: 12px 14px;
   border: 1px solid var(--edge);
   border-radius: 10px;

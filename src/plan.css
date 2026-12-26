@@ -1,0 +1,368 @@
+.planBoard {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  padding: 19px clamp(13px, 1.5vw, 22px) 17px;
+  background: var(--surface);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  min-height: 0;
+}
+.pb-bar,
+.pb-summary,
+.pb-bottom,
+.pb-label,
+.pb-duration,
+.pb-date,
+.pb-tools {
+  display: flex;
+  align-items: center;
+}
+.pb-bar,
+.pb-bottom {
+  gap: 6px;
+  white-space: nowrap;
+}
+.pb-bar h2 {
+  margin-right: 9px;
+}
+.planBoard button {
+  font-size: 13px;
+  gap: 5px;
+  padding: 7px 9px;
+}
+.planBoard button:not(.primary) {
+  color: var(--green);
+}
+.planBoard button:not(.primary):hover {
+  background-color: var(--mint);
+}
+.pb-bar select {
+  flex: 1;
+  font-weight: 600;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  background: var(--soft);
+  border-color: var(--edge);
+  padding: 7px 9px;
+}
+.pb-assist {
+  background: var(--mint);
+  margin-left: 3px;
+}
+.pb-summary {
+  justify-content: space-between;
+  gap: 5%;
+  padding: 19px 0;
+}
+.pb-meter {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pb-meter span b {
+  margin-left: 6px;
+}
+.pb-meter b {
+  color: var(--green);
+  font-size: 14px;
+}
+.pb-meter progress {
+  appearance: none;
+  border: 0;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 6px;
+  color: var(--green);
+}
+.pb-meter progress::-webkit-progress-bar {
+  background-color: var(--edge);
+  border-radius: 10px;
+}
+.pb-meter progress::-webkit-progress-value {
+  border-radius: 10px;
+  background-color: var(--green);
+}
+.pb-stats {
+  max-width: 54%;
+}
+.pb-duration,
+.pb-date {
+  font-size: 12px;
+  color: var(--muted);
+  gap: 1px 5px;
+  flex-wrap: wrap;
+}
+.pb-duration span,
+.pb-date span {
+  white-space: nowrap;
+}
+.planBoard .pb-duration svg,
+.planBoard .pb-date svg {
+  width: 13px;
+  height: 13px;
+}
+.pb-date {
+  margin-top: 3px;
+  color: var(--green);
+}
+.pb-overdue {
+  color: color-mix(in srgb, #df402e 78%, var(--ink));
+}
+.pb-scroll,
+.pb-blank {
+  border-radius: 13px;
+  border: 1px solid var(--edge);
+  flex: 1 1 clamp(260px, calc(100vh - 323px), 660px);
+  min-height: 245px;
+  overflow: auto;
+  display: flex;
+}
+.pb-scroll {
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+.pb-column {
+  flex: 1 0 33.3333%;
+  min-width: 146px;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.pb-column + .pb-column {
+  border-left: 1px solid var(--edge);
+}
+.pb-label {
+  gap: 7px;
+  justify-content: space-between;
+  background: var(--soft);
+  border-bottom: 1px solid var(--edge);
+  padding: 11px 13px;
+  font-size: 13px;
+}
+.pb-label b,
+.pb-bottom small {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.pb-label span {
+  color: var(--green);
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pb-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.pb-item {
+  position: relative;
+  border-radius: 9px;
+  margin-bottom: 4px;
+}
+.pb-item:hover {
+  background-color: var(--soft);
+}
+.pb-item.pb-path {
+  background-color: var(--mint);
+}
+.pb-item.pb-timed {
+  box-shadow: inset 3px 0 0 var(--green);
+}
+.pb-item .pb-check,
+.pb-tools {
+  position: absolute;
+  top: 6px;
+  z-index: 1;
+}
+.planBoard .pb-check,
+.pb-tools button:not(.primary) {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--muted);
+}
+.planBoard .pb-check {
+  left: 4px;
+}
+.planBoard .pb-done .pb-check,
+.pb-item .pb-next,
+.pb-path .pb-open strong {
+  color: var(--green);
+}
+.planBoard .pb-open {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px 10px 32px;
+}
+.pb-item .pb-open:not(.primary):hover {
+  background: transparent;
+}
+.pb-open strong {
+  display: block;
+  padding-right: 50px;
+  font-weight: 600;
+  line-height: 22px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  margin-bottom: 4px;
+}
+.pb-done .pb-open strong {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.pb-tools {
+  right: 4px;
+}
+.pb-tools button:not(.primary):hover,
+.pb-item button.pb-check:not(.primary):hover {
+  background-color: var(--surface);
+  color: var(--green);
+}
+.pb-tools svg:not(.mascot),
+.pb-item svg.pb-next {
+  width: 15px;
+  height: 15px;
+}
+.pb-item .pb-next {
+  position: absolute;
+  right: 8px;
+  bottom: 12px;
+  pointer-events: none;
+}
+.pb-item:has(.pb-next) .pb-open > span,
+.pb-item:has(.pb-next) .pb-date {
+  padding-right: 14px;
+}
+.pb-blank {
+  background: var(--soft);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+}
+.pb-blank div {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 62px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 6px 6px var(--mint);
+  transform: rotate(-7deg);
+  margin-bottom: 18px;
+}
+.planBoard .pb-blank svg {
+  width: 33px;
+  height: 33px;
+  color: var(--green);
+}
+.pb-blank p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.pb-bottom {
+  padding-top: 15px;
+}
+.pb-bottom small svg {
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.pb-bottom .primary {
+  flex: none;
+  margin-left: auto;
+  padding: 8px 17px;
+}
+@container (max-width: 535px) {
+  .pb-bar {
+    gap: 2px;
+  }
+  .pb-bar h2 {
+    margin-right: 5px;
+  }
+  .pb-bar button {
+    padding-inline: 6px;
+  }
+}
+@container (max-width: 410px) {
+  .pb-bar {
+    flex-wrap: wrap;
+  }
+  .pb-bar select {
+    min-width: 120px;
+  }
+  .pb-assist {
+    margin-left: auto;
+  }
+  .pb-summary {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .pb-meter {
+    flex-basis: 100%;
+  }
+  .pb-stats {
+    max-width: 100%;
+  }
+}
+@container (max-width: 240px) {
+  .pb-list {
+    padding: 4px;
+  }
+  .pb-label {
+    padding-inline: 9px;
+  }
+  .pb-open strong {
+    margin-left: 21px;
+    padding-right: 45px;
+  }
+  .planBoard .pb-open {
+    padding-inline: 8px;
+  }
+  .pb-item .pb-check {
+    left: 1px;
+  }
+  .pb-tools {
+    right: 1px;
+  }
+  .pb-tools button:not(.primary) {
+    width: 23px;
+  }
+  .pb-item .pb-next {
+    right: 4px;
+  }
+  .pb-item .pb-duration,
+  .pb-item .pb-date {
+    gap: 0 4px;
+  }
+  .pb-item .pb-duration svg,
+  .pb-item .pb-date svg {
+    display: none;
+  }
+}
+@container (max-width: 185px) {
+  .pb-open strong {
+    font-size: 13px;
+  }
+  .pb-item .pb-duration,
+  .pb-item .pb-date {
+    font-size: 11px;
+  }
+}

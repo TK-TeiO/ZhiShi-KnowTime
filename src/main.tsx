@@ -6,14 +6,9 @@ import {
   BookOpen,
   CalendarDays,
   ChartNoAxesCombined,
-  Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
-  CheckCircle2,
   Clock3,
-  FileText,
   Hourglass,
   MessageCircle,
   NotebookPen,
@@ -28,7 +23,6 @@ import {
   X,
   PenLine,
   Paperclip,
-  RotateCcw,
   Sparkles,
 } from "lucide-react";
 import Markdown from "react-markdown";
@@ -39,7 +33,6 @@ import {
   date,
   shift,
   clock,
-  span,
   parts,
   elapsed,
   childIds,
@@ -54,12 +47,25 @@ import { Hills } from "./Art";
 import { Deepseek } from "./Deepseek";
 import { DeepseekSettings, StorageSettings } from "./SettingsPanels";
 import "./style.css";
+import { PanelLeft, Bell } from "lucide-react";
+import { Week } from "./Week";
+import { PlanBoard } from "./PlanBoard";
+import { scheduledMs, slotTime } from "./schedule";
+import { deadline, displayTime, startTimer, finishTimer } from "./model";
+import { Appearance, theme, Dictation, TimerControls } from "./Controls";
+import "./workspace.css";
 
 const withPet = import.meta.env.MODE !== "lite";
 const isPet = withPet && location.hash === "#pet";
 const root = createRoot(document.getElementById("root")!);
-const pages = ["今日专注", "知识问答", "总结回顾", "设置"];
-const icons = [AlarmClock, MessageCircle, ChartNoAxesCombined, Settings];
+const pages = ["今日专注", "知识问答", "总结回顾", "设置", "时间安排"];
+const icons = [
+  AlarmClock,
+  MessageCircle,
+  ChartNoAxesCombined,
+  Settings,
+  CalendarDays,
+];
 const kinds = ["每日总结", "每周总结", "随手记", "知识笔记"];
 const fullDay = (d: string) =>
   new Date(d + "T12:00:00").toLocaleDateString("zh-CN", {
@@ -148,11 +154,15 @@ function App({ initial }: { initial: Data }) {
     set(next);
     persist(next);
   }
-  const [status, report] = useState("本地存储"),
+  const [status, report] = useState("已保存在本机"),
     [page, go] = useState(0),
     [now, tick] = useState(Date.now()),
     [day, view] = useState(date()),
-    [fold, collapse] = useState<string[]>([]),
+    [drawer, expand] = useState(false),
+    [notice, notify] = useState(""),
+    [alertId, remind] = useState(""),
+    lastSlot = useRef(""),
+    noteArea = useRef<HTMLTextAreaElement>(null),
     [modal, show] = useState(""),
     [editing, edit] = useState<Item>(),
     [parent, under] = useState(""),
@@ -168,13 +178,43 @@ function App({ initial }: { initial: Data }) {
   const history = useRef<HTMLDivElement>(null),
     preview = useRef<Window | null>(null);
   const a = d.active,
-    books = d.items.filter((i) => !i.parent),
+    resting = a?.phase === "rest",
     find = (id: string) => d.items.find((i) => i.id === id)!,
     book = find(d.book);
   const today = date(new Date(now)),
-    running = elapsed(a, now),
-    steps = childIds(d.items, d.book).slice(1),
-    checked = steps.filter((id) => find(id).done).length;
+    timerText = displayTime(d, now);
+  const todays = (d.schedule ?? [])
+    .filter((s) => s.day === today)
+    .sort((x, y) => x.start - y.start);
+  const ongoing = todays.find(
+    (s) => slotTime(today, s.start) <= now && now < slotTime(today, s.end),
+  );
+  const upcoming = ongoing?.id === alertId ? ongoing : null;
+  useEffect(() => {
+    if (!ongoing || a) return;
+    const key = ongoing.id + ":" + ongoing.day + ":" + ongoing.start;
+    if (key !== lastSlot.current) {
+      lastSlot.current = key;
+      if (!scheduledMs(ongoing, d.items, d.logs)) remind(ongoing.id);
+    }
+  }, [ongoing, a, d.items, d.logs]);
+  useEffect(() => {
+    if (!a || ref.current.active !== a || now < deadline(a)) return;
+    const result = finishTimer(ref.current, now, true);
+    patch(result);
+    notify(
+      result.active
+        ? "专注已保存，开始休息。"
+        : a.mode === "pomodoro"
+          ? "休息结束，可以开始下一轮。"
+          : "倒计时结束，专注已保存。",
+    );
+  }, [now, a]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => notify(""), 15000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const live = a ? split(a, now) : [],
     all = [...d.logs, ...live];
   const forDay = (day: string) =>
@@ -200,7 +240,10 @@ function App({ initial }: { initial: Data }) {
       .then(detect)
       .catch(() => detect(false));
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") show("");
+      if (e.key === "Escape") {
+        show("");
+        expand(false);
+      }
     };
     window.addEventListener("keydown", keydown);
     if (native)
@@ -243,12 +286,13 @@ function App({ initial }: { initial: Data }) {
             .then(() => getCurrentWindow().setFocus())
             .catch(() => window.focus());
         } else window.focus();
+        expand(false);
       }
     };
     if (pet) {
       channel.postMessage({
-        name: a?.title || find(d.task).name,
-        time: span(running),
+        name: resting ? "番茄钟 · 休息中" : a?.title || find(d.task).name,
+        time: timerText,
         state: a ? (a.since ? "暂停" : "继续") : "开始",
         last:
           d.messages.at(-1)?.role === "assistant"
@@ -274,32 +318,41 @@ function App({ initial }: { initial: Data }) {
       alert(String(e));
     }
   }
-  function toggle() {
-    const t = Date.now();
-    tick(t);
-    if (!a && withPet && d.autoPet !== false && !pet) void togglePet(true);
-    if (!a)
-      patch({
-        active: {
-          task: d.task,
-          title:
-            d.title.trim() ||
-            (d.task === "base" ? "自由专注" : find(d.task).name),
-          since: t,
-          parts: [],
-        },
-      });
-    else
-      patch({ active: { ...a, parts: parts(a, t), since: a.since ? 0 : t } });
-  }
-  function stop() {
-    let t = Date.now();
-    if (!a) return;
-    if (elapsed(a, t) < 1000) {
-      alert("不足一秒，请继续计时");
+  function begin(task: string, fromWeek = false) {
+    if (ref.current.active) {
+      alert("请先结束当前计时，再开始其他任务。");
       return;
     }
-    patch({ active: null, title: "", logs: [...d.logs, ...split(a, t)] });
+    const t = Date.now();
+    let root = find(task);
+    while (root.parent) root = find(root.parent);
+    const title =
+      (!fromWeek && d.title.trim()) ||
+      (task === "base" ? "自由专注" : find(task).name);
+    tick(t);
+    notify("");
+    remind("");
+    expand(false);
+    if (withPet && d.autoPet !== false && !pet) void togglePet(true);
+    patch({ book: root.id, task, active: startTimer(d, task, title, t) });
+    go(0);
+  }
+  function toggle() {
+    const t = Date.now();
+    if (!a) return begin(d.task);
+    if (t >= deadline(a)) {
+      tick(t);
+      return;
+    }
+    tick(t);
+    patch({ active: { ...a, parts: parts(a, t), since: a.since ? 0 : t } });
+  }
+  function stop() {
+    const t = Date.now();
+    if (!a) return;
+    if (!resting && elapsed(a, t) < 1000) return alert("不足一秒，请继续计时");
+    patch(finishTimer(ref.current, t, false));
+    notify("");
   }
   function plan(p: string, x?: Item) {
     edit(x);
@@ -310,86 +363,28 @@ function App({ initial }: { initial: Data }) {
     noteEdit(x);
     show("journal");
   }
-  function select(task: string) {
-    if (a) {
-      alert("请先结束正在进行的计时。");
-      return;
-    }
-    patch({ task, title: "" });
-  }
   function remove(i: Item) {
     const ids = childIds(d.items, i.id);
     if (a && ids.includes(a.task)) return alert("请先结束相关计时。");
     if (
-      confirm("删除「" + i.name + "」及其子任务？已完成的计时仍保留在历史中。")
+      confirm(
+        "删除「" +
+          i.name +
+          "」、子任务及关联的周历安排？已完成的计时仍保留在历史中。",
+      )
     ) {
       patch({
         items: d.items.filter((x) => !ids.includes(x.id)),
+        schedule: d.schedule?.filter((s) => !ids.includes(s.task)),
         book: ids.includes(d.book) ? "base" : d.book,
-        task: ids.includes(d.task) ? "base" : d.task,
+        task: ids.includes(d.task)
+          ? ids.includes(d.book)
+            ? "base"
+            : d.book
+          : d.task,
       });
       show("");
     }
-  }
-  function rows(p: string, depth = 0): React.ReactNode {
-    return d.items
-      .filter((x) => x.parent === p)
-      .map((x) => {
-        const group = d.items.some((y) => y.parent === x.id),
-          closed = fold.includes(x.id);
-        return (
-          <React.Fragment key={x.id}>
-            <div
-              className={"task " + (d.task === x.id ? "selected" : "")}
-              style={{ paddingLeft: Math.min(depth, 5) * 13 + 4 }}
-            >
-              <button
-                title={closed ? "展开" : "收起"}
-                disabled={!group}
-                style={{ visibility: group ? "visible" : "hidden" }}
-                onClick={() =>
-                  collapse(
-                    closed ? fold.filter((v) => v !== x.id) : [...fold, x.id],
-                  )
-                }
-              >
-                {closed ? <ChevronRight /> : <ChevronDown />}
-              </button>
-              <button
-                aria-label="切换完成"
-                onClick={() =>
-                  patch({
-                    items: d.items.map((y) =>
-                      y === x ? { ...x, done: !x.done } : y,
-                    ),
-                  })
-                }
-              >
-                {x.done ? <CheckCircle2 color="#24836c" /> : <Circle />}
-              </button>
-              <button
-                title={trail(x.id) + " · 选为计时任务"}
-                onClick={() => select(x.id)}
-                className={"taskname " + (x.done ? "done" : "")}
-              >
-                {x.name}
-                <small>
-                  {brief(total(x.id))}
-                  {x.target > 0 ? " / " + x.target + " 分" : ""}
-                  {x.due ? " · " + x.due : ""}
-                </small>
-              </button>
-              <button title="编辑任务" onClick={() => plan(p, x)}>
-                <PenLine />
-              </button>
-              <button title="添加子任务" onClick={() => plan(x.id)}>
-                <Plus />
-              </button>
-            </div>
-            {!closed && rows(x.id, depth + 1)}
-          </React.Fragment>
-        );
-      });
   }
   async function screen() {
     if (!navigator.mediaDevices?.getDisplayMedia) {
@@ -434,7 +429,7 @@ function App({ initial }: { initial: Data }) {
     query(
       "请复盘截至 " +
         day +
-        " 的最近七天，根据计划、实际计时和总结，找出一个进展和一个阻碍，再给出明天最小的行动。不要将未记录当作没努力。",
+        " 的最近七天，对照周历安排与时段内实际计时，结合计划和总结，找出一个进展和一个阻碍，再给出明天最小的行动。不要将未记录当作没努力。",
     );
     go(1);
   }
@@ -491,6 +486,15 @@ function App({ initial }: { initial: Data }) {
     const context = share
       ? JSON.stringify({
           计划: d.items,
+          周历: (d.schedule ?? [])
+            .filter((s) => days.includes(s.day))
+            .map((s) => ({
+              任务: trail(s.task),
+              日期: s.day,
+              开始: clock(slotTime(s.day, s.start)),
+              安排分钟: s.end - s.start,
+              实际秒: Math.round(scheduledMs(s, d.items, all) / 1000),
+            })),
           统计: days.map((date, i) => ({
             date,
             秒: Math.round(values[i] / 1000),
@@ -533,7 +537,11 @@ function App({ initial }: { initial: Data }) {
   }
   function message(m: Message, i: number) {
     return (
-      <div key={i} className={m.role === "user" ? "me" : "answer"}>
+      <div
+        key={i}
+        id={"msg-" + i}
+        className={m.role === "user" ? "me" : "answer"}
+      >
         {m.role === "assistant" && <strong>学习伙伴</strong>}
         <Markdown
           remarkPlugins={[gfm]}
@@ -561,618 +569,648 @@ function App({ initial }: { initial: Data }) {
     );
   }
   return (
-    <div className="shell">
-      <aside>
+    <div className="shell" style={theme(d.theme)}>
+      <div className="topbar">
+        <button
+          className="sideToggle"
+          onClick={() => expand(!drawer)}
+          aria-label={drawer ? "收起侧栏" : "展开侧栏"}
+          aria-expanded={drawer}
+        >
+          <PanelLeft />
+        </button>
         <div className="brand">
           <span>
             <Hourglass />
           </span>
           知时
         </div>
-        <nav>
-          {pages.slice(0, 3).map((s, i) => {
-            let Icon = icons[i];
+        <nav aria-label="主导航">
+          {[0, 4, 1, 2, 3].map((i) => {
+            const Icon = icons[i];
             return (
               <button
-                key={s}
+                key={i}
                 className={page === i ? "on" : ""}
-                onClick={() => go(i)}
+                aria-current={page === i ? "page" : undefined}
+                onClick={() => {
+                  go(i);
+                  expand(false);
+                }}
               >
                 <Icon />
-                {s}
+                {pages[i]}
               </button>
             );
           })}
         </nav>
         <div className="spacer" />
-        {withPet && (
-          <button className="petLink" onClick={() => togglePet(!pet)}>
-            <Deepseek />
-            <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
-          </button>
-        )}
-        <button className={page === 3 ? "on" : ""} onClick={() => go(3)}>
-          <Settings />
-          设置
-        </button>
-        <small className="save">
-          <i />
-          {status}
-        </small>
-      </aside>
-      <main>
-        <header className="heading">
-          <h1>{pages[page]}</h1>
-          <span>
-            <CalendarDays />
-            {fullDay(today)}
-          </span>
-        </header>
-        {page === 0 && (
-          <div className="columns">
-            <div className="left">
-              <section className="hero">
-                <Hills />
-                <div className="layer">
-                  <div className="eyebrow">
-                    <i />
-                    {a ? (a.since ? "正在专注" : "计时已暂停") : "自由计时"}
-                  </div>
-                  <div className="time">{span(running)}</div>
-                  <div className="current" title={trail(d.task)}>
-                    <BookOpen />
-                    {find(d.task).name}
-                  </div>
-                  <input
-                    aria-label="专注事项"
-                    className="titleInput"
-                    placeholder={
-                      d.task === "base"
-                        ? "这次想专注做什么？"
-                        : find(d.task).name
-                    }
-                    value={a ? a.title : d.title}
-                    disabled={!!a}
-                    maxLength={100}
-                    onKeyDown={(e) =>
-                      e.key === "Enter" &&
-                      !e.nativeEvent.isComposing &&
-                      toggle()
-                    }
-                    onChange={(e) => patch({ title: e.target.value })}
-                  />
-                  <div className="row">
-                    <button className="primary big" onClick={toggle}>
-                      {a?.since ? <Pause /> : <Play />}
-                      {a ? (a.since ? "暂停" : "继续") : "开始专注"}
+        <div className="todayStamp">
+          <span>{fullDay(today)}</span>
+          <small className="save" role="status">
+            <i />
+            {status}
+          </small>
+        </div>
+      </div>
+      <div className="workspace">
+        {drawer && (
+          <aside className="shortcuts">
+            <h2>
+              <CalendarDays />
+              今日安排
+            </h2>
+            {todays.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => {
+                  go(4);
+                  expand(false);
+                }}
+              >
+                <small>{clock(slotTime(today, s.start))}</small>
+                {find(s.task)?.name}
+              </button>
+            ))}
+            {!todays.length && (
+              <button onClick={() => go(4)}>前往周历安排任务</button>
+            )}
+            <h2>
+              <MessageCircle />
+              最近提问
+            </h2>
+            {!d.messages.length && <small>问答记录会显示在这里</small>}
+            {d.messages
+              .map(
+                (m, i) =>
+                  m.role === "user" && (
+                    <button
+                      key={i}
+                      title={m.text}
+                      onClick={() => {
+                        go(1);
+                        expand(false);
+                        requestAnimationFrame(() =>
+                          requestAnimationFrame(() =>
+                            document
+                              .getElementById("msg-" + i)
+                              ?.scrollIntoView({ block: "start" }),
+                          ),
+                        );
+                      }}
+                    >
+                      {m.text.slice(0, 64)}
                     </button>
-                    {a && (
-                      <button className="big stop" onClick={stop}>
-                        <Square />
-                        结束
+                  ),
+              )
+              .reverse()}
+          </aside>
+        )}
+        <main key={page}>
+          {notice && (
+            <div className="notice" role="status">
+              <Bell />
+              {notice}
+              <button aria-label="关闭提示" onClick={() => notify("")}>
+                <X />
+              </button>
+            </div>
+          )}
+          {upcoming && !a && (
+            <div className="notice" role="status">
+              <Bell />
+              已到安排时间 · {find(upcoming.task)?.name}
+              <button onClick={() => begin(upcoming.task, true)}>
+                开始计时
+              </button>
+              <button onClick={() => remind("")}>忽略</button>
+            </div>
+          )}
+          {page === 4 && (
+            <Week
+              d={d}
+              patch={patch}
+              now={now}
+              all={all}
+              startTask={(task) => begin(task, true)}
+            />
+          )}
+          {page === 0 && (
+            <div className="columns">
+              <div className="left">
+                <section className="hero">
+                  <Hills />
+                  <div className="layer">
+                    <TimerControls d={d} patch={patch} />
+                    <div className="scene">
+                      {withPet && (
+                        <button
+                          className="petLink"
+                          onClick={() => togglePet(!pet)}
+                        >
+                          <Deepseek happy={!!resting} />
+                          <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
+                        </button>
+                      )}
+                      <div className="eyebrow">
+                        <i />
+                        {a
+                          ? a.since
+                            ? resting
+                              ? "休息中"
+                              : "正在专注"
+                            : "计时已暂停"
+                          : d.mode === "pomodoro"
+                            ? "准备专注"
+                            : d.mode === "down"
+                              ? "剩余时间"
+                              : "自由计时"}
+                      </div>
+                      <div className="time">{timerText}</div>
+                      <div className="current" title={trail(d.task)}>
+                        <BookOpen />
+                        {find(d.task).name}
+                      </div>
+                    </div>
+                    <input
+                      aria-label="专注事项"
+                      className="titleInput"
+                      placeholder={
+                        d.task === "base"
+                          ? "这次想专注做什么？"
+                          : find(d.task).name
+                      }
+                      value={a ? a.title : d.title}
+                      disabled={!!a}
+                      maxLength={100}
+                      onKeyDown={(e) =>
+                        e.key === "Enter" &&
+                        !e.nativeEvent.isComposing &&
+                        toggle()
+                      }
+                      onChange={(e) => patch({ title: e.target.value })}
+                    />
+                    <div className="row">
+                      <button className="primary big" onClick={toggle}>
+                        {a?.since ? <Pause /> : <Play />}
+                        {a ? (a.since ? "暂停" : "继续") : "开始专注"}
                       </button>
-                    )}
+                      {a && (
+                        <button className="big stop" onClick={stop}>
+                          <Square />
+                          {resting ? "跳过休息" : "结束"}
+                        </button>
+                      )}
+                    </div>
                   </div>
+                </section>
+                <section>
+                  <header>
+                    <h2>
+                      <Clock3 />
+                      今天的足迹
+                    </h2>
+                    <button
+                      onClick={() => {
+                        view(today);
+                        journal();
+                      }}
+                    >
+                      <PenLine />
+                      写总结
+                    </button>
+                  </header>
+                  <div className="metrics">
+                    <div>
+                      <small>专注时长</small>
+                      <b>{brief(sum(forDay(today)))}</b>
+                    </div>
+                    <div>
+                      <small>已存时段</small>
+                      <b>{recent.length}</b>
+                    </div>
+                    <div>
+                      <small>今日手记</small>
+                      <b>{d.notes.filter((n) => n.day === today).length}</b>
+                    </div>
+                  </div>
+                  {!recent.length ? (
+                    <p className="empty">
+                      {a
+                        ? "结束计时后，这次专注会出现在这里。"
+                        : "今天的第一段专注，从点击开始。"}
+                    </p>
+                  ) : (
+                    recent.map((l) => (
+                      <div className="log" key={l.id}>
+                        <small>
+                          {clock(l.start)} – {clock(l.end)}
+                        </small>
+                        <strong>{l.title}</strong>
+                        <b>{brief(l.end - l.start)}</b>
+                        <button
+                          aria-label="删除时段"
+                          onClick={() =>
+                            confirm("删除该时段？") &&
+                            patch({ logs: d.logs.filter((t) => t.id !== l.id) })
+                          }
+                        >
+                          <Trash2 />
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </section>
+              </div>
+              <PlanBoard
+                d={d}
+                patch={patch}
+                plan={plan}
+                total={total}
+                suggest={suggest}
+                busy={busy}
+                today={today}
+              />
+            </div>
+          )}
+          {page === 1 && (
+            <section className="chat">
+              <header>
+                <h2>
+                  <Sparkles />
+                  学习伙伴
+                </h2>
+                <button onClick={() => go(3)}>
+                  {d.provider === "deepseek"
+                    ? "DeepSeek · Flash"
+                    : d.provider === "api"
+                      ? d.model
+                      : "Codex CLI"}
+                  <Settings />
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    confirm("清空当前问答记录？已存笔记不受影响。") &&
+                    patch({ messages: [] })
+                  }
+                >
+                  清空对话
+                </button>
+              </header>
+              <div className="history" ref={history}>
+                {!d.messages.length && (
+                  <div className="zero">
+                    <Deepseek />
+                    <h2>想弄懂什么？</h2>
+                    <p>可以问一道题，也可以把屏幕截图粘贴到输入框。</p>
+                    <div className="row">
+                      <button
+                        onClick={() =>
+                          query(
+                            "用生活中的例子解释进程和线程，再出一道自测题。",
+                          )
+                        }
+                      >
+                        讲清一个概念
+                      </button>
+                      <button onClick={suggest} disabled={busy}>
+                        拆解学习计划
+                      </button>
+                      <button onClick={review} disabled={busy}>
+                        复盘近七天
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {d.messages.map(message)}
+                {busy && <p>正在思考…</p>}
+              </div>
+              {error && <div className="error">{error}</div>}
+              {share && (
+                <div className="miniChart" aria-label="已选七日专注统计">
+                  {values.map((ms, i) => (
+                    <div key={i} title={days[i] + " " + brief(ms)}>
+                      <div
+                        style={{
+                          height: Math.max(
+                            3,
+                            (ms * 45) / Math.max(1, ...values),
+                          ),
+                        }}
+                      />
+                      <small>
+                        {days[i].slice(5)} · {brief(ms)}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="composer">
+                {image && (
+                  <button onClick={() => attach("")}>
+                    <img width="84" src={image} />
+                    <X />
+                    移除截图
+                  </button>
+                )}
+                <textarea
+                  value={q}
+                  disabled={busy}
+                  placeholder="输入问题，Enter 发送，Shift + Enter 换行"
+                  onChange={(e) => query(e.target.value)}
+                  onPaste={(e) => screenshot(e.clipboardData.files[0])}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <div className="row">
+                  <button
+                    type="button"
+                    className="file"
+                    onClick={screen}
+                    disabled={busy}
+                  >
+                    <Monitor />
+                    选取屏幕
+                  </button>
+                  <label className="file">
+                    <Paperclip />
+                    图片
+                    <input
+                      type="file"
+                      hidden
+                      accept="image/png"
+                      onChange={(e) => {
+                        screenshot(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={share}
+                      onChange={(e) => permit(e.target.checked)}
+                    />
+                    附上计划、周历与七日记录（截至 {day}）
+                  </label>
+                  <div className="spacer" />
+                  <button
+                    className="primary"
+                    disabled={busy || !q.trim()}
+                    onClick={send}
+                  >
+                    <Send />
+                    发送
+                  </button>
+                </div>
+              </div>
+              <small>
+                发送时将最近 10
+                条对话、选中的资料和本次截图交给所选服务。截图不存入手记。
+              </small>
+            </section>
+          )}
+
+          {page === 2 && (
+            <div className="review">
+              <section>
+                <header>
+                  <h2>七日专注</h2>
+                  <button onClick={() => view(shift(day, -1))}>
+                    <ChevronLeft />
+                  </button>
+                  <input
+                    aria-label="选择日期"
+                    type="date"
+                    max={today}
+                    value={day}
+                    onChange={(e) =>
+                      e.target.value &&
+                      e.target.value <= today &&
+                      view(e.target.value)
+                    }
+                  />
+                  <button
+                    disabled={day >= today}
+                    onClick={() => view(shift(day, 1))}
+                  >
+                    <ChevronRight />
+                  </button>
+                  <button onClick={() => view(today)}>今天</button>
+                </header>
+                <div className="metrics">
+                  <div>
+                    <small>合计专注</small>
+                    <b>{brief(values.reduce((s, x) => s + x, 0))}</b>
+                  </div>
+                  <div>
+                    <small>有计时的天数</small>
+                    <b>{values.filter(Boolean).length} 天</b>
+                  </div>
+                  <div>
+                    <small>总结与笔记</small>
+                    <b>
+                      {d.notes.filter((n) => days.includes(n.day)).length} 篇
+                    </b>
+                  </div>
+                </div>
+                <div className="chart">
+                  {days.map((s, i) => (
+                    <button key={s} onClick={() => view(s)}>
+                      <small>{brief(values[i])}</small>
+                      <div
+                        style={{
+                          height: Math.max(
+                            4,
+                            (values[i] * 98) / Math.max(1, ...values),
+                          ),
+                        }}
+                      />
+                      <small>{s.slice(5).replace("-", "/")}</small>
+                    </button>
+                  ))}
                 </div>
               </section>
               <section>
                 <header>
                   <h2>
-                    <Clock3 />
-                    今天的足迹
+                    {day} · {brief(values[6])}
                   </h2>
-                  <button
-                    onClick={() => {
-                      view(today);
-                      journal();
-                    }}
-                  >
-                    <PenLine />
+                  <button onClick={review} disabled={busy}>
+                    <Sparkles />
+                    AI 复盘
+                  </button>
+                  <button className="primary" onClick={() => journal()}>
+                    <Plus />
                     写总结
                   </button>
                 </header>
-                <div className="metrics">
-                  <div>
-                    <small>专注时长</small>
-                    <b>{brief(sum(forDay(today)))}</b>
-                  </div>
-                  <div>
-                    <small>已存时段</small>
-                    <b>{recent.length}</b>
-                  </div>
-                  <div>
-                    <small>今日手记</small>
-                    <b>{d.notes.filter((n) => n.day === today).length}</b>
-                  </div>
-                </div>
-                {!recent.length ? (
-                  <p className="empty">
-                    {a
-                      ? "结束计时后，这次专注会出现在这里。"
-                      : "今天的第一段专注，从点击开始。"}
-                  </p>
-                ) : (
-                  recent.map((l) => (
-                    <div className="log" key={l.id}>
-                      <small>
-                        {clock(l.start)} – {clock(l.end)}
-                      </small>
-                      <strong>{l.title}</strong>
-                      <b>{brief(l.end - l.start)}</b>
-                      <button
-                        aria-label="删除时段"
-                        onClick={() =>
-                          confirm("删除该时段？") &&
-                          patch({ logs: d.logs.filter((t) => t.id !== l.id) })
-                        }
-                      >
-                        <Trash2 />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </section>
-            </div>
-            <section className="plan">
-              <header>
-                <h2>
-                  <BookOpen />
-                  计划书
-                </h2>
-                <button onClick={() => plan("")}>
-                  <Plus />
-                  新建
-                </button>
-              </header>
-              <div className="row">
-                <select
-                  aria-label="选择计划书"
-                  value={book.id}
-                  onChange={(e) => {
-                    if (a) return alert("请先结束计时");
-                    patch({
-                      book: e.target.value,
-                      task: e.target.value,
-                      title: "",
-                    });
-                  }}
-                >
-                  {books.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {i.name}
-                    </option>
-                  ))}
-                </select>
-                {book.id !== "base" && (
-                  <button title="编辑计划书" onClick={() => plan("", book)}>
-                    <PenLine />
-                  </button>
-                )}
-              </div>
-              <div className="progress">
-                <header>
-                  <small>
-                    任务进度　{checked} / {steps.length}
-                  </small>
-                  <small>
-                    {book.due ? "截止 " + book.due : brief(total(book.id))}
-                  </small>
-                </header>
-                <div>
-                  <span
-                    style={{
-                      width: (checked / (steps.length || 1)) * 100 + "%",
-                    }}
-                  />
-                </div>
-              </div>
-              {book.target > 0 && (
-                <small>
-                  累计 {brief(total(book.id))} / {book.target} 分钟
-                </small>
-              )}
-              {d.task !== book.id && (
-                <button className="back" onClick={() => select(book.id)}>
-                  <RotateCcw />
-                  返回整本计时
-                </button>
-              )}
-              {steps.length ? (
-                rows(book.id)
-              ) : (
-                <div className="zero">
-                  <div className="paper">
-                    <FileText />
-                    <Check />
-                  </div>
-                  <b>还没有任务</b>
-                  <p>
-                    把一个目标拆成小步，
-                    <br />
-                    选中任务就能为它计时。
-                  </p>
-                </div>
-              )}
-              <button className="dashed" onClick={() => plan(book.id)}>
-                <Plus />
-                添加任务
-              </button>
-              <button className="assist" onClick={suggest} disabled={busy}>
-                <Sparkles />
-                帮我拆解计划
-              </button>
-            </section>
-          </div>
-        )}
-        {page === 1 && (
-          <section className="chat">
-            <header>
-              <h2>
-                <Sparkles />
-                学习伙伴
-              </h2>
-              <button onClick={() => go(3)}>
-                {d.provider === "deepseek"
-                  ? "DeepSeek · Flash"
-                  : d.provider === "api"
-                    ? d.model
-                    : "Codex CLI"}
-                <Settings />
-              </button>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  confirm("清空当前问答记录？已存笔记不受影响。") &&
-                  patch({ messages: [] })
-                }
-              >
-                清空对话
-              </button>
-            </header>
-            <div className="history" ref={history}>
-              {!d.messages.length && (
-                <div className="zero">
-                  <Deepseek />
-                  <h2>想弄懂什么？</h2>
-                  <p>可以问一道题，也可以把屏幕截图粘贴到输入框。</p>
-                  <div className="row">
-                    <button
-                      onClick={() =>
-                        query("用生活中的例子解释进程和线程，再出一道自测题。")
-                      }
-                    >
-                      讲清一个概念
-                    </button>
-                    <button onClick={suggest} disabled={busy}>
-                      拆解学习计划
-                    </button>
-                    <button onClick={review} disabled={busy}>
-                      复盘近七天
-                    </button>
-                  </div>
-                </div>
-              )}
-              {d.messages.map(message)}
-              {busy && <p>正在思考…</p>}
-            </div>
-            {error && <div className="error">{error}</div>}
-            {share && (
-              <div className="miniChart" aria-label="已选七日专注统计">
-                {values.map((ms, i) => (
-                  <div key={i} title={days[i] + " " + brief(ms)}>
-                    <div
-                      style={{
-                        height: Math.max(3, (ms * 45) / Math.max(1, ...values)),
-                      }}
-                    />
+                {forDay(day).map((l) => (
+                  <div key={l.id} className="log">
                     <small>
-                      {days[i].slice(5)} · {brief(ms)}
+                      {clock(l.start)} – {clock(l.end)}
                     </small>
+                    <strong>{l.title}</strong>
+                    {brief(l.end - l.start)}
                   </div>
                 ))}
-              </div>
-            )}
-            <div className="composer">
-              {image && (
-                <button onClick={() => attach("")}>
-                  <img width="84" src={image} />
-                  <X />
-                  移除截图
-                </button>
-              )}
-              <textarea
-                value={q}
-                disabled={busy}
-                placeholder="输入问题，Enter 发送，Shift + Enter 换行"
-                onChange={(e) => query(e.target.value)}
-                onPaste={(e) => screenshot(e.clipboardData.files[0])}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    send();
-                  }
-                }}
-              />
-              <div className="row">
-                <button
-                  type="button"
-                  className="file"
-                  onClick={screen}
-                  disabled={busy}
-                >
-                  <Monitor />
-                  选取屏幕
-                </button>
-                <label className="file">
-                  <Paperclip />
-                  图片
-                  <input
-                    type="file"
-                    hidden
-                    accept="image/png"
-                    onChange={(e) => {
-                      screenshot(e.target.files?.[0]);
-                      e.target.value = "";
-                    }}
-                  />
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={share}
-                    onChange={(e) => permit(e.target.checked)}
-                  />
-                  附上计划与七日记录（截至 {day}）
-                </label>
-                <div className="spacer" />
-                <button
-                  className="primary"
-                  disabled={busy || !q.trim()}
-                  onClick={send}
-                >
-                  <Send />
-                  发送
-                </button>
-              </div>
-            </div>
-            <small>
-              发送时将最近 10
-              条对话、选中的资料和本次截图交给所选服务。截图不存入手记。
-            </small>
-          </section>
-        )}
-
-        {page === 2 && (
-          <div className="review">
-            <section>
-              <header>
-                <h2>七日专注</h2>
-                <button onClick={() => view(shift(day, -1))}>
-                  <ChevronLeft />
-                </button>
-                <input
-                  aria-label="选择日期"
-                  type="date"
-                  max={today}
-                  value={day}
-                  onChange={(e) =>
-                    e.target.value &&
-                    e.target.value <= today &&
-                    view(e.target.value)
-                  }
-                />
-                <button
-                  disabled={day >= today}
-                  onClick={() => view(shift(day, 1))}
-                >
-                  <ChevronRight />
-                </button>
-                <button onClick={() => view(today)}>今天</button>
-              </header>
-              <div className="metrics">
-                <div>
-                  <small>合计专注</small>
-                  <b>{brief(values.reduce((s, x) => s + x, 0))}</b>
+                <div className="row tabs">
+                  {["当天", "全部记录", "知识笔记"].map((k, i) => (
+                    <button
+                      className={mode === i ? "on" : ""}
+                      key={k}
+                      onClick={() => pick(i)}
+                    >
+                      {k}
+                    </button>
+                  ))}
                 </div>
-                <div>
-                  <small>有计时的天数</small>
-                  <b>{values.filter(Boolean).length} 天</b>
-                </div>
-                <div>
-                  <small>总结与笔记</small>
-                  <b>{d.notes.filter((n) => days.includes(n.day)).length} 篇</b>
-                </div>
-              </div>
-              <div className="chart">
-                {days.map((s, i) => (
-                  <button key={s} onClick={() => view(s)}>
-                    <small>{brief(values[i])}</small>
-                    <div
-                      style={{
-                        height: Math.max(
-                          4,
-                          (values[i] * 98) / Math.max(1, ...values),
-                        ),
-                      }}
-                    />
-                    <small>{s.slice(5).replace("-", "/")}</small>
-                  </button>
-                ))}
-              </div>
-            </section>
-            <section>
-              <header>
-                <h2>
-                  {day} · {brief(values[6])}
-                </h2>
-                <button onClick={review} disabled={busy}>
-                  <Sparkles />
-                  AI 复盘
-                </button>
-                <button className="primary" onClick={() => journal()}>
-                  <Plus />
-                  写总结
-                </button>
-              </header>
-              {forDay(day).map((l) => (
-                <div key={l.id} className="log">
-                  <small>
-                    {clock(l.start)} – {clock(l.end)}
-                  </small>
-                  <strong>{l.title}</strong>
-                  {brief(l.end - l.start)}
-                </div>
-              ))}
-              <div className="row tabs">
-                {["当天", "全部记录", "知识笔记"].map((k, i) => (
-                  <button
-                    className={mode === i ? "on" : ""}
-                    key={k}
-                    onClick={() => pick(i)}
-                  >
-                    {k}
-                  </button>
-                ))}
-              </div>
-              {d.notes
-                .filter((n) =>
+                {d.notes
+                  .filter((n) =>
+                    mode === 0
+                      ? n.day === day
+                      : mode === 1 || n.kind === "知识笔记",
+                  )
+                  .map((n) => (
+                    <article key={n.id}>
+                      <header>
+                        <small>
+                          {n.day}　{n.kind}
+                        </small>
+                        <button onClick={() => journal(n)}>
+                          <PenLine />
+                          编辑
+                        </button>
+                      </header>
+                      <Markdown
+                        remarkPlugins={[gfm]}
+                        components={{
+                          img: () => null,
+                          a: ({ children }) => <span>{children}</span>,
+                        }}
+                      >
+                        {n.text}
+                      </Markdown>
+                    </article>
+                  ))}
+                {!d.notes.some((n) =>
                   mode === 0
                     ? n.day === day
                     : mode === 1 || n.kind === "知识笔记",
-                )
-                .map((n) => (
-                  <article key={n.id}>
-                    <header>
-                      <small>
-                        {n.day}　{n.kind}
-                      </small>
-                      <button onClick={() => journal(n)}>
-                        <PenLine />
-                        编辑
-                      </button>
-                    </header>
-                    <Markdown
-                      remarkPlugins={[gfm]}
-                      components={{
-                        img: () => null,
-                        a: ({ children }) => <span>{children}</span>,
+                ) && (
+                  <p className="empty">
+                    还没有记录。写下今天完成的事，或一个没想通的问题。
+                  </p>
+                )}
+              </section>
+            </div>
+          )}
+          {page === 3 && (
+            <div className="review">
+              <Appearance d={d} patch={patch} />
+              <section>
+                <h2>问答服务</h2>
+                <p>由你选择回答问题的助手。计时和记录可以离线使用。</p>
+                <div className="row tabs">
+                  {["codex", "deepseek", "api"].map((p, i) => (
+                    <button
+                      key={p}
+                      className={d.provider === p ? "on" : ""}
+                      disabled={busy}
+                      onClick={() => {
+                        fail("");
+                        patch({ provider: p });
                       }}
                     >
-                      {n.text}
-                    </Markdown>
-                  </article>
-                ))}
-              {!d.notes.some((n) =>
-                mode === 0
-                  ? n.day === day
-                  : mode === 1 || n.kind === "知识笔记",
-              ) && (
-                <p className="empty">
-                  还没有记录。写下今天完成的事，或一个没想通的问题。
-                </p>
-              )}
-            </section>
-          </div>
-        )}
-        {page === 3 && (
-          <div className="review">
-            <section>
-              <h2>问答服务</h2>
-              <p>由你选择回答问题的助手。计时和记录可以离线使用。</p>
-              <div className="row tabs">
-                {["codex", "deepseek", "api"].map((p, i) => (
-                  <button
-                    key={p}
-                    className={d.provider === p ? "on" : ""}
-                    disabled={busy}
-                    onClick={() => {
-                      fail("");
-                      patch({ provider: p });
-                    }}
-                  >
-                    {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
-                  </button>
-                ))}
-              </div>
-              {d.provider === "deepseek" ? (
-                <DeepseekSettings busy={busy} />
-              ) : d.provider === "codex" ? (
-                <p>
-                  {found
-                    ? "已找到 Codex CLI。"
-                    : "当前环境未检测到可用的 Codex CLI。"}{" "}
-                  请在终端用 <code>codex login status</code>{" "}
-                  确认已登录。回答通过本地命令行发起，使用当前账户的服务额度，和桌面聊天记录分开。
-                </p>
-              ) : (
-                <>
-                  <label>
-                    Chat Completions 完整地址
-                    <input
-                      value={d.endpoint}
-                      onChange={(e) => {
-                        secret("");
-                        apiKey = "";
-                        patch({ endpoint: e.target.value });
-                      }}
-                    />
-                  </label>
-                  <label>
-                    模型名称
-                    <input
-                      value={d.model}
-                      onChange={(e) => patch({ model: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    密钥（仅本次运行有效）
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      value={key}
-                      onChange={(e) => {
-                        secret(e.target.value);
-                        apiKey = e.target.value;
-                      }}
-                    />
-                  </label>
-                </>
-              )}
-            </section>
-            <StorageSettings
-              ready={readyForMigration}
-              download={() => download(d)}
-            />
-            {withPet && (
-              <section>
-                <h2>桌面伙伴 · deepseek1号机</h2>
-                <label className="autoPet">
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={d.autoPet !== false}
-                    onChange={(e) =>
-                      patch({ autoPet: e.currentTarget.checked })
-                    }
-                  />
-                  开始计时时自动唤醒桌宠
-                </label>
-                <p>
-                  关闭后仍可手动唤醒。点击角色互动，拖动可移位。唤醒不会截图或调用
-                  AI，问答服务由上方设置决定。
-                </p>
-                <button className="primary" onClick={() => togglePet(!pet)}>
-                  {pet ? "收起桌宠" : "唤醒桌宠"}
-                </button>
+                      {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
+                    </button>
+                  ))}
+                </div>
+                {d.provider === "deepseek" ? (
+                  <DeepseekSettings busy={busy} />
+                ) : d.provider === "codex" ? (
+                  <p>
+                    {found
+                      ? "已找到 Codex CLI。"
+                      : "当前环境未检测到可用的 Codex CLI。"}{" "}
+                    请在终端用 <code>codex login status</code>{" "}
+                    确认已登录。回答通过本地命令行发起，使用当前账户的服务额度，和桌面聊天记录分开。
+                  </p>
+                ) : (
+                  <>
+                    <label>
+                      Chat Completions 完整地址
+                      <input
+                        value={d.endpoint}
+                        onChange={(e) => {
+                          secret("");
+                          apiKey = "";
+                          patch({ endpoint: e.target.value });
+                        }}
+                      />
+                    </label>
+                    <label>
+                      模型名称
+                      <input
+                        value={d.model}
+                        onChange={(e) => patch({ model: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      密钥（仅本次运行有效）
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={key}
+                        onChange={(e) => {
+                          secret(e.target.value);
+                          apiKey = e.target.value;
+                        }}
+                      />
+                    </label>
+                  </>
+                )}
               </section>
-            )}
-          </div>
-        )}
-      </main>
+              <StorageSettings
+                ready={readyForMigration}
+                download={() => download(d)}
+              />
+              {withPet && (
+                <section>
+                  <h2>桌面伙伴 · deepseek1号机</h2>
+                  <label className="autoPet">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={d.autoPet !== false}
+                      onChange={(e) =>
+                        patch({ autoPet: e.currentTarget.checked })
+                      }
+                    />
+                    开始计时时自动唤醒桌宠
+                  </label>
+                  <p>
+                    关闭后仍可手动唤醒。点击角色互动，拖动可移位。唤醒不会截图或调用
+                    AI，问答服务由上方设置决定。
+                  </p>
+                  <button className="primary" onClick={() => togglePet(!pet)}>
+                    {pet ? "收起桌宠" : "唤醒桌宠"}
+                  </button>
+                </section>
+              )}
+            </div>
+          )}
+        </main>
+      </div>
       {modal === "plan" && (
         <WindowCard
           title={(editing ? "编辑" : "新建") + (parent ? "任务" : "计划书")}
@@ -1204,7 +1242,7 @@ function App({ initial }: { initial: Data }) {
                   ? { task: x.id, book: parent ? d.book : x.id, title: "" }
                   : {}),
               });
-              collapse(fold.filter((y) => y !== parent));
+
               show("");
             }}
           >
@@ -1290,12 +1328,14 @@ function App({ initial }: { initial: Data }) {
               />
             </div>
             <textarea
+              ref={noteArea}
               name="note"
               required
               autoFocus
               defaultValue={note?.text}
               placeholder="完成了什么？遇到了什么困难？下一步准备怎么做？"
             />
+            <Dictation target={noteArea} />
             <footer>
               {note?.id && (
                 <button
@@ -1439,9 +1479,11 @@ function Pet() {
             say(
               reply
                 ? ""
-                : info.state === "暂停"
-                  ? "加油！我陪你把这一小段做完。"
-                  : "今天也一起努力吧！",
+                : info.name.includes("休息中")
+                  ? "起来活动一下吧。"
+                  : info.state === "暂停"
+                    ? "加油！我陪你把这一小段做完。"
+                    : "今天也一起努力吧！",
             );
         }}
       >
@@ -1457,6 +1499,6 @@ if (isPet) {
   call<{ revision: number; body: Data | null }>("load")
     .then((r) => {
       revision = r.revision;
-      root.render(<App initial={r.body || blank()} />);
+      root.render(<App initial={{ ...blank(), ...r.body }} />);
     })
     .catch((e) => root.render(<p>读取失败，未覆盖原记录。{String(e)}</p>));

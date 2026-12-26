@@ -1,0 +1,333 @@
+.shell {
+  --surface: white;
+  --ink: color-mix(in srgb, var(--green) 42%, #1a2028);
+  --paper: color-mix(in srgb, var(--green) 4%, #fcfcfb);
+  --soft: color-mix(in srgb, var(--green) 4%, white);
+  --edge: color-mix(in srgb, var(--green) 15%, white);
+  --muted: color-mix(in srgb, var(--green) 30%, #6c7279);
+  --mint: color-mix(in srgb, var(--green) 12%, white);
+  --tint: color-mix(in srgb, var(--green) 60%, white);
+  color: var(--ink);
+  background: var(--paper);
+  flex-direction: column;
+  accent-color: var(--green);
+}
+.topbar,
+.brand,
+.topbar nav,
+.workspace,
+.palette,
+.timerModes,
+.durations,
+.durations label,
+.notice {
+  display: flex;
+  align-items: center;
+}
+.topbar {
+  gap: 12px;
+  padding: 13px clamp(12px, 2vw, 40px);
+  background: white;
+  border-bottom: 1px solid var(--edge);
+  flex: none;
+}
+.topbar nav {
+  gap: 4px;
+  overflow: auto;
+  white-space: nowrap;
+}
+.topbar nav button {
+  font-size: 15px;
+  padding: 11px clamp(10px, 1.4vw, 22px);
+  gap: 9px;
+  color: var(--muted);
+}
+.topbar nav .on,
+.topbar nav button:hover {
+  color: var(--green);
+}
+.topbar nav svg,
+.sideToggle svg {
+  height: 19px;
+  width: 19px;
+}
+.brand {
+  margin: 0 clamp(8px, 2vw, 36px) 0 0;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.todayStamp {
+  font-size: 13px;
+  color: var(--muted);
+}
+.todayStamp .save {
+  padding: 1px 0 0;
+  justify-content: flex-end;
+}
+.workspace {
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+}
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 24px 14px;
+  width: 215px;
+  flex: none;
+  background: white;
+  border-right: 1px solid var(--edge);
+  overflow: auto;
+}
+.shortcuts button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.shortcuts h2 {
+  font-size: 15px;
+  margin: 0 8px 10px;
+}
+.shortcuts h2:not(:first-child) {
+  margin-top: 18px;
+}
+.shortcuts small {
+  margin-right: 8px;
+}
+main {
+  padding: 22px clamp(14px, 2vw, 40px) 28px;
+  container-type: inline-size;
+}
+main > * {
+  max-width: 1490px;
+}
+main:has(> .notice) > .chat {
+  height: calc(100dvh - 183px);
+}
+main > .chat {
+  height: calc(100dvh - 122px);
+}
+main > .review {
+  max-width: 1080px;
+}
+.columns {
+  grid-template-columns: minmax(333px, 35%) minmax(0, 1fr);
+  gap: 18px;
+}
+.left {
+  gap: 16px;
+  container-type: inline-size;
+}
+.hero {
+  border-color: var(--edge);
+}
+.hero .hills {
+  height: 100%;
+  width: 100%;
+}
+.hero .layer {
+  padding: 18px 5.5% 22px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--soft) 95%, transparent),
+    color-mix(in srgb, var(--soft) 75%, transparent) 42%,
+    transparent 90%
+  );
+}
+.timerModes {
+  border-radius: 13px;
+  padding: 4px;
+  background: #ffffffbd;
+  gap: 3px;
+}
+.timerModes button {
+  flex: 1;
+  font-weight: 600;
+  padding: 6px 0;
+  color: var(--ink);
+}
+.timerModes button[aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+}
+.durations {
+  gap: 14px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.durations label {
+  gap: 5px;
+}
+.durations input[type="number"] {
+  width: 66px;
+  padding: 4px 2px 4px 7px;
+  border-radius: 6px;
+}
+.scene {
+  position: relative;
+  margin-top: 22px;
+}
+.scene .time {
+  font-size: clamp(40px, 12cqw, 62px);
+  margin: 5px 0 10px;
+  letter-spacing: -1.5px;
+  color: var(--ink);
+}
+.hero .titleInput {
+  width: 100%;
+  border-color: #ffffffb0;
+  background: #ffffffe3;
+  margin: 16px 0;
+}
+.hero .big {
+  height: 44px;
+}
+.eyebrow,
+.current {
+  color: var(--green);
+}
+.eyebrow i,
+.save i {
+  background: var(--green);
+  box-shadow: none;
+}
+.petLink {
+  position: absolute;
+  right: 0;
+  bottom: -7px;
+  width: 30%;
+  padding: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+.petLink:hover {
+  background: #ffffff24;
+}
+.petLink b {
+  font-size: 11px;
+  line-height: 1.7;
+  padding: 0 9px;
+  color: var(--ink);
+  background: #ffffffd6;
+  border-radius: 20px;
+}
+.petLink .mascot {
+  width: clamp(65px, 19cqw, 86px);
+  filter: drop-shadow(0 3px 4px #19264226);
+}
+.left .metrics div + div {
+  padding-left: 12px;
+}
+.left .metrics b {
+  font-size: 18px;
+}
+.left .log {
+  gap: 6px;
+}
+.notice {
+  background: var(--mint);
+  border-radius: 12px;
+  color: var(--green);
+  gap: 10px;
+  padding: 6px 14px;
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.notice button:first-of-type {
+  margin-left: auto;
+}
+.palette {
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.palette button,
+.palette label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  gap: 9px;
+  cursor: pointer;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}
+.palette button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+}
+.palette span,
+.palette input[type="color"] {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  color: white;
+  overflow: hidden;
+}
+.palette input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.palette input::-webkit-color-swatch {
+  border: none;
+}
+.dictation button {
+  color: var(--green);
+  margin: 4px 0;
+}
+.dictation p {
+  padding: 10px 13px;
+  background: var(--soft);
+  color: var(--ink);
+  border-radius: 10px;
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+@media (max-width: 1070px) {
+  .topbar {
+    gap: 6px;
+    padding: 12px;
+  }
+  .topbar nav button {
+    font-size: 14px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .brand {
+    margin-right: 6px;
+  }
+  .todayStamp > span {
+    display: none;
+  }
+}
+@media (max-width: 860px) {
+  .todayStamp,
+  .topbar > .spacer {
+    display: none;
+  }
+  .topbar nav button {
+    padding-inline: 8px;
+  }
+}
+@container (max-width:970px) {
+  .columns {
+    gap: 12px;
+  }
+  .left > section:not(.hero) {
+    padding: 16px;
+  }
+}
+@container (max-width:810px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -9,6 +9,7 @@ use tempfile::NamedTempFile;
 
 const DB: &str = "zhishi.sqlite3";
 const LOCATION: &str = "storage.path";
+const BEFORE_UPGRADE: &str = "zhishi-before-0.2.0.sqlite3";
 
 // 两个版本可独立运行。读取位置到读写完成期间都持有此文件锁。
 pub fn lock() -> R<File> {
@@ -53,18 +54,78 @@ fn existing(path: &Path) -> R<Connection> {
 }
 
 fn connect(base: &Path) -> R<Connection> {
-    if let Some(path) = location(base)? {
-        return existing(&path);
-    }
-    // 兼容首次运行及旧版默认目录。用相对标记保持便携性，之后缺库不再自动建空库。
-    let path = base.join(DB);
-    let connection = if path.try_exists().map_err(err)? {
+    let configured = location(base)?;
+    let path = configured.clone().unwrap_or_else(|| base.join(DB));
+    let connection = if configured.is_some() || path.try_exists().map_err(err)? {
         existing(&path)?
     } else {
+        // 即使首次运行也不可把残留日志关联到新建的空库。
+        check_unused(base, DB)?;
         open(&path)?
     };
-    set_location(base, ".")?;
+    protect_upgrade(&connection, &path).map_err(|e| {
+        format!(
+            "升级保护未完成，未写入新记录。请检查数据库目录和备份文件。\n{}\n{e}",
+            path.display()
+        )
+    })?;
+    if configured.is_none() {
+        // 相对标记保持默认目录可搬移，之后缺库不再自动创建空库。
+        set_location(base, ".")?;
+    }
     Ok(connection)
+}
+
+// 版本标记随数据库一起迁移。只有备份已安全发布或库尚无记录时才写入。
+fn protect_upgrade(source: &Connection, path: &Path) -> R<()> {
+    let version: i64 = source
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .map_err(err)?;
+    if version >= 2 {
+        return Ok(());
+    }
+    let (revision, empty): (i64, bool) = source
+        .query_row(
+            "SELECT revision, body='null' FROM journal WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
+    if !empty {
+        let target = path.with_file_name(BEFORE_UPGRADE);
+        if target.try_exists().map_err(err)? {
+            // 兼容上次刚完成原子发布就退出的情况。不同或损坏的同名文件绝不覆盖。
+            validate_prior_copy(source, &target, revision).map_err(|_| {
+                format!(
+                    "已有同名备份无法确认一致。请先将 {} 移至其他文件夹，再重新打开知时。",
+                    target.display()
+                )
+            })?;
+        } else {
+            let dir = path.parent().ok_or("无法确定数据库目录")?;
+            check_unused(dir, BEFORE_UPGRADE)?;
+            verified_copy(source, dir, &target, revision)?;
+        }
+    }
+    let tx = source.unchecked_transaction().map_err(err)?;
+    check_revision(&tx, revision)?;
+    tx.pragma_update(None, "user_version", 2).map_err(err)?;
+    tx.commit().map_err(err)
+}
+
+fn validate_prior_copy(source: &Connection, target: &Path, revision: i64) -> R<()> {
+    let copy =
+        Connection::open_with_flags(target, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+    verify(&copy, revision)?;
+    let body: String = source
+        .query_row("SELECT body FROM journal WHERE id=1", [], |row| row.get(0))
+        .map_err(err)?;
+    copy.query_row(
+        "SELECT 1 FROM journal WHERE id=1 AND body=?1",
+        [body],
+        |_| Ok(()),
+    )
+    .map_err(err)
 }
 
 pub fn db() -> R<Connection> {
@@ -173,38 +234,48 @@ fn check_revision(c: &Connection, expected: i64) -> R<()> {
     Ok(())
 }
 
+fn check_unused(dir: &Path, name: &str) -> R<()> {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let path = dir.join(format!("{name}{suffix}"));
+        if path.try_exists().map_err(err)? {
+            return Err(format!(
+                "已存在数据库或日志 {}，为保护原记录，无法覆盖。",
+                path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn verify(copy: &Connection, revision: i64) -> R<()> {
+    check_revision(copy, revision)?;
+    let integrity: String = copy
+        .query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(err)?;
+    if integrity != "ok" {
+        return Err("数据库副本校验失败。".into());
+    }
+    Ok(())
+}
+
+// SQLite 备份包含 WAL 中已提交的内容。校验成功后才原子发布，绝不覆盖同名文件。
+fn verified_copy(source: &Connection, dir: &Path, target: &Path, revision: i64) -> R<()> {
+    let tmp = NamedTempFile::new_in(dir).map_err(err)?.into_temp_path();
+    source.backup(DatabaseName::Main, &tmp, None).map_err(err)?;
+    verify(&existing(&tmp)?, revision)?;
+    tmp.persist_noclobber(target).map_err(err)
+}
+
 fn migrate(base: &Path, directory: &str, revision: i64) -> R<String> {
     let dir = Path::new(directory);
     if !dir.is_absolute() || !dir.is_dir() {
         return Err("请选择已有的本地文件夹。".into());
     }
     let target = dir.join(DB);
-    for suffix in ["", "-wal", "-shm", "-journal"] {
-        if dir
-            .join(format!("{DB}{suffix}"))
-            .try_exists()
-            .map_err(err)?
-        {
-            return Err("该文件夹已有知时数据库或日志。为保护原记录，请选择其他文件夹。".into());
-        }
-    }
+    check_unused(dir, DB)?;
     let source = connect(base)?;
     check_revision(&source, revision)?;
-
-    // SQLite 备份包含 WAL 中已提交的内容。验证副本后先发布文件，最后原子切换配置。
-    let tmp = NamedTempFile::new_in(dir).map_err(err)?.into_temp_path();
-    source.backup(DatabaseName::Main, &tmp, None).map_err(err)?;
-    {
-        let copy = existing(&tmp)?;
-        check_revision(&copy, revision)?;
-        let integrity: String = copy
-            .query_row("PRAGMA quick_check", [], |row| row.get(0))
-            .map_err(err)?;
-        if integrity != "ok" {
-            return Err("数据库副本校验失败，仍使用原位置。".into());
-        }
-    }
-    tmp.persist_noclobber(&target).map_err(err)?;
+    verified_copy(&source, dir, &target, revision)?;
     set_location(base, directory)
         .map_err(|e| format!("副本已保存，位置切换失败，仍使用原数据库。{e}"))?;
     Ok(target.display().to_string())
@@ -222,6 +293,60 @@ mod tests {
     use super::*;
     use crate::save_to;
     use serde_json::json;
+
+    #[test]
+    fn backs_up_custom_location_once_including_wal() {
+        let base = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        set_location(base.path(), dir.path().to_str().unwrap()).unwrap();
+        let source = open(&dir.path().join(DB)).unwrap();
+        let body = json!({"学习": "旧版示例"});
+        save_to(&source, 0, body.clone()).unwrap();
+        // 源连接保持打开，已提交的数据仍在 WAL 中。
+        let current = connect(base.path()).unwrap();
+        let target = dir.path().join(BEFORE_UPGRADE);
+        assert!(!base.path().join(BEFORE_UPGRADE).exists());
+        validate_prior_copy(&current, &target, 1).unwrap();
+        save_to(&current, 1, json!({"学习":"新版示例"})).unwrap();
+        check_revision(&connect(base.path()).unwrap(), 2).unwrap();
+        let saved: String = existing(&target)
+            .unwrap()
+            .query_row("SELECT body FROM journal WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(saved, body.to_string());
+    }
+
+    #[test]
+    fn new_database_does_not_get_an_upgrade_backup_after_saving_or_moving() {
+        let base = tempfile::tempdir().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        save_to(&connect(base.path()).unwrap(), 0, json!({"新用户":true})).unwrap();
+        migrate(base.path(), dest.path().to_str().unwrap(), 1).unwrap();
+        check_revision(&connect(base.path()).unwrap(), 1).unwrap();
+        assert!(!base.path().join(BEFORE_UPGRADE).exists());
+        assert!(!dest.path().join(BEFORE_UPGRADE).exists());
+    }
+
+    #[test]
+    fn preserves_conflicting_files_and_recovers_after_interrupted_upgrade() {
+        let base = tempfile::tempdir().unwrap();
+        let source = open(&base.path().join(DB)).unwrap();
+        save_to(&source, 0, json!({"旧版":true})).unwrap();
+        let target = base.path().join(BEFORE_UPGRADE);
+        fs::write(&target, b"other file").unwrap();
+        assert!(connect(base.path()).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"other file");
+        check_revision(&source, 1).unwrap();
+        let version: i64 = source
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(version, 0);
+        fs::rename(&target, base.path().join("other.txt")).unwrap();
+        verified_copy(&source, base.path(), &target, 1).unwrap();
+        // 备份已经落盘，但还没来得及写入版本标记。
+        check_revision(&connect(base.path()).unwrap(), 1).unwrap();
+        validate_prior_copy(&source, &target, 1).unwrap();
+    }
 
     #[test]
     fn copies_wal_and_switches_without_overwriting_old_records() {
