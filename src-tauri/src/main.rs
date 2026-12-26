@@ -101,10 +101,40 @@ fn find_codex() -> Option<PathBuf> {
     None
 }
 #[tauri::command]
-fn codex_found() -> bool {
-    find_codex().is_some()
+async fn codex_status() -> &'static str {
+    let Some(exe) = find_codex() else {
+        return "missing";
+    };
+    let mut cmd = Command::new(exe);
+    cmd.kill_on_drop(true)
+        .args(["login", "status"])
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    match tokio::time::timeout(Duration::from_secs(8), cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => "ready",
+        Ok(Ok(output))
+            if String::from_utf8_lossy(&output.stderr)
+                .to_ascii_lowercase()
+                .contains("not logged in")
+                || String::from_utf8_lossy(&output.stdout)
+                    .to_ascii_lowercase()
+                    .contains("not logged in") =>
+        {
+            "signed_out"
+        }
+        _ => "unknown",
+    }
 }
 
+#[tauri::command]
+async fn test_codex() -> R<()> {
+    let reply = run_codex("请仅回复 OK，不要使用工具。", "").await?;
+    if reply.trim().is_empty() {
+        return Err("连接成功但未收到回答，请再试一次。".into());
+    }
+    Ok(())
+}
 #[tauri::command]
 async fn ask(
     provider: String,
@@ -177,8 +207,15 @@ async fn ask(
     if provider != "codex" {
         return Err("未知的问答服务，请重新选择。".into());
     }
+    run_codex(&prompt, &image).await
+}
+
+async fn run_codex(prompt: &str, image: &str) -> R<String> {
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
-    let dir = tempfile::tempdir_in(data_dir().map_err(err)?).map_err(err)?;
+    let dir = tempfile::Builder::new()
+        .prefix("zhishi-qa-")
+        .tempdir()
+        .map_err(|_| "无法创建本机临时问答目录，请检查磁盘与权限。")?;
     let out = dir.path().join("answer.txt");
     let mut cmd = Command::new(exe);
     cmd.current_dir(dir.path())
@@ -187,6 +224,7 @@ async fn ask(
             "exec",
             "--skip-git-repo-check",
             "--ephemeral",
+            "--json",
             "--sandbox",
             "read-only",
             "--ignore-user-config",
@@ -212,7 +250,7 @@ async fn ask(
     let mut process = cmd
         .args(["--", "-"])
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(err)?;
@@ -224,35 +262,139 @@ async fn ask(
         .map_err(|_| "回答超时，请稍后再试")?
         .map_err(err)?;
     if !result.status.success() {
-        return Err(cli_error(&result.stderr, result.status.code()));
+        return Err(cli_error(
+            &result.stderr,
+            &result.stdout,
+            result.status.code(),
+        ));
     }
-    std::fs::read_to_string(out).map_err(err)
+    std::fs::read_to_string(out)
+        .map_err(|_| "Codex 已退出，但未能读取回答文件，请检查临时目录权限。".into())
 }
-fn cli_error(stderr: &[u8], code: Option<i32>) -> String {
-    // CLI diagnostics may include user text. Only expose known categories.
-    let diagnostic = String::from_utf8_lossy(stderr).to_ascii_lowercase();
-    let msg = if diagnostic.contains("usage_limit_reached")
-        || diagnostic.contains("usage limit")
-        || diagnostic.contains("quota exceeded")
-    {
-        "当前账号用量已达上限，请检查用量或切换问答服务。"
-    } else if diagnostic.contains("unauthorized")
-        || diagnostic.contains("not logged in")
-        || diagnostic.contains("token expired")
-    {
-        "登录验证未通过，请在终端检查 codex login status。"
-    } else if diagnostic.contains("unexpected argument") || diagnostic.contains("unknown feature") {
-        "本机版本不支持当前启动参数，请检查 CLI 版本。"
-    } else if diagnostic.contains("error sending request")
-        || diagnostic.contains("connection refused")
-    {
-        "连接失败，请检查网络。"
-    } else if diagnostic.contains("rate limit") || diagnostic.contains("too many requests") {
-        "请求过于频繁，请稍后再试。"
+fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
+    // Only interpret failure events. A user question or normal reply can contain any of these keywords.
+    let mut message = String::new();
+    for line in events.split(|b| *b == b'\n') {
+        if let Ok(event) = serde_json::from_slice::<Value>(line) {
+            let reason = match event["type"].as_str() {
+                Some("turn.failed") => &event["error"]["message"],
+                Some("error") => &event["message"],
+                _ => continue,
+            };
+            if let Some(s) = reason.as_str() {
+                message = s.to_ascii_lowercase();
+            }
+        }
+    }
+    if message.is_empty() {
+        let log = String::from_utf8_lossy(stderr);
+        message = log
+            .lines()
+            .rev()
+            .filter(|line| {
+                let lower = line.to_ascii_lowercase();
+                !lower.contains("failed to load skill")
+                    && !lower.contains("shell_snapshot")
+                    && !lower.contains("ignoring file:")
+                    && (lower.contains("error")
+                        || lower.contains("failed")
+                        || lower.contains("unauthorized")
+                        || lower.contains("not logged in")
+                        || lower.contains("unknown feature")
+                        || lower.contains("limit")
+                        || lower.contains("os error"))
+            })
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .to_ascii_lowercase();
+    }
+    let has = |terms: &[&str]| terms.iter().any(|t| message.contains(t));
+    let msg = if has(&[
+        "usage_limit_reached",
+        "usage limit",
+        "quota exceeded",
+        "insufficient_quota",
+        "out of credits",
+    ]) {
+        "账号用量已达上限，请检查用量或切换服务。"
+    } else if has(&[
+        "401",
+        "unauthorized",
+        "not logged in",
+        "token expired",
+        "refresh_token",
+        "authentication failed",
+        "sign in again",
+        "invalid_api_key",
+    ]) {
+        "登录已失效或未通过验证。请在终端运行 codex login 后重新检查登录。"
+    } else if has(&["403", "forbidden", "access denied by"]) {
+        "服务拒绝访问，请检查当前账号权限和网络。"
+    } else if has(&[
+        "unknown feature",
+        "unexpected argument",
+        "unrecognized option",
+        "invalid value for",
+    ]) {
+        "本机 CLI 不支持当前启动参数，请检查安装版本。"
+    } else if has(&[
+        "os error 5",
+        "permission denied",
+        "access is denied",
+        "拒绝访问",
+    ]) {
+        "本机拒绝访问。请检查知时与 Codex 的运行权限和临时目录。"
+    } else if has(&["429", "rate limit", "too many requests"]) {
+        "请求过于频繁，请稍后重试。"
+    } else if has(&[
+        "context_length",
+        "context window",
+        "too many tokens",
+        "input too long",
+    ]) {
+        "对话上下文过长，请精简问题或取消附带记录。"
+    } else if has(&[
+        "model_not_found",
+        "unsupported model",
+        "model is not supported",
+        "model is not available",
+        "does not support",
+    ]) {
+        "当前账号无法使用所选模型或输入格式，请检查 CLI 模型支持。"
+    } else if has(&[
+        "502",
+        "503",
+        "504",
+        "500 internal",
+        "server_error",
+        "overloaded",
+    ]) {
+        "上游服务暂时不可用，请稍后重试。"
+    } else if has(&[
+        "error sending request",
+        "connection",
+        "connect error",
+        "stream disconnected",
+        "timed out",
+        "timeout",
+        "certificate",
+        "dns",
+        "websocket",
+        "network",
+        "transport error",
+        "stream closed",
+        "stream ended",
+        "retry limit",
+    ]) {
+        "连接中断或超时。请检查网络，在右侧齿轮中测试连接后重试。"
     } else {
-        "本次请求失败，请检查 CLI 登录、网络和用量，或在设置中选择其他服务。"
+        "没有收到有效回答。请点右侧齿轮检查登录并测试连接，原问题已保留。"
     };
-    format!("Codex CLI（退出码 {}）{msg}", code.unwrap_or(-1))
+    format!(
+        "Codex CLI（退出码 {}）{msg}",
+        code.map(|n| n.to_string()).unwrap_or_else(|| "未知".into())
+    )
 }
 fn main() {
     tauri::Builder::default()
@@ -261,7 +403,8 @@ fn main() {
             load,
             companion,
             ask,
-            codex_found,
+            codex_status,
+            test_codex,
             deepseek::deepseek_status,
             deepseek::verify_deepseek,
             deepseek::remove_deepseek,
@@ -289,6 +432,29 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cli_reports_failure_category_without_private_text() {
+        let json = br#"{"type":"item.completed","item":{"text":"usage limit"}}
+{"type":"error","message":"retry websocket"}
+{"type":"turn.failed","error":{"message":"401 Unauthorized PRIVATE_WORD"}}"#;
+        let msg = cli_error(b"failed to load skill", json, Some(1));
+        assert!(msg.contains("登录") && !msg.contains("PRIVATE_WORD"));
+        assert!(
+            cli_error(b"ERROR stream disconnected before completion", b"", Some(1))
+                .contains("连接中断")
+        );
+        assert!(cli_error(b"error: unknown feature", b"", Some(1)).contains("参数"));
+        assert!(cli_error(b"ERROR: usage limit", b"", Some(1)).contains("用量"));
+        assert!(!cli_error(b"ERROR: PRIVATE_WORD", b"", Some(1)).contains("PRIVATE_WORD"));
+    }
+    #[test]
+    #[ignore = "仅在本机明确测试时运行，会消耗少量 Codex 用量"]
+    fn desktop_codex_smoke() {
+        tauri::async_runtime::block_on(async {
+            assert_eq!(codex_status().await, "ready");
+            test_codex().await.unwrap();
+        });
+    }
     #[test]
     fn persistence() {
         let d = tempfile::tempdir().unwrap();

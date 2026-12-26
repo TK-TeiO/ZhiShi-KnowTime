@@ -1,0 +1,104 @@
+.serviceControl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--soft);
+  padding: 2px;
+  color: var(--green);
+}
+.serviceControl button {
+  font-size: 14px;
+  color: var(--green);
+  height: 32px;
+  border-radius: 8px;
+}
+.servicePick span,
+#serviceOptions span {
+  max-width: 21ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.servicePick svg {
+  width: 15px;
+  height: 15px;
+}
+.servicePick[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.serviceControl .serviceGear {
+  position: relative;
+  padding-inline: 10px;
+}
+.serviceGear:before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  width: 1px;
+  height: 16px;
+  background: var(--edge);
+}
+.serviceControl button:hover,
+.serviceControl [aria-expanded="true"] {
+  background: var(--mint);
+}
+#serviceOptions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #17222e1c;
+  min-width: 100%;
+  width: max-content;
+  max-width: 256px;
+  z-index: 4;
+}
+#serviceOptions button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  height: 37px;
+  color: var(--ink);
+  gap: 20px;
+}
+#serviceOptions [aria-pressed="true"] {
+  color: var(--green);
+  background: var(--mint);
+  font-weight: 600;
+}
+#serviceOptions small {
+  display: block;
+  padding: 7px;
+}
+.serviceDialog {
+  border: none;
+  border-radius: 18px;
+  padding: 0;
+  width: min(550px, 90vw);
+  max-height: 90vh;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 16px 65px #1225332b;
+}
+.serviceDialog::backdrop {
+  background: #14212d52;
+}
+.serviceDialog > .review {
+  padding: 22px 26px;
+}
+.serviceDialog footer {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.serviceDialog footer button {
+  color: var(--green);
+  background: var(--mint);
+  padding-inline: 18px;
+}

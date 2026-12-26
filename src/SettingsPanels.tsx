@@ -9,7 +9,13 @@ import {
 } from "lucide-react";
 import { call, native } from "./model";
 
-export function DeepseekSettings({ busy }: { busy: boolean }) {
+export function DeepseekSettings({
+  busy,
+  onSaved,
+}: {
+  busy: boolean;
+  onSaved: (available: boolean) => void;
+}) {
   const [value, setValue] = useState("");
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(native);
@@ -32,6 +38,7 @@ export function DeepseekSettings({ busy }: { busy: boolean }) {
     try {
       await call("verify_deepseek", { key });
       setSaved(true);
+      onSaved(true);
       setValue("");
       setNotice(
         key
@@ -57,6 +64,7 @@ export function DeepseekSettings({ busy }: { busy: boolean }) {
     try {
       await call("remove_deepseek");
       setSaved(false);
+      onSaved(false);
       setValue("");
       setNotice("已清除本机密钥。");
     } catch (e) {

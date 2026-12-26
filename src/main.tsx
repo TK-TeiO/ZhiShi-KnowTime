@@ -45,7 +45,8 @@ import {
 import type { Data, Item, Entry, Message } from "./model";
 import { Hills } from "./Art";
 import { Deepseek } from "./Deepseek";
-import { DeepseekSettings, StorageSettings } from "./SettingsPanels";
+import { Services } from "./Services";
+import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
 import { Week } from "./Week";
@@ -168,7 +169,6 @@ function App({ initial }: { initial: Data }) {
     [parent, under] = useState(""),
     [note, noteEdit] = useState<Entry>(),
     [pet, setPet] = useState(false),
-    [found, detect] = useState(false),
     [q, query] = useState(""),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
@@ -236,9 +236,6 @@ function App({ initial }: { initial: Data }) {
   updateStatus = report;
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 500);
-    call<boolean>("codex_found")
-      .then(detect)
-      .catch(() => detect(false));
     const keydown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         show("");
@@ -568,6 +565,17 @@ function App({ initial }: { initial: Data }) {
       </div>
     );
   }
+  const services = {
+    d,
+    busy,
+    patch,
+    token: key,
+    setToken: (v: string) => {
+      secret(v);
+      apiKey = v;
+    },
+    clearError: () => fail(""),
+  };
   return (
     <div className="shell" style={theme(d.theme)}>
       <div className="topbar">
@@ -840,14 +848,7 @@ function App({ initial }: { initial: Data }) {
                   <Sparkles />
                   学习伙伴
                 </h2>
-                <button onClick={() => go(3)}>
-                  {d.provider === "deepseek"
-                    ? "DeepSeek · Flash"
-                    : d.provider === "api"
-                      ? d.model
-                      : "Codex CLI"}
-                  <Settings />
-                </button>
+                <Services {...services} />
                 <button
                   disabled={busy}
                   onClick={() =>
@@ -1117,69 +1118,7 @@ function App({ initial }: { initial: Data }) {
           {page === 3 && (
             <div className="review">
               <Appearance d={d} patch={patch} />
-              <section>
-                <h2>问答服务</h2>
-                <p>由你选择回答问题的助手。计时和记录可以离线使用。</p>
-                <div className="row tabs">
-                  {["codex", "deepseek", "api"].map((p, i) => (
-                    <button
-                      key={p}
-                      className={d.provider === p ? "on" : ""}
-                      disabled={busy}
-                      onClick={() => {
-                        fail("");
-                        patch({ provider: p });
-                      }}
-                    >
-                      {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
-                    </button>
-                  ))}
-                </div>
-                {d.provider === "deepseek" ? (
-                  <DeepseekSettings busy={busy} />
-                ) : d.provider === "codex" ? (
-                  <p>
-                    {found
-                      ? "已找到 Codex CLI。"
-                      : "当前环境未检测到可用的 Codex CLI。"}{" "}
-                    请在终端用 <code>codex login status</code>{" "}
-                    确认已登录。回答通过本地命令行发起，使用当前账户的服务额度，和桌面聊天记录分开。
-                  </p>
-                ) : (
-                  <>
-                    <label>
-                      Chat Completions 完整地址
-                      <input
-                        value={d.endpoint}
-                        onChange={(e) => {
-                          secret("");
-                          apiKey = "";
-                          patch({ endpoint: e.target.value });
-                        }}
-                      />
-                    </label>
-                    <label>
-                      模型名称
-                      <input
-                        value={d.model}
-                        onChange={(e) => patch({ model: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      密钥（仅本次运行有效）
-                      <input
-                        type="password"
-                        autoComplete="off"
-                        value={key}
-                        onChange={(e) => {
-                          secret(e.target.value);
-                          apiKey = e.target.value;
-                        }}
-                      />
-                    </label>
-                  </>
-                )}
-              </section>
+              <Services {...services} settings />
               <StorageSettings
                 ready={readyForMigration}
                 download={() => download(d)}

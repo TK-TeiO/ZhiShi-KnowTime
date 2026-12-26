@@ -1,0 +1,337 @@
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Settings, X } from "lucide-react";
+import { call, native, type Data } from "./model";
+import { DeepseekSettings } from "./SettingsPanels";
+import "./services.css";
+
+type Login = "checking" | "ready" | "missing" | "signed_out" | "unknown";
+const loginText: Record<Login, string> = {
+  checking: "正在检查本机登录…",
+  ready: "已登录",
+  missing: "未找到 Codex CLI",
+  signed_out: "尚未登录，请在终端运行 codex login。",
+  unknown: "无法确认登录状态，请重新检查。",
+};
+const options = ["codex", "deepseek", "api"];
+const name = (id: string, d: Data) =>
+  id === "codex"
+    ? "Codex CLI"
+    : id === "deepseek"
+      ? "DeepSeek · Flash"
+      : d.model.trim() || "自定义 API";
+function customReady(d: Data, key: string) {
+  try {
+    const u = new URL(d.endpoint);
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+    return (
+      !!d.model.trim() &&
+      ((u.protocol === "https:" && !!key.trim()) ||
+        (local && ["http:", "https:"].includes(u.protocol)))
+    );
+  } catch {
+    return false;
+  }
+}
+type Props = {
+  d: Data;
+  busy: boolean;
+  patch: (u: Partial<Data>) => void;
+  token: string;
+  setToken: (value: string) => void;
+  clearError: () => void;
+  settings?: boolean;
+};
+export function Services({
+  d,
+  busy,
+  patch,
+  token,
+  setToken,
+  clearError,
+  settings = false,
+}: Props) {
+  const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
+  const [deep, setDeep] = useState(false);
+  const [open, setOpen] = useState(false),
+    [tab, setTab] = useState(d.provider);
+  const [testing, test] = useState(false),
+    [result, report] = useState("");
+  const box = useRef<HTMLDivElement>(null),
+    trigger = useRef<HTMLButtonElement>(null),
+    dialog = useRef<HTMLDialogElement>(null);
+  const locked = busy || testing;
+  const ready = options.filter((p) =>
+    p === "codex"
+      ? login === "ready"
+      : p === "deepseek"
+        ? deep
+        : customReady(d, token),
+  );
+  const active = settings ? d.provider : tab;
+  async function refresh() {
+    if (!native) return;
+    setLogin("checking");
+    setLogin(await call<Login>("codex_status").catch(() => "unknown" as const));
+  }
+  function refreshKey() {
+    if (native)
+      void call<boolean>("deepseek_status")
+        .then(setDeep)
+        .catch(() => setDeep(false));
+  }
+  useEffect(() => {
+    void refresh();
+    refreshKey();
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    function outside(e: PointerEvent) {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    }
+    function close(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpen(false);
+        trigger.current?.focus();
+      }
+    }
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  useEffect(() => {
+    if (busy) setOpen(false);
+  }, [busy]);
+  function choose(provider: string) {
+    if (locked) return;
+    if (provider !== d.provider) {
+      clearError();
+      patch({ provider });
+    }
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  function configure() {
+    setOpen(false);
+    setTab(d.provider);
+    report("");
+    dialog.current?.showModal();
+  }
+  async function probe() {
+    test(true);
+    report("");
+    try {
+      await call("test_codex");
+      report("连接成功，已收到 Codex 回答。");
+      setLogin("ready");
+      clearError();
+    } catch (e) {
+      report(String(e));
+    } finally {
+      test(false);
+    }
+  }
+  function prefs() {
+    return (
+      <>
+        <div className="row tabs">
+          {options.map((p, i) => (
+            <button
+              key={p}
+              className={active === p ? "on" : ""}
+              aria-pressed={active === p}
+              disabled={locked}
+              onClick={() => {
+                report("");
+                if (settings) choose(p);
+                else setTab(p);
+              }}
+            >
+              {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
+            </button>
+          ))}
+        </div>
+        {active === "deepseek" ? (
+          <DeepseekSettings busy={locked} onSaved={setDeep} />
+        ) : active === "codex" ? (
+          <>
+            <div className="configLine">
+              <b>Codex CLI</b>
+              <small role="status">{loginText[login]}</small>
+            </div>
+            <p>
+              使用本机 Codex
+              的登录和额度。测试仅发送一个简短问题，不附带聊天、截图或学习记录。
+            </p>
+            <div className="row">
+              <button
+                disabled={locked || login === "checking" || !native}
+                onClick={() => {
+                  void refresh();
+                  report("");
+                }}
+              >
+                重新检查登录
+              </button>
+              <button
+                className="primary"
+                disabled={locked || login !== "ready"}
+                onClick={probe}
+              >
+                {testing ? "测试中…" : "测试连接"}
+              </button>
+            </div>
+            {result && (
+              <p
+                role="status"
+                className={
+                  result.startsWith("连接成功") ? "settingOk" : "settingError"
+                }
+              >
+                {result}
+              </p>
+            )}
+          </>
+        ) : (
+          <>
+            <label>
+              Chat Completions 完整地址
+              <input
+                disabled={locked}
+                value={d.endpoint}
+                onChange={(e) => {
+                  setToken("");
+                  patch({ endpoint: e.target.value.trim() });
+                }}
+              />
+            </label>
+            <label>
+              模型名称
+              <input
+                disabled={locked}
+                value={d.model}
+                onChange={(e) => patch({ model: e.target.value })}
+              />
+            </label>
+            <label>
+              密钥（仅本次运行有效）
+              <input
+                disabled={locked}
+                type="password"
+                autoComplete="off"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+            </label>
+            <small>
+              远程接口需 HTTPS
+              地址、模型名和本次运行的密钥。本机接口可以不填密钥。
+            </small>
+          </>
+        )}
+      </>
+    );
+  }
+  if (settings)
+    return (
+      <section>
+        <h2>问答服务</h2>
+        <p>选择当前使用的服务，或在知识问答页点击服务名称快速切换。</p>
+        {prefs()}
+      </section>
+    );
+  return (
+    <>
+      <div
+        className="serviceControl"
+        ref={box}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node))
+            setOpen(false);
+        }}
+      >
+        <button
+          type="button"
+          className="servicePick"
+          aria-label={"切换问答服务，当前为 " + name(d.provider, d)}
+          disabled={locked}
+          ref={trigger}
+          aria-expanded={open}
+          aria-controls={open ? "serviceOptions" : undefined}
+          onClick={() => {
+            setOpen(!open);
+            if (!open) refreshKey();
+          }}
+        >
+          <span>{name(d.provider, d)}</span>
+          <ChevronDown />
+        </button>
+        <button
+          className="serviceGear"
+          type="button"
+          title="配置问答服务"
+          aria-label="配置问答服务"
+          disabled={locked}
+          onClick={configure}
+        >
+          <Settings />
+        </button>
+        {open && (
+          <div id="serviceOptions" role="group" aria-label="已配置的问答服务">
+            {ready.map((p) => (
+              <button
+                type="button"
+                key={p}
+                aria-pressed={d.provider === p}
+                onClick={() => choose(p)}
+              >
+                <span>{name(p, d)}</span>
+                {d.provider === p && <Check />}
+              </button>
+            ))}
+            {!ready.length && (
+              <small>
+                {login === "checking"
+                  ? "正在检查已配置的服务…"
+                  : "暂无可用服务，请点击齿轮配置。"}
+              </small>
+            )}
+          </div>
+        )}
+      </div>
+      <dialog
+        className="serviceDialog"
+        ref={dialog}
+        aria-label="配置问答服务"
+        onClose={refreshKey}
+        onClick={(e) => {
+          if (e.target === dialog.current) dialog.current?.close();
+        }}
+      >
+        <div className="review">
+          <div>
+            <header>
+              <h2>
+                <Settings />
+                问答服务配置
+              </h2>
+              <button
+                aria-label="关闭配置"
+                onClick={() => dialog.current?.close()}
+              >
+                <X />
+              </button>
+            </header>
+            {prefs()}
+            <footer>
+              <small>切换配置页不会改变当前问答服务。</small>
+              <button onClick={() => dialog.current?.close()}>完成</button>
+            </footer>
+          </div>
+        </div>
+      </dialog>
+    </>
+  );
+}

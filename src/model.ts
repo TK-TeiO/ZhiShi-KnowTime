@@ -216,7 +216,7 @@ export async function call<T>(
     );
     return (prev.revision + 1) as T;
   }
-  if (cmd === "codex_found") return false as T;
+  if (cmd === "codex_status") return "missing" as T;
   if (cmd === "ask" && args.provider === "api") {
     const url = new URL(String(args.endpoint));
     if (

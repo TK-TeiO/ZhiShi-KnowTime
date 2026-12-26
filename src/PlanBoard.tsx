@@ -36,24 +36,14 @@ function indexPlan(items: Item[]) {
     siblings.push(item);
     children.set(item.parent, siblings);
   }
-  const progress = new Map<string, { count: number; done: number }>();
-  function visit(item: Item) {
-    const kids = children.get(item.id) ?? [];
-    const leaf = !kids.length && !!item.parent;
-    const result = { count: Number(leaf), done: Number(leaf && item.done) };
-    for (const kid of kids) {
-      const child = visit(kid);
-      result.count += child.count;
-      result.done += child.done;
-    }
-    progress.set(item.id, result);
-    return result;
-  }
   const books = children.get("") ?? [];
-  books.forEach(visit);
-  function complete(item: Item) {
-    const p = progress.get(item.id)!;
-    return p.count > 0 && p.count === p.done;
+  const completion = new Map<string, boolean>();
+  function complete(item: Item): boolean {
+    const stored = completion.get(item.id);
+    if (stored !== undefined) return stored;
+    const result = children.get(item.id)?.every(complete) ?? item.done;
+    completion.set(item.id, result);
+    return result;
   }
   function path(book: Item, id: string) {
     const trail = [];
@@ -64,7 +54,7 @@ function indexPlan(items: Item[]) {
     }
     return current === book ? [book, ...trail] : [book];
   }
-  return { books, byId, children, progress, complete, path };
+  return { books, byId, children, complete, path };
 }
 
 function Deadline({ due, today }: { due: string; today: string }) {
@@ -111,8 +101,7 @@ export function PlanBoard({
 }: Props) {
   const tree = useMemo(() => indexPlan(d.items), [d.items]);
   const book = tree.byId.get(d.book)!;
-  const { count, done } = tree.progress.get(book.id)!;
-  const percent = count ? Math.round((done * 100) / count) : 0;
+  const count = tree.children.get(book.id)?.length ?? 0;
   const [browsing, browse] = useState("");
   const previous = useRef(d.items);
   const scroller = useRef<HTMLDivElement>(null);
@@ -180,23 +169,10 @@ export function PlanBoard({
           帮我拆解计划
         </button>
       </div>
-      <div className="pb-summary">
-        <div className="pb-meter" title="整本进度只统计没有子任务的任务">
-          <span>
-            任务进度
-            <b>
-              {done} / {count}
-            </b>
-          </span>
-          <b>{percent}%</b>
-          <progress aria-label="整本任务进度" value={done} max={count || 1} />
-        </div>
-        <div className="pb-stats">
-          <Duration ms={total(book.id)} target={book.target} />
-          <Deadline due={book.due} today={today} />
-        </div>
+      <div className="pb-stats">
+        <Duration ms={total(book.id)} target={book.target} />
+        <Deadline due={book.due} today={today} />
       </div>
-
       {count ? (
         <div className="pb-scroll" ref={scroller}>
           {columns.map((parent, depth) => {
@@ -208,7 +184,7 @@ export function PlanBoard({
                 <div className="pb-label">
                   <b title={label}>{label}</b>
                   <span title="本层已完成数 / 本层总数">
-                    {finished} / {list.length}
+                    任务进度 {finished} / {list.length}
                   </span>
                 </div>
                 <div className="pb-list">
