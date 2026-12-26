@@ -10,6 +10,7 @@ import {
   PenLine,
   RotateCcw,
   Search,
+  Undo2,
   X,
 } from "lucide-react";
 import type { Entry } from "./model";
@@ -185,11 +186,18 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
         zone.scrollTop += bounds.top - area.top - 20;
       answer.current.focus({ preventScroll: true });
     }
-  }, [shown]);
+  }, [shown, index]);
   function rate(retry: boolean) {
     if (retry) setMissed((entries) => [...entries, card]);
     reveal(false);
     setIndex(index + 1);
+  }
+  function undoRating() {
+    if (!index) return;
+    // A replay has its own deck. Only remove a retry for the card being undone.
+    if (missed.at(-1) === deck[index - 1]) setMissed(missed.slice(0, -1));
+    setIndex(index - 1);
+    reveal(true);
   }
   function repeat() {
     setDeck(missed.length ? missed : cards);
@@ -208,6 +216,22 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
       }}
       onKeyDown={(e) => {
         if (e.key === "Escape") e.stopPropagation();
+        if (
+          e.defaultPrevented ||
+          e.nativeEvent.isComposing ||
+          e.altKey ||
+          e.shiftKey
+        )
+          return;
+        if (e.ctrlKey || e.metaKey) {
+          if (index && e.key.toLowerCase() === "z") {
+            e.preventDefault();
+            if (!e.repeat) undoRating();
+          }
+        } else if (card && shown && (e.key === "1" || e.key === "2")) {
+          e.preventDefault();
+          if (!e.repeat) rate(e.key === "1");
+        }
       }}
     >
       <div className="nb-sheet">
@@ -216,6 +240,16 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
             <Layers />
             知识自测
           </h2>
+          {index > 0 && (
+            <button
+              className="nb-undo"
+              title="撤回上一题的判断（Ctrl + Z）"
+              aria-keyshortcuts="Control+z"
+              onClick={undoRating}
+            >
+              <Undo2 /> 撤回上一题
+            </button>
+          )}
           <small>第 {round} 轮</small>
           <button aria-label="关闭自测" onClick={close}>
             <X />
@@ -256,13 +290,21 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
             {card ? (
               shown ? (
                 <>
-                  <button className="nb-again" onClick={() => rate(true)}>
+                  <button
+                    className="nb-again"
+                    aria-keyshortcuts="1"
+                    onClick={() => rate(true)}
+                  >
                     <RotateCcw />
-                    再练
+                    再练<kbd aria-hidden="true">1</kbd>
                   </button>
-                  <button className="primary" onClick={() => rate(false)}>
+                  <button
+                    className="primary"
+                    aria-keyshortcuts="2"
+                    onClick={() => rate(false)}
+                  >
                     <Check />
-                    会了
+                    会了<kbd aria-hidden="true">2</kbd>
                   </button>
                 </>
               ) : (

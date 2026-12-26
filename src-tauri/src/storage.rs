@@ -11,7 +11,7 @@ const DB: &str = "zhishi.sqlite3";
 const LOCATION: &str = "storage.path";
 const BEFORE_UPGRADE: &str = "zhishi-before-0.2.0.sqlite3";
 
-// 两个版本可独立运行。读取位置到读写完成期间都持有此文件锁。
+// 避免多个实例同时切换位置。读取位置到读写完成期间都持有此文件锁。
 pub fn lock() -> R<File> {
     let base = data_dir().map_err(err)?;
     fs::create_dir_all(&base).map_err(err)?;

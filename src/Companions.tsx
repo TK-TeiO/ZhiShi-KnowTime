@@ -9,7 +9,14 @@ import {
   X,
 } from "lucide-react";
 import type { Data } from "./model";
-import { Deepseek } from "./Deepseek";
+import { Deepseek, type Pose } from "./Deepseek";
+
+const poses = { idle: "待机", study: "学习", think: "思考", nap: "小睡" };
+export function timerPose(active: Data["active"]): Pose {
+  if (!active) return "idle";
+  if (active.phase === "rest") return "nap";
+  return active.since ? "study" : "think";
+}
 
 type Look = {
   id: string;
@@ -18,6 +25,9 @@ type Look = {
   variant: string;
   idle: string;
   happy: string;
+  study?: string;
+  think?: string;
+  nap?: string;
 };
 export type Companion =
   | Look
@@ -58,12 +68,20 @@ function loadLooks(): Look[] {
       happy = images["/src/pet-pack/" + row.happy];
     if (!idle || !happy) continue;
     seen.add(row.id);
-    looks.push({ ...row, idle, happy });
+    const local = (file?: string) =>
+      file ? images["/src/pet-pack/" + file] : undefined;
+    looks.push({
+      ...row,
+      idle,
+      happy,
+      study: local(row.study),
+      think: local(row.think),
+      nap: local(row.nap),
+    });
   }
   return looks;
 }
-export const companions: Companion[] =
-  import.meta.env.MODE === "lite" ? [classic] : [classic, ...loadLooks()];
+export const companions: Companion[] = [classic, ...loadLooks()];
 export const companionFor = (id?: string) =>
   companions.find((p) => p.id === id) ?? classic;
 export function adjacent(id: string | undefined, delta: number) {
@@ -73,17 +91,26 @@ export function adjacent(id: string | undefined, delta: number) {
 export function Portrait({
   look,
   happy = false,
+  pose = "idle",
 }: {
   look: Companion;
   happy?: boolean;
+  pose?: Pose;
 }) {
-  if (look.kind === "classic") return <Deepseek happy={happy} />;
+  if (look.kind === "classic")
+    return <Deepseek happy={happy} pose={happy ? "idle" : pose} />;
   return (
     <img
       className={"companion-art" + (happy ? " delighted" : "")}
       data-look={look.id}
-      alt={look.name + " · " + look.variant}
-      src={happy ? look.happy : look.idle}
+      alt={
+        look.name +
+        " · " +
+        look.variant +
+        " · " +
+        (happy ? "招呼" : poses[look[pose] ? pose : "idle"])
+      }
+      src={happy ? look.happy : (look[pose] ?? look.idle)}
       draggable={false}
     />
   );
@@ -159,7 +186,7 @@ export function CompanionSettings({ d, patch, awake, wake, choose }: Prefs) {
         </div>
       </div>
       <p>
-        轻点桌宠打招呼，按住拖动可移位。
+        轻点桌宠打招呼，按住拖动可移位。支持学习动作的伙伴会在专注时写字、暂停时思考、番茄钟休息时小睡。
         {companions.length > 1 && "右键可以更换伙伴。"}唤醒不会截图或调用
         AI，造型不影响问答服务。
       </p>
@@ -179,14 +206,17 @@ export function CompanionPicker({
   const modal = useRef<HTMLDialogElement>(null);
   const [filter, filterBy] = useState("all");
   const [preview, select] = useState(current);
+  const [pose, setPose] = useState<Pose>("idle");
   const [greeting, greet] = useState(false);
   const [hover, setHover] = useState("");
   const timer = useRef<number | undefined>(undefined);
   const shown = companions.filter((p) => filter === "all" || p.kind === filter);
-  function pick(p: Companion) {
+  function pick(p: Companion, wave = false) {
     select(p);
-    greet(true);
+    if (p.kind !== "classic" && !p[pose]) setPose("idle");
     window.clearTimeout(timer.current);
+    greet(wave || pose === "idle");
+    if (!wave && pose !== "idle") return;
     timer.current = window.setTimeout(() => greet(false), 1450);
   }
   function cycle(delta: number) {
@@ -238,10 +268,10 @@ export function CompanionPicker({
             <div className="look-scenery">
               <button
                 className="look-preview"
-                onClick={() => pick(preview)}
+                onClick={() => pick(preview, true)}
                 title="点击打招呼"
               >
-                <Portrait look={preview} happy={greeting} />
+                <Portrait look={preview} happy={greeting} pose={pose} />
               </button>
             </div>
             <div className="look-pager">
@@ -256,7 +286,23 @@ export function CompanionPicker({
                 <ChevronRight />
               </button>
             </div>
-            <button className="look-greet" onClick={() => pick(preview)}>
+            <div className="look-poses" role="group" aria-label="动作预览">
+              {(Object.keys(poses) as Pose[]).map((key) => (
+                <button
+                  key={key}
+                  aria-pressed={pose === key}
+                  disabled={preview.kind !== "classic" && !preview[key]}
+                  onClick={() => {
+                    window.clearTimeout(timer.current);
+                    greet(false);
+                    setPose(key);
+                  }}
+                >
+                  {poses[key]}
+                </button>
+              ))}
+            </div>
+            <button className="look-greet" onClick={() => pick(preview, true)}>
               <Hand />
               打个招呼
             </button>

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
+import { serviceArgs } from "./serviceConfig";
 import { call, type Data } from "./model";
 import {
   activeChat,
@@ -131,10 +132,7 @@ export function useChats(
     edit(empty);
     try {
       const text = await call<string>("ask", {
-        provider: d.provider,
-        model: d.model,
-        endpoint: d.endpoint,
-        key: d.provider === "api" ? token : "",
+        ...serviceArgs("chat", d, token),
         prompt: plan.prompt,
         image: draft.image,
       });

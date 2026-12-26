@@ -1,3 +1,4 @@
+import type { ServiceConfig } from "./serviceConfig";
 import type { StudyPrefs } from "./learning";
 import type { ChatBook } from "./conversations";
 import type { Slot } from "./schedule";
@@ -60,6 +61,7 @@ export type Data = {
   petId?: string;
   petSize?: "small" | "medium" | "large";
   petMotion?: boolean;
+  petService?: ServiceConfig;
   provider: string;
   endpoint: string;
   model: string;

@@ -31,23 +31,16 @@ jobs:
           npm run build
           if ($LASTEXITCODE) { throw "Frontend build failed" }
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
-      - name: Assemble portable applications
+      - name: Assemble portable application
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $out = New-Item -ItemType Directory -Path "portable"
-          foreach ($lite in @($true, $false)) {
-            $mode = if ($lite) { "lite" } else { "production" }
-            $features = if ($lite) { "custom-protocol,lite" } else { "custom-protocol" }
-            $name = if ($lite) { "知时-无桌宠.exe" } else { "知时.exe" }
-            & .\node_modules\.bin\vite.cmd build --mode $mode
-            if ($LASTEXITCODE) { throw "Web build failed" }
-            cargo build --release --locked --features $features --manifest-path src-tauri/Cargo.toml
-            if ($LASTEXITCODE) { throw "Native build failed" }
-            Copy-Item -LiteralPath src-tauri\target\release\zhishi.exe -Destination (Join-Path $out.FullName $name)
-          }
+          cargo build --release --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw "Native build failed" }
+          Copy-Item -LiteralPath src-tauri\target\release\zhishi.exe -Destination (Join-Path $out.FullName "知时.exe")
           Copy-Item -LiteralPath LICENSE,README.md -Destination $out.FullName
-          Compress-Archive -LiteralPath portable\知时.exe,portable\知时-无桌宠.exe,portable\LICENSE,portable\README.md -DestinationPath ZhiShi-Windows-x64.zip
+          Compress-Archive -LiteralPath portable\知时.exe,portable\LICENSE,portable\README.md -DestinationPath ZhiShi-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: portable-windows
@@ -69,4 +62,4 @@ jobs:
         run: |
           set -eu
           sha256sum ZhiShi-Windows-x64.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。解压后打开知时.exe 或知时-无桌宠.exe。需要 WebView2。首次使用为空白记录，问答服务需自行配置。程序尚未签名。" ZhiShi-Windows-x64.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。解压后打开知时.exe。需要 WebView2。首次使用为空白记录，问答服务需自行配置。程序尚未签名。" ZhiShi-Windows-x64.zip SHA256SUMS

@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod deepseek;
 mod storage;
+#[cfg(windows)]
+mod voice;
 use base64::Engine;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -57,9 +59,6 @@ fn load() -> R<Value> {
 }
 #[tauri::command]
 async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
-    if cfg!(feature = "lite") {
-        return Err("本版本不含桌宠窗口".into());
-    }
     if let Some(w) = app.get_webview_window("pet") {
         if on {
             w.show().map_err(err)?
@@ -137,6 +136,7 @@ async fn test_codex() -> R<()> {
 }
 #[tauri::command]
 async fn ask(
+    scope: String,
     provider: String,
     endpoint: String,
     model: String,
@@ -144,6 +144,9 @@ async fn ask(
     prompt: String,
     image: String,
 ) -> R<String> {
+    if !matches!(scope.as_str(), "chat" | "pet") {
+        return Err("问答用途无效，已取消发送。".into());
+    }
     if prompt.len() > 150000 || image.len() > 8_000_000 {
         return Err("输入内容过长，请缩短文字或裁剪图片。".into());
     }
@@ -154,7 +157,7 @@ async fn ask(
         let official = provider == "deepseek";
         // Never use an address supplied by the webview with a stored credential.
         let (endpoint, model, auth) = if official {
-            (deepseek::ENDPOINT, deepseek::MODEL, deepseek::auth()?)
+            (deepseek::ENDPOINT, deepseek::MODEL, deepseek::auth(&scope)?)
         } else {
             (
                 endpoint.as_str(),
@@ -396,6 +399,47 @@ fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
         code.map(|n| n.to_string()).unwrap_or_else(|| "未知".into())
     )
 }
+
+// 同步的 SAPI 运行在工作线程，音频仅通过本地 IPC 传输。
+#[tauri::command]
+async fn voice_input(pcm: String) -> R<String> {
+    if pcm.len() > 720000 {
+        return Err("语句太长，请分几句说。".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(pcm)
+        .map_err(|_| "音频格式错误")?;
+    if bytes.len() < 3200 || bytes.len() % 2 != 0 {
+        return Err("无效的音频长度。".into());
+    }
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        voice::transcribe(&bytes)
+            .map_err(|_| "本地听写失败，请检查 Windows 简体中文语音识别包。".to_string())
+    })
+    .await
+    .map_err(err)?;
+    #[cfg(not(windows))]
+    Err("本地听写仅支持 Windows。".into())
+}
+
+#[tauri::command]
+async fn voice_output(text: String) -> R<String> {
+    if text.trim().is_empty() || text.chars().count() > 340 || text.contains('\0') {
+        return Err("朗读文字格式错误。".into());
+    }
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        voice::synthesize(&text)
+            .map(|pcm| base64::engine::general_purpose::STANDARD.encode(pcm))
+            .map_err(|_| "本机中文朗读不可用，请检查 Windows 中文语音包。".to_string())
+    })
+    .await
+    .map_err(err)?;
+    #[cfg(not(windows))]
+    Err("本地朗读仅支持 Windows。".into())
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -403,6 +447,8 @@ fn main() {
             load,
             companion,
             ask,
+            voice_input,
+            voice_output,
             codex_status,
             test_codex,
             deepseek::deepseek_status,
@@ -512,6 +558,7 @@ mod tests {
             write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",reply.len(),reply).unwrap();
         });
         let result = tauri::async_runtime::block_on(ask(
+            "pet".into(),
             "api".into(),
             url,
             "fake".into(),

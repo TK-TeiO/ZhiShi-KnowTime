@@ -65,9 +65,12 @@ import {
   Portrait,
   companions,
   companionFor,
+  timerPose,
   adjacent,
 } from "./Companions";
 import { Services } from "./Services";
+import { defaultService, type ServiceConfig } from "./serviceConfig";
+import { petProvider } from "./liveProvider";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
@@ -79,10 +82,10 @@ import { Appearance, theme, TimerControls } from "./Controls";
 import "./workspace.css";
 import "./companions.css";
 import { ReviewStats } from "./ReviewStats";
+import { LiveCompanion, LivePetButton, usePetSpeech, PetSpeech } from "./LiveCompanion";
 import { ask, inform, PromptHost } from "./PromptHost";
 
-const withPet = import.meta.env.MODE !== "lite";
-const isPet = withPet && location.hash === "#pet";
+const isPet = location.hash === "#pet";
 const root = createRoot(document.getElementById("root")!);
 const pages = ["今日专注", "知识问答", "总结回顾", "设置", "时间安排"];
 const icons = [
@@ -168,7 +171,6 @@ function download(data: Data) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-let apiKey = "";
 const channel = new BroadcastChannel("zhishi-local");
 function App({ initial }: { initial: Data }) {
   const [d, set] = useState(initial),
@@ -196,14 +198,12 @@ function App({ initial }: { initial: Data }) {
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
-    [key, secret] = useState(apiKey);
+    [key, secret] = useState(""),
+    [petKey, setPetKey] = useState(""),
+    [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
   const chats = useChats(d, ref, patch, key);
-  const {
-    busy,
-    draft: { q },
-    current: { messages },
-  } = chats;
+  const { busy } = chats;
   const fail = (error: string) => chats.edit({ error });
   const attach = (image: string) => chats.edit({ image, error: "" });
   const sideOpen = page === 1 ? !chatHidden : drawer;
@@ -359,20 +359,16 @@ function App({ initial }: { initial: Data }) {
     };
   }, []);
   useEffect(() => {
-    if (!withPet) return;
     const sync = () =>
       channel.postMessage({
         petId: look.id,
         size: d.petSize ?? "medium",
         motion: d.petMotion !== false,
+        pose: timerPose(a),
         resting,
         name: resting ? "番茄钟 · 休息中" : a?.title || find(d.task).name,
         time: timerText,
         state: a ? (a.since ? "暂停" : "继续") : "开始",
-        last:
-          messages.at(-1)?.role === "assistant"
-            ? messages.at(-1)?.text.slice(0, 90)
-            : "",
       });
     channel.onmessage = (e) => {
       if (e.data === "ready" && pet) sync();
@@ -387,7 +383,7 @@ function App({ initial }: { initial: Data }) {
       }
       if (e.data === "close") togglePet(false);
       if (e.data === "toggle") toggle();
-      if (e.data === "open" || e.data === "screen" || e.data === "choose") {
+      if (e.data === "open" || e.data === "choose") {
         if (e.data === "choose") {
           if (
             companions.length > 1 &&
@@ -395,8 +391,6 @@ function App({ initial }: { initial: Data }) {
           )
             choosePet(true);
         } else go(1);
-        if (e.data === "screen" && !q && !busy)
-          chats.seed("请看这张截图，解释我卡住的地方，给出下一步建议。");
         if (native) {
           getCurrentWindow()
             .unminimize()
@@ -413,7 +407,7 @@ function App({ initial }: { initial: Data }) {
     return () => {
       channel.onmessage = null;
     };
-  }, [now, pet, d, q, busy]);
+  }, [now, pet, d]);
   async function togglePet(on: boolean) {
     try {
       if (native) await call("companion", { on });
@@ -443,7 +437,7 @@ function App({ initial }: { initial: Data }) {
     notify("");
     remind("");
     expand(false);
-    if (withPet && d.autoPet !== false && !pet) void togglePet(true);
+    if (d.autoPet !== false && !pet) void togglePet(true);
     patch({ book: root.id, task, active: startTimer(d, selected, t) });
     go(0);
   }
@@ -618,15 +612,24 @@ function App({ initial }: { initial: Data }) {
         总结: sharedNotes(d.notes, days),
       })
     : "";
+  const petConfig = d.petService ?? defaultService();
+  const liveService = React.useMemo(
+    () => petProvider(d.petService ?? defaultService(), petKey),
+    [d.petService, petKey],
+  );
+  function configurePet() {
+    go(3);
+    expand(false);
+    requestAnimationFrame(() => {
+      document.getElementById("pet-service")?.scrollIntoView({ block: "center" });
+    });
+  }
   const services = {
     d,
     busy,
     patch,
     token: key,
-    setToken: (v: string) => {
-      secret(v);
-      apiKey = v;
-    },
+    setToken: secret,
     clearError: () => fail(""),
   };
   return (
@@ -669,6 +672,12 @@ function App({ initial }: { initial: Data }) {
           })}
         </nav>
         <div className="spacer" />
+        <LiveCompanion
+          service={liveService}
+          configure={configurePet}
+          onActive={setLiveActive}
+          wake={() => { if (!pet) void togglePet(true); }}
+        />
         <div className="todayStamp">
           <span>{fullDay(today)}</span>
           <small className="save" role="status">
@@ -771,25 +780,23 @@ function App({ initial }: { initial: Data }) {
                   <div className="layer">
                     <TimerControls d={d} patch={patch} />
                     <div className="scene">
-                      {withPet && (
-                        <button
-                          className="petLink"
-                          title={
-                            look.name +
-                            (companions.length > 1 ? " · 右键更换伙伴" : "")
+                      <button
+                        className="petLink"
+                        title={
+                          look.name +
+                          (companions.length > 1 ? " · 右键更换伙伴" : "")
+                        }
+                        onContextMenu={(e) => {
+                          if (companions.length > 1) {
+                            e.preventDefault();
+                            choosePet(true);
                           }
-                          onContextMenu={(e) => {
-                            if (companions.length > 1) {
-                              e.preventDefault();
-                              choosePet(true);
-                            }
-                          }}
-                          onClick={() => togglePet(!pet)}
-                        >
-                          <Portrait look={look} happy={resting} />
-                          <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
-                        </button>
-                      )}
+                        }}
+                        onClick={() => togglePet(!pet)}
+                      >
+                        <Portrait look={look} pose={timerPose(a)} />
+                        <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
+                      </button>
                       <div className="eyebrow">
                         <i />
                         {a
@@ -1031,16 +1038,26 @@ function App({ initial }: { initial: Data }) {
             <div className="review">
               <Appearance d={d} patch={patch} />
               <StudySettings prefs={d.study} update={updateStudy} />
-              {withPet && (
-                <CompanionSettings
-                  d={d}
-                  patch={patch}
-                  awake={pet}
-                  wake={() => togglePet(!pet)}
-                  choose={() => choosePet(true)}
-                />
-              )}
+              <CompanionSettings
+                d={d}
+                patch={patch}
+                awake={pet}
+                wake={() => togglePet(!pet)}
+                choose={() => choosePet(true)}
+              />
               <Services {...services} settings />
+              <Services
+                settings
+                scope="pet"
+                d={petConfig}
+                busy={liveActive}
+                patch={(fields: Partial<ServiceConfig>) => {
+                  patch({ petService: { ...(ref.current.petService ?? defaultService()), ...fields } });
+                }}
+                token={petKey}
+                setToken={setPetKey}
+                clearError={() => {}}
+              />
               <StorageSettings
                 ready={readyForMigration}
                 download={() => download(d)}
@@ -1049,7 +1066,7 @@ function App({ initial }: { initial: Data }) {
           )}
         </main>
       </div>
-      {withPet && choosing && (
+      {choosing && (
         <CompanionPicker
           current={look}
           close={() => choosePet(false)}
@@ -1166,15 +1183,16 @@ function App({ initial }: { initial: Data }) {
   );
 }
 function Pet() {
+  const speech = usePetSpeech();
   const [info, set] = useState({
       name: "知时",
       petId: "",
       size: "medium",
       motion: true,
+      pose: timerPose(null),
       resting: false,
       time: "00:00:00",
       state: "开始",
-      last: "",
     }),
     [reply, say] = useState("");
   const look = companionFor(info.petId);
@@ -1276,10 +1294,12 @@ function Pet() {
               </button>
             </>
           )}
+          <LivePetButton />
           <button title="收起" onClick={() => channel.postMessage("close")}>
             <X />
           </button>
         </header>
+        {speech ? <PetSpeech voice={speech} /> : (
         <p>
           {reply ||
             (info.resting
@@ -1288,15 +1308,16 @@ function Pet() {
                 ? "计时已暂停，准备好再继续吧。"
                 : info.state === "暂停"
                   ? "你在专注「" + info.name + "」，我在旁边陪你。"
-                  : info.last || "挑件最小的事，先做五分钟吧。")}
+                  : "挑件最小的事，先做五分钟吧。")}
         </p>
+        )}
         <div className="row">
           <b>{info.time}</b>
           <button onClick={() => channel.postMessage("toggle")}>
             {info.state}
           </button>
-          <button onClick={() => channel.postMessage("screen")}>看屏幕</button>
-          <button onClick={() => channel.postMessage("open")}>问答</button>
+          <LivePetButton text="看屏幕" />
+          <button title="打开知识问答，使用知识问答服务" onClick={() => channel.postMessage("open")}>问答</button>
         </div>
       </div>
       <button
@@ -1357,7 +1378,7 @@ function Pet() {
             );
         }}
       >
-        <Portrait look={look} happy={!!reply || info.resting} />
+        <Portrait look={look} happy={!!reply || speech?.stage === "reading"} pose={info.pose} />
       </button>
     </div>
   );

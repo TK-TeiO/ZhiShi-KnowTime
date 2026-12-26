@@ -1,16 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
-// 在扫描前切换目录，避免无桌宠版生成未引用的本地图片。
-export default defineConfig(({ mode }) => ({
+// 可选造型仅在本机存在，未安装造型包时仍可用内置伙伴。
+export default defineConfig({
   resolve: {
     alias: {
-      "@pet-pack": fileURLToPath(
-        new URL(
-          mode === "lite" ? "./src/empty-pack" : "./src/pet-pack",
-          import.meta.url,
-        ),
-      ),
+      "@pet-pack": fileURLToPath(new URL("./src/pet-pack", import.meta.url)),
     },
   },
-}));
+});

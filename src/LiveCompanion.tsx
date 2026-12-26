@@ -1,0 +1,714 @@
+import type { VoiceUpdate } from "./liveVoice";
+import { useState, useRef, useEffect, memo } from "react";
+import {
+  MonitorPlay,
+  Settings,
+  AudioLines,
+  Mic,
+  Video,
+  Send,
+  Square,
+  X,
+  History,
+  Radio,
+  ChevronRight,
+  RotateCcw,
+} from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { call, native } from "./model";
+import { CaptureSession, captureMessage } from "./liveCapture";
+import { timeLabel, WINDOW_MS } from "./liveMemory";
+import type { Clip, LiveSummary } from "./liveMemory";
+import type { LiveProvider } from "./liveProvider";
+import "./live.css";
+
+const topic = "zhishi-companion-panel";
+type Sheet = Awaited<ReturnType<CaptureSession["sheet"]>>;
+export function usePetSpeech() {
+  const [voice, set] = useState<VoiceUpdate>();
+  useEffect(() => {
+    const ch = new BroadcastChannel(topic);
+    ch.onmessage = (e) => {
+      if (e.data?.type === "voice") set(e.data.voice);
+    };
+    ch.postMessage("voice-status");
+    return () => ch.close();
+  }, []);
+  return voice;
+}
+
+export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
+  const state = voice.stage;
+  const action =
+    state === "reading"
+      ? "停止朗读"
+      : state === "paused"
+        ? "继续对话"
+        : "暂停对话";
+  function send() {
+    const channel = new BroadcastChannel(topic);
+    channel.postMessage(
+      state === "reading"
+        ? "stop-reading"
+        : state === "paused"
+          ? "resume-voice"
+          : "pause-voice",
+    );
+    channel.close();
+  }
+  return (
+    <div className={"pet-speech stage-" + state} role="status">
+      <div>
+        <b>
+          {state === "thinking"
+            ? "正在想…"
+            : state === "listening"
+              ? "正在听…"
+              : state === "reading"
+                ? "正在回答"
+                : state === "paused"
+                  ? "已暂停"
+                  : state === "error"
+                    ? "语音提示"
+                    : state === "decoding"
+                      ? "正在识别"
+                      : state === "answer"
+                        ? "伙伴"
+                        : "语音对话"}
+        </b>
+        <button onClick={send}>{action}</button>
+      </div>
+      <span title={voice.text}>
+        {state === "thinking" && voice.heard
+          ? "你说「" + voice.heard + "」"
+          : state === "listening"
+            ? "说完后停顿一下就好。"
+            : voice.text}
+      </span>
+    </div>
+  );
+}
+export function LivePetButton({ text }: { text?: string }) {
+  const [on, setOn] = useState(false);
+  const bus = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    const ch = (bus.current = new BroadcastChannel(topic));
+    ch.onmessage = (e) => {
+      if (typeof e.data === "boolean") setOn(e.data);
+    };
+    ch.postMessage("status");
+    return () => ch.close();
+  }, []);
+  return (
+    <button
+      className={on ? "live-on" : ""}
+      title={on ? "实时陪伴中，点击管理或停止" : "打开实时陪伴"}
+      onClick={() => bus.current?.postMessage("show")}
+    >
+      {text ?? <MonitorPlay />}
+    </button>
+  );
+}
+
+function Replay({ clip, back }: { clip: Clip; back: () => void }) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = video.current!,
+      url = URL.createObjectURL(clip.blob);
+    el.src = url;
+    void el.play().catch(() => {});
+    return () => {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+      URL.revokeObjectURL(url);
+    };
+  }, [clip]);
+  return (
+    <div className="live-replay">
+      <video
+        ref={video}
+        controls
+        controlsList="nodownload"
+        playsInline
+        disablePictureInPicture
+      />
+      <button onClick={back}>
+        <Radio />
+        回到实时
+      </button>
+    </div>
+  );
+}
+
+export const LiveCompanion = memo(function LiveCompanion({
+  wake,
+  service,
+  configure,
+  onActive,
+}: {
+  wake: () => void;
+  service: LiveProvider;
+  configure: () => void;
+  onActive: (value: boolean) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null),
+    video = useRef<HTMLVideoElement>(null);
+  const session = useRef<CaptureSession | null>(null);
+  const currentService = useRef(service);
+  currentService.current = service;
+  const [keyState, setKeyState] = useState("");
+  const selected = session.current?.service ?? service;
+  const issue = selected.issue || (selected.kind === "deepseek" ? keyState : "");
+  const [shared, sound] = useState(false),
+    [mic, microphone] = useState(false);
+  const [waiting, wait] = useState(false),
+    [summary, update] = useState<LiveSummary | null>(null);
+  const [clip, replay] = useState<Clip>(),
+    [error, report] = useState("");
+  const [seconds, range] = useState(15),
+    [question, write] = useState("刚才发生了什么？");
+  const [sheet, preview] = useState<Sheet>(),
+    [answer, reply] = useState(""),
+    [busy, work] = useState(false);
+  const [making, prepare] = useState(false);
+  const bus = useRef<BroadcastChannel | null>(null);
+  const [voice, showVoice] = useState<VoiceUpdate>();
+  const currentVoice = useRef<VoiceUpdate | undefined>(undefined);
+  function publish(next?: VoiceUpdate) {
+    currentVoice.current = next;
+    showVoice(next);
+    bus.current?.postMessage({ type: "voice", voice: next });
+  }
+  useEffect(() => {
+    session.current?.playing(!!clip);
+  }, [clip]);
+  function open() {
+    const el = dialog.current;
+    if (!el || el.open || document.querySelector("dialog[open],.shade")) return;
+    if (!session.current && currentService.current.kind === "deepseek") {
+      setKeyState("正在检查桌宠密钥…");
+      void call<boolean>("deepseek_status", { scope: "pet" })
+        .then(ok => setKeyState(ok ? "" : "请先在桌宠服务中验证并保存 DeepSeek 密钥。"))
+        .catch(() => setKeyState("无法读取桌宠密钥，请在桌宠服务中重新验证。"));
+    }
+    el.showModal();
+  }
+  function hide() {
+    replay(undefined);
+    preview(undefined);
+    if (!summary) end();
+    dialog.current?.close();
+  }
+  function end(reason = "") {
+    const old = session.current;
+    session.current = null;
+    onActive(false);
+    old?.close();
+    publish();
+    bus.current?.postMessage(false);
+    update(null);
+    replay(undefined);
+    preview(undefined);
+    reply("");
+    write("刚才发生了什么？");
+    wait(false);
+    work(false);
+    prepare(false);
+    report(reason);
+    sound(false);
+    microphone(false);
+  }
+  useEffect(() => {
+    const ch = (bus.current = new BroadcastChannel(topic));
+    ch.onmessage = (e) => {
+      if (e.data === "voice-status")
+        ch.postMessage({ type: "voice", voice: currentVoice.current });
+      if (e.data === "stop-reading") session.current?.stopReading();
+      if (e.data === "pause-voice" || e.data === "resume-voice")
+        session.current?.pauseVoice(e.data === "pause-voice");
+      if (e.data === "status") ch.postMessage(!!session.current);
+      if (e.data === "show") {
+        if (native)
+          void getCurrentWindow()
+            .unminimize()
+            .then(() => getCurrentWindow().setFocus())
+            .catch(() => window.focus());
+        else window.focus();
+        open();
+      }
+    };
+    function stop() {
+      end();
+    }
+    window.addEventListener("pagehide", stop);
+    return () => {
+      window.removeEventListener("pagehide", stop);
+      session.current?.close();
+      session.current = null;
+      ch.close();
+    };
+  }, []);
+  async function start(voiceOnly = false) {
+    if (session.current || !video.current || (mic && issue)) return;
+    report("");
+    wait(true);
+    const active = new CaptureSession(
+      video.current,
+      service,
+      (s) => {
+        if (session.current !== active) return;
+        update(s);
+        wait(false);
+        replay((old) => (old && s.clips.includes(old) ? old : undefined));
+        preview((old) =>
+          old && performance.now() - old.at < WINDOW_MS ? old : undefined,
+        );
+      },
+      (reason) => {
+        if (session.current === active) end(reason);
+      },
+      (event) => {
+        if (session.current === active) publish(event);
+      },
+    );
+    session.current = active;
+    onActive(true);
+    bus.current?.postMessage(true);
+    try {
+      await active.start({
+        shared: voiceOnly ? false : shared,
+        mic,
+        voiceOnly,
+      });
+      if (mic && session.current === active) wake();
+    } catch (e) {
+      if (session.current === active) end(captureMessage(e));
+    }
+  }
+  async function make() {
+    const s = session.current;
+    if (!s || making) return;
+    report("");
+    prepare(true);
+    try {
+      const snapshot = await s.sheet(seconds, clip);
+      if (session.current === s && dialog.current?.open) preview(snapshot);
+    } catch (e) {
+      if (session.current === s) report(captureMessage(e));
+    } finally {
+      if (session.current === s) prepare(false);
+    }
+  }
+  async function send() {
+    const s = session.current;
+    if (!s || !sheet || busy || !question.trim()) return;
+    if (performance.now() - sheet.at >= WINDOW_MS) {
+      preview(undefined);
+      report("预览已过期，请重新生成。");
+      return;
+    }
+    work(true);
+    report("");
+    reply("");
+    preview(undefined);
+    try {
+      const result = await s.service.ask({
+        question,
+        image: sheet.image,
+        count: sheet.count,
+        captions: sheet.captions,
+      });
+      if (s === session.current) reply(result);
+    } catch (e) {
+      if (s === session.current) report(String(e));
+    } finally {
+      if (s === session.current) work(false);
+    }
+  }
+  const on = !!summary || waiting;
+  return (
+    <>
+      <div className={"live-launch" + (on ? " active" : "")}>
+        <button
+          onClick={open}
+          title={
+            summary ? summary.source + " · " + summary.audio : "打开实时陪伴"
+          }
+          aria-label={on ? "管理实时陪伴" : "实时陪伴"}
+        >
+          <MonitorPlay />
+          <span>
+            {on
+              ? summary
+                ? voice?.stage === "paused"
+                  ? "暂停对话"
+                  : summary.voiceOnly
+                    ? "麦克风开"
+                    : "共享中"
+                : "授权中"
+              : "实时陪伴"}
+          </span>
+        </button>
+        {on && (
+          <button
+            className="live-stop-icon"
+            aria-label="立即停止共享"
+            title="停止并清空"
+            onClick={() => end()}
+          >
+            <Square fill="currentColor" />
+          </button>
+        )}
+      </div>
+      <dialog
+        ref={dialog}
+        className="live-dialog"
+        aria-label="实时陪伴"
+        onCancel={(e) => {
+          e.preventDefault();
+          hide();
+        }}
+      >
+        <header>
+          <h2>
+            <MonitorPlay />
+            实时陪伴
+          </h2>
+          {summary && (
+            <span className="live-tag">
+              <i />
+              本地采集　{timeLabel(summary.elapsed)}
+            </span>
+          )}
+          <div className="spacer" />
+          {on && (
+            <button className="live-stop" onClick={() => end()}>
+              <Square />
+              {waiting ? "取消授权" : "停止并清空"}
+            </button>
+          )}
+          <button
+            title={summary ? "收起面板，继续采集" : "关闭"}
+            onClick={hide}
+          >
+            <X />
+          </button>
+        </header>
+        <div className="live-content">
+          <div className="live-left">
+            <div className="live-view">
+              <video
+                ref={video}
+                autoPlay
+                muted
+                playsInline
+                disablePictureInPicture
+                hidden={!summary || !!clip || summary.voiceOnly}
+              />
+              {clip && <Replay clip={clip} back={() => replay(undefined)} />}
+              {summary?.voiceOnly && (
+                <div className="live-standby">
+                  <Mic />
+                  <strong>仅麦克风对话</strong>
+                  <span>没有共享画面或系统声音</span>
+                </div>
+              )}
+              {!summary && (
+                <div className="live-standby">
+                  <MonitorPlay />
+                  <strong>
+                    {waiting ? "等待系统授权" : "选择要一起看的窗口"}
+                  </strong>
+                  <span>
+                    {waiting ? "可随时取消" : "只在你开启后采集，随时可以停止"}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="live-service">
+              <div>
+                <small>桌宠服务 · {selected.images && !summary?.voiceOnly ? "可发送画面" : "仅文字"}</small>
+                <b title={selected.name}>{selected.name}</b>
+              </div>
+              {!on && (
+                <button onClick={() => { hide(); configure(); }}>
+                  <Settings />桌宠设置
+                </button>
+              )}
+            </div>
+            {issue && <p role="status" className="live-warning">{issue}</p>}
+            {summary ? (
+              <>
+                <div className="live-source">
+                  <span title={summary.source}>{summary.source}</span>
+                  <small>{summary.audio}</small>
+                  {summary.audio !== "无声音" && (
+                    <meter
+                      aria-label="采集音量"
+                      min="0"
+                      max="100"
+                      value={summary.volume}
+                    />
+                  )}
+                </div>
+                {summary.warning && (
+                  <p className="live-warning" role="status">
+                    {summary.warning}
+                  </p>
+                )}
+                {summary.captions && (
+                  <div className="live-caption">
+                    <b>媒体听写</b> {summary.captions}
+                  </div>
+                )}
+                {!summary.voiceOnly && (
+                  <>
+                    {" "}
+                    <div className="live-history">
+                      <strong>
+                        <History />
+                        最近 30 秒
+                      </strong>
+                      <small>点选约 3 秒一段的回放</small>
+                    </div>
+                    <div className="live-clips">
+                      {!summary.clips.length ? (
+                        <small>正在生成第一个片段…</small>
+                      ) : (
+                        summary.clips.map((c) => (
+                          <button
+                            key={c.start}
+                            disabled={!!sheet || making}
+                            aria-pressed={c === clip}
+                            onClick={() => replay(c === clip ? undefined : c)}
+                          >
+                            {timeLabel(c.start - summary.started)}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                    <small>回放期间暂停听写。关闭共享会清空本地缓存。</small>
+                  </>
+                )}
+              </>
+            ) : (
+              <div className="live-local">
+                <History />
+                <div>
+                  <strong>本地循环回放</strong>
+                  <p>
+                    循环保留最近约 30
+                    秒画面和声音。可随时回放，停止时清空，不写入手记。
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="live-side">
+            {!summary ? (
+              <>
+                <h3>这次想分享什么？</h3>
+                <div className="live-option">
+                  <Video />
+                  <div>
+                    <b>屏幕或窗口</b>
+                    <small>稍后在系统选择器里指定</small>
+                  </div>
+                  <span>{mic ? "可选" : "必选"}</span>
+                </div>
+                <label className="live-option">
+                  <AudioLines />
+                  <div>
+                    <b>共享声音</b>
+                    <small>
+                      需在系统弹窗里一并勾选。共享系统音频可能包含其他应用的声音。
+                    </small>
+                  </div>
+                  <input
+                    disabled={waiting}
+                    type="checkbox"
+                    checked={shared}
+                    onChange={(e) => sound(e.target.checked)}
+                  />
+                </label>
+                <label className="live-option">
+                  <Mic />
+                  <div>
+                    <b>麦克风对话 · 免按键</b>
+                    <small>
+                      本机听写。说完自动提问，桌宠会显示并朗读回答。
+                    </small>
+                  </div>
+                  <input
+                    type="checkbox"
+                    disabled={waiting}
+                    checked={mic}
+                    onChange={(e) => microphone(e.target.checked)}
+                  />
+                </label>
+                <p>
+                  {mic
+                    ? "开启后会将发言转写、" + (selected.images ? "已共享的近期画面、" : "") + "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
+                    : "先在本机采集和听写，手动提问前可确认发送内容。"}
+                </p>
+                <button
+                  className="primary"
+                  disabled={waiting || (mic && !!issue)}
+                  onClick={() => start()}
+                >
+                  {waiting
+                    ? "等待授权…"
+                    : mic
+                      ? "选择画面并开始语音对话"
+                      : "选择画面并开始"}
+                  <ChevronRight />
+                </button>
+                {mic && (
+                  <button
+                    className="live-only"
+                    disabled={waiting || !!issue}
+                    onClick={() => start(true)}
+                  >
+                    只用麦克风聊天，不共享画面和系统声音
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                {voice && (
+                  <div className="live-voice">
+                    <div>
+                      <b>麦克风对话</b>
+                      {voice.stage === "reading" && (
+                        <button onClick={() => session.current?.stopReading()}>
+                          停止朗读
+                        </button>
+                      )}
+                      <button
+                        onClick={() =>
+                          session.current?.pauseVoice(voice.stage !== "paused")
+                        }
+                      >
+                        {voice.stage === "paused" ? "继续对话" : "暂停对话"}
+                      </button>
+                    </div>
+                    {voice.heard && <small>你说「{voice.heard}」</small>}
+                    <p role="status">
+                      {clip ? "回放中，暂时不听写。" : voice.text}
+                    </p>
+                    <small>
+                      {voice.stage === "paused"
+                        ? "已暂停自动提问。停止并清空才会关闭采集。"
+                        : "说完稍停，自动发送。等回答结束后再说下一句。"}
+                    </small>
+                  </div>
+                )}
+                {!summary.voiceOnly && (
+                  <>
+                    <h3>
+                      问问桌宠 <small>手动提问</small>
+                    </h3>
+                    {sheet ? (
+                      <>
+                        {sheet.image && (
+                          <div className="live-sheet" title="悬停放大">
+                            <img alt="即将发送的画面预览" src={sheet.image} />
+                          </div>
+                        )}
+                        <small>
+                          {sheet.captions && (
+                            <span className="live-caption">
+                              将附带媒体转写「{sheet.captions}」
+                            </span>
+                          )}{" "}
+                          {sheet.count ? "这 " + sheet.count + " 帧和问题" : "仅文字"}将发送给 {selected.name}，可能消耗额度。预览 30 秒后失效。
+                        </small>
+                      </>
+                    ) : (
+                      <div className="live-range">
+                        {clip ? (
+                          <button onClick={() => replay(undefined)}>
+                            <RotateCcw />
+                            使用所选片段 · 取消选择
+                          </button>
+                        ) : (
+                          [6, 15, 30].map((n) => (
+                            <button
+                              key={n}
+                              aria-pressed={seconds === n}
+                              onClick={() => range(n)}
+                            >
+                              近 {n} 秒
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                    <textarea
+                      aria-label="向桌宠提问"
+                      value={question}
+                      maxLength={1600}
+                      disabled={busy}
+                      onChange={(e) => write(e.target.value)}
+                      placeholder="想问什么？"
+                      rows={2}
+                    />
+                    {sheet ? (
+                      <div className="live-send">
+                        <button onClick={() => preview(undefined)}>取消</button>
+                        <button
+                          className="primary"
+                          disabled={!question.trim() || busy}
+                          onClick={send}
+                        >
+                          <Send />
+                          确认发送
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="primary"
+                        disabled={busy || making || !!issue || (selected.images && !summary.samples)}
+                        onClick={make}
+                      >
+                        {busy
+                          ? "桌宠正在回答…"
+                          : making
+                            ? "整理画面中…"
+                            : selected.images ? "预览要发送的画面" : "预览要发送的文字"}
+                      </button>
+                    )}
+                    <small>
+                      手动提问仅发送问题和预览中的内容。已发送的请求无法撤回。
+                    </small>
+                  </>
+                )}{" "}
+                {!sheet && answer && (
+                  <div className="live-answer" role="status">
+                    {answer}
+                  </div>
+                )}
+              </>
+            )}
+            {error && (
+              <p className="live-warning" role="alert">
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+        {summary && (
+          <footer>
+            <span>
+              {voice
+                ? "收起后仍采集。桌宠气泡可暂停对话，顶部可停止采集。"
+                : "收起后继续采集，可在顶部随时停止。"}
+            </span>
+            <button onClick={hide}>收起面板</button>
+          </footer>
+        )}
+      </dialog>
+    </>
+  );
+});

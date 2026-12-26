@@ -12,8 +12,16 @@ use zeroize::Zeroizing;
 pub const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
 pub const MODEL: &str = "deepseek-flash";
 const CATALOG: &str = "https://api.deepseek.com/models";
-fn key_file() -> R<PathBuf> {
-    Ok(data_dir().map_err(err)?.join("deepseek.dpapi"))
+// 固定文件名。旧版的密钥只属于知识问答，桌宠没有回退路径。
+fn key_name(scope: &str) -> R<&'static str> {
+    match scope {
+        "chat" => Ok("deepseek.dpapi"),
+        "pet" => Ok("pet-deepseek.dpapi"),
+        _ => Err("未知的服务用途，请重新选择。".into()),
+    }
+}
+fn key_file(scope: &str) -> R<PathBuf> {
+    Ok(data_dir().map_err(err)?.join(key_name(scope)?))
 }
 
 #[cfg(windows)]
@@ -84,7 +92,7 @@ fn store_key(path: &Path, key: &str) -> R<()> {
 }
 fn read_key(path: &Path) -> R<Zeroizing<String>> {
     let sealed =
-        fs::read(path).map_err(|_| "请先在「设置 → DeepSeek 官方」验证并保存 API Key。")?;
+        fs::read(path).map_err(|_| "请先在对应的服务设置中验证并保存 DeepSeek 密钥。")?;
     let key = String::from_utf8(crypt(&sealed, false)?).map_err(|_| "请重新设置密钥。")?;
     validate(&key)?;
     Ok(Zeroizing::new(key))
@@ -95,8 +103,8 @@ fn validate(value: &str) -> R<()> {
     }
     Ok(())
 }
-pub fn auth() -> R<Zeroizing<String>> {
-    read_key(&key_file()?)
+pub fn auth(scope: &str) -> R<Zeroizing<String>> {
+    read_key(&key_file(scope)?)
 }
 
 pub fn http_error(status: u16) -> String {
@@ -122,19 +130,20 @@ fn check_catalog(body: &Value) -> R<()> {
     Ok(())
 }
 #[tauri::command]
-pub fn deepseek_status() -> R<bool> {
-    let path = key_file()?;
+pub fn deepseek_status(scope: String) -> R<bool> {
+    let path = key_file(&scope)?;
     if !path.try_exists().map_err(err)? {
         return Ok(false);
     }
     read_key(&path).map(|_| true)
 }
 #[tauri::command]
-pub async fn verify_deepseek(key: String) -> R<()> {
+pub async fn verify_deepseek(scope: String, key: String) -> R<()> {
+    let path = key_file(&scope)?;
     let entered = Zeroizing::new(key);
     let previous;
     let key = if entered.trim().is_empty() {
-        previous = auth()?;
+        previous = read_key(&path)?;
         previous.as_str()
     } else {
         entered.trim()
@@ -157,13 +166,13 @@ pub async fn verify_deepseek(key: String) -> R<()> {
     let body: Value = res.json().await.map_err(|_| "无法读取模型列表。")?;
     check_catalog(&body)?;
     if !entered.trim().is_empty() {
-        store_key(&key_file()?, key)?
+        store_key(&path, key)?
     }
     Ok(())
 }
 #[tauri::command]
-pub fn remove_deepseek() -> R<()> {
-    match fs::remove_file(key_file()?) {
+pub fn remove_deepseek(scope: String) -> R<()> {
+    match fs::remove_file(key_file(&scope)?) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
             Err("无法清除本机保存的密钥。".into())
         }
@@ -189,6 +198,26 @@ mod tests {
         assert_eq!(read_key(&path).unwrap().as_str(), "updated-test-value");
         fs::write(&path, b"malformed").unwrap();
         assert!(read_key(&path).is_err());
+    }
+    #[test]
+    fn scoped_credentials() {
+        assert_eq!(key_name("chat").unwrap(), "deepseek.dpapi");
+        assert_ne!(key_name("pet").unwrap(), key_name("chat").unwrap());
+        assert!(key_name("").is_err());
+        assert!(key_name("../other").is_err());
+    }
+    #[test]
+    #[cfg(windows)]
+    fn independent_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let chat = dir.path().join(key_name("chat").unwrap());
+        let pet = dir.path().join(key_name("pet").unwrap());
+        store_key(&chat, "sample-for-chat").unwrap();
+        assert!(read_key(&pet).is_err());
+        store_key(&pet, "sample-for-pet").unwrap();
+        assert_eq!(read_key(&pet).unwrap().as_str(), "sample-for-pet");
+        fs::remove_file(pet).unwrap();
+        assert_eq!(read_key(&chat).unwrap().as_str(), "sample-for-chat");
     }
     #[test]
     fn catalog_and_errors() {

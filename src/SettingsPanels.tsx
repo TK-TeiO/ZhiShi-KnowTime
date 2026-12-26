@@ -9,11 +9,14 @@ import {
 } from "lucide-react";
 import { call, native } from "./model";
 import { ask } from "./PromptHost";
+import type { ServiceScope } from "./serviceConfig";
 
 export function DeepseekSettings({
+  scope,
   busy,
   onSaved,
 }: {
+  scope: ServiceScope;
   busy: boolean;
   onSaved: (available: boolean) => void;
 }) {
@@ -25,7 +28,7 @@ export function DeepseekSettings({
 
   useEffect(() => {
     if (!native) return;
-    call<boolean>("deepseek_status")
+    call<boolean>("deepseek_status", { scope })
       .then(setSaved)
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -37,7 +40,7 @@ export function DeepseekSettings({
     setError("");
     const key = value.trim();
     try {
-      await call("verify_deepseek", { key });
+      await call("verify_deepseek", { scope, key });
       setSaved(true);
       onSaved(true);
       setValue("");
@@ -55,13 +58,13 @@ export function DeepseekSettings({
   async function clear() {
     if (
       !(await ask({
-        title: "清除本机密钥？",
+        title: scope === "pet" ? "清除桌宠的 DeepSeek 密钥？" : "清除知识问答的 DeepSeek 密钥？",
         subject: "DeepSeek",
         icon: LockKeyhole,
         action: "清除密钥",
         danger: true,
         message:
-          "只移除本机加密保存的密钥。学习记录会保留，服务商处的密钥仍然有效。",
+          "只移除这一处的密钥。另一处配置和学习记录会保留，服务商处的密钥仍然有效。",
       }))
     )
       return;
@@ -69,7 +72,7 @@ export function DeepseekSettings({
     setNotice("");
     setError("");
     try {
-      await call("remove_deepseek");
+      await call("remove_deepseek", { scope });
       setSaved(false);
       onSaved(false);
       setValue("");
@@ -101,7 +104,7 @@ export function DeepseekSettings({
         <label className="secretInput">
           <LockKeyhole />
           <input
-            aria-label="DeepSeek API Key"
+            aria-label={scope === "pet" ? "桌宠 DeepSeek API Key" : "DeepSeek API Key"}
             type="password"
             autoComplete="new-password"
             spellCheck={false}
@@ -142,7 +145,7 @@ export function DeepseekSettings({
         )}
       </form>
       <small>
-        验证只查询官方模型列表。问答按 DeepSeek
+        本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}使用。验证只查询官方模型列表。问答按 DeepSeek
         账户单独计费，密钥不写入学习记录或导出文件。
       </small>
       <Feedback notice={notice} error={error} />

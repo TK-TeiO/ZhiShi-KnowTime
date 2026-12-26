@@ -929,3 +929,42 @@ test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与�
   assert(check(study, { notes: [{ day, kind: "每周总结" }] }));
   assert(!check(study, { notes: [{ day, kind: "每日总结" }] }));
 });
+
+import {
+  customReady, defaultService, petFrames, serviceArgs,
+} from "./src/serviceConfig.ts";
+
+test("旧版问答配置不自动成为桌宠服务，密钥和模型按用途传入", () => {
+  const chat = { ...blank(), provider: "api", model: "study", endpoint: "https://study.example/chat" };
+  const pet = chat.petService ?? defaultService();
+  assert.equal(pet.provider, "codex");
+  assert.deepEqual(serviceArgs("pet", pet, "unused"), {
+    scope: "pet", provider: "codex", endpoint: "", model: "", key: "",
+  });
+  const api = { ...pet, provider: "api", model: "companion", endpoint: "https://pet.example/chat" };
+  const studyArgs = serviceArgs("chat", chat, "study-sample");
+  const petArgs = serviceArgs("pet", api, "pet-sample");
+  assert.equal(studyArgs.model, "study");
+  assert.equal(studyArgs.key, "study-sample");
+  assert.equal(petArgs.endpoint, api.endpoint);
+  assert.equal(petArgs.key, "pet-sample");
+  assert.equal(serviceArgs("pet", { ...api, provider: "deepseek" }, "unused").key, "");
+  assert.ok(!JSON.stringify({ ...chat, petService: api }).includes("-sample"));
+});
+
+test("桌宠可分接口控制画面，切换到仅文字后不继承其他接口的选择", () => {
+  const config = { ...defaultService(), provider: "api", apiFrames: false };
+  assert.equal(petFrames(config), false);
+  assert.equal(petFrames({ ...config, provider: "deepseek" }), false);
+  assert.equal(petFrames({ ...config, provider: "deepseek", deepseekFrames: true }), true);
+  assert.equal(petFrames({ ...config, provider: "codex" }), true);
+  assert.equal(customReady(config, ""), false);
+  assert.equal(customReady({ ...config, endpoint: "http://127.0.0.1:9000/v1" }, ""), true);
+  assert.equal(customReady({ ...config, endpoint: "http://pet.example" }, "test"), false);
+  const embedded = new URL("https://pet.example/chat");
+  embedded.username = "demo";
+  assert.equal(customReady({ ...config, endpoint: embedded.href }, "test"), false);
+  embedded.username = "";
+  embedded.password = "demo";
+  assert.equal(customReady({ ...config, endpoint: embedded.href }, "test"), false);
+});

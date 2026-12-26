@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Settings, X } from "lucide-react";
-import { call, native, type Data } from "./model";
+import { Check, ChevronDown, Settings, X, MessagesSquare, PawPrint } from "lucide-react";
+import { call, native } from "./model";
+import { customReady, serviceName as name, petFrames, type ServiceConfig, type ServiceScope } from "./serviceConfig";
 import { DeepseekSettings } from "./SettingsPanels";
 import "./services.css";
 
@@ -13,29 +14,11 @@ const loginText: Record<Login, string> = {
   unknown: "无法确认登录状态，请重新检查。",
 };
 const options = ["codex", "deepseek", "api"];
-const name = (id: string, d: Data) =>
-  id === "codex"
-    ? "Codex CLI"
-    : id === "deepseek"
-      ? "DeepSeek · Flash"
-      : d.model.trim() || "自定义 API";
-function customReady(d: Data, key: string) {
-  try {
-    const u = new URL(d.endpoint);
-    const local = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
-    return (
-      !!d.model.trim() &&
-      ((u.protocol === "https:" && !!key.trim()) ||
-        (local && ["http:", "https:"].includes(u.protocol)))
-    );
-  } catch {
-    return false;
-  }
-}
 type Props = {
-  d: Data;
+  d: ServiceConfig;
+  scope?: ServiceScope;
   busy: boolean;
-  patch: (u: Partial<Data>) => void;
+  patch: (u: Partial<ServiceConfig>) => void;
   token: string;
   setToken: (value: string) => void;
   clearError: () => void;
@@ -48,6 +31,7 @@ export function Services({
   token,
   setToken,
   clearError,
+  scope = "chat",
   settings = false,
 }: Props) {
   const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
@@ -59,6 +43,7 @@ export function Services({
   const box = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
+  const pet = scope === "pet";
   const locked = busy || testing;
   const ready = options.filter((p) =>
     p === "codex"
@@ -75,7 +60,7 @@ export function Services({
   }
   function refreshKey() {
     if (native)
-      void call<boolean>("deepseek_status")
+      void call<boolean>("deepseek_status", { scope })
         .then(setDeep)
         .catch(() => setDeep(false));
   }
@@ -154,7 +139,7 @@ export function Services({
           ))}
         </div>
         {active === "deepseek" ? (
-          <DeepseekSettings busy={locked} onSaved={setDeep} />
+          <DeepseekSettings scope={scope} busy={locked} onSaved={setDeep} />
         ) : active === "codex" ? (
           <>
             <div className="configLine">
@@ -163,7 +148,7 @@ export function Services({
             </div>
             <p>
               使用本机 Codex
-              的登录和额度。测试仅发送一个简短问题，不附带聊天、截图或学习记录。
+              的登录和额度。两处都选 Codex 时共用本机登录。测试仅发送一个简短问题，不附带聊天、截图或学习记录。
             </p>
             <div className="row">
               <button
@@ -216,7 +201,7 @@ export function Services({
               />
             </label>
             <label>
-              密钥（仅本次运行有效）
+              {pet ? "桌宠密钥" : "知识问答密钥"}（仅本次运行有效）
               <input
                 disabled={locked}
                 type="password"
@@ -227,7 +212,7 @@ export function Services({
             </label>
             <small>
               远程接口需 HTTPS
-              地址、模型名和本次运行的密钥。本机接口可以不填密钥。
+              地址、模型名和本次运行的密钥。本机接口可以不填密钥。请勿把密钥写进地址。
             </small>
           </>
         )}
@@ -236,10 +221,28 @@ export function Services({
   }
   if (settings)
     return (
-      <section>
-        <h2>问答服务</h2>
-        <p>选择当前使用的服务，或在知识问答页点击服务名称快速切换。</p>
+      <section id={pet ? "pet-service" : "chat-service"} className="ai-service">
+        <div className="ai-heading">
+          {pet ? <PawPrint /> : <MessagesSquare />}
+          <h2>{pet ? "桌宠服务" : "知识问答服务"}</h2>
+          <span title={name(active, d)}>{name(active, d)}</span>
+        </div>
+        <p>
+          {pet ? busy
+            ? "正在使用这套服务。请先停止实时陪伴，再更换服务或密钥。"
+            : "用于实时陪伴的语音对话和手动提问。密钥独立，切换造型不会改变服务。"
+            : "用于知识问答、计划拆解和复盘。也可在知识问答顶部快速切换。"}
+        </p>
         {prefs()}
+        {pet && (active === "api" || active === "deepseek") && (
+          <label className="frame-setting">
+            <input type="checkbox" disabled={locked} checked={petFrames(d)}
+              onChange={e => patch(active === "api" ? {apiFrames:e.target.checked} : {deepseekFrames:e.target.checked})} />
+            <span>发送画面拼图
+              <small>需要模型支持图片。关闭后只传提问和相关文字，画面仍可在本机回放。</small>
+            </span>
+          </label>
+        )}
       </section>
     );
   return (
@@ -315,7 +318,7 @@ export function Services({
             <header>
               <h2>
                 <Settings />
-                问答服务配置
+                知识问答服务配置
               </h2>
               <button
                 aria-label="关闭配置"
