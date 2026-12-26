@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   BookOpen,
   ChevronLeft,
@@ -10,19 +10,21 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { uid, type Entry } from "./model";
+import { native, uid, type Entry } from "./model";
 import { StudyContent } from "./StudyContent";
 import { matchingNotePages } from "./studyPages";
 import { ask } from "./PromptHost";
 
 export function StudyReader({
   note,
+  unsaved,
   query = "",
   close,
   save,
   remove,
 }: {
   note: Entry;
+  unsaved: RefObject<boolean>;
   query?: string;
   close: () => void;
   save: (n: Entry) => void;
@@ -44,16 +46,55 @@ export function StudyReader({
   const omitted = doc.summaryOmitted ?? 0;
   const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
   const missing = doc.pages.filter((p) => p.missing).length;
-  const invalid =
-    !doc.title.trim() ||
-    !doc.section.trim() ||
-    !text.trim() ||
-    doc.pages.some((p) => !p.question.trim() || !p.answer.trim());
+  const incomplete = doc.pages.findIndex(
+    (p) => !p.question.trim() || !p.answer.trim(),
+  );
+  const invalid = !doc.section.trim()
+    ? "分区"
+    : !doc.title.trim()
+      ? "笔记标题"
+      : !text.trim()
+        ? "核心笔记正文"
+        : incomplete < 0
+          ? ""
+          : doc.pages[incomplete].question.trim()
+            ? "解答"
+            : "原题";
+  const invalidPage = invalid === "解答" || invalid === "原题";
+  function locateMissing() {
+    if (invalid !== "分区") select(invalidPage ? incomplete : -1);
+    if (invalidPage || invalid === "核心笔记正文") edit(true);
+    requestAnimationFrame(() => {
+      const selector =
+        invalid === "分区" ? "nav input" : '[aria-label="' + invalid + '"]';
+      dialog.current?.querySelector<HTMLElement>(selector)?.focus();
+    });
+  }
+  const original = note.document!;
   const changed =
-    doc !== note.document ||
     text !== note.text ||
     question !== (note.question || "") ||
-    !!hidden.length;
+    !!hidden.length ||
+    doc.title !== original.title ||
+    doc.section !== original.section ||
+    (doc.pages !== original.pages &&
+      doc.pages.some((p, i) => {
+        const before = original.pages[i];
+        return p.question !== before.question || p.answer !== before.answer;
+      }));
+  useLayoutEffect(() => {
+    if (!changed) return;
+    unsaved.current = true;
+    function warn(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    if (!native) window.addEventListener("beforeunload", warn);
+    return () => {
+      unsaved.current = false;
+      if (!native) window.removeEventListener("beforeunload", warn);
+    };
+  }, [changed, unsaved]);
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -127,6 +168,7 @@ export function StudyReader({
           <NotebookPen />
           <b>知时笔记</b>
           <span className="ks-day">{note.day}</span>
+          {changed && <small>未保存</small>}
           <span className="spacer" />
           <button onClick={() => edit(!editing)} aria-pressed={editing}>
             {editing ? <BookOpen /> : <PenLine />}
@@ -327,14 +369,21 @@ export function StudyReader({
           )}
           <small role="status">
             {invalid
-              ? "请补全分区、标题和正文"
+              ? "请补全" +
+                (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
+                invalid
               : (included.length
                   ? included.length + " 张截图将写入本机笔记和导出文件"
                   : "仅在本机保存") +
                 (missing ? " · " + missing + " 张原图不可用" : "")}
           </small>
+          {invalid && (
+            <button type="button" onClick={locateMissing}>
+              去补全
+            </button>
+          )}
           <span className="spacer" />
-          <button className="primary" disabled={invalid} onClick={commit}>
+          <button className="primary" disabled={!!invalid} onClick={commit}>
             <Check />
             {note.id ? "保存修改" : "保存笔记"}
           </button>

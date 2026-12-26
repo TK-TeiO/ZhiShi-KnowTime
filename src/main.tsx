@@ -214,6 +214,7 @@ function App({ initial }: { initial: Data }) {
     [parent, under] = useState(""),
     [note, noteEdit] = useState<Entry>(),
     [noteQuery, setNoteQuery] = useState(""),
+    unsavedNote = useRef(false),
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
@@ -354,12 +355,27 @@ function App({ initial }: { initial: Data }) {
     let closing = false;
     if (native)
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (blocked || pending) {
+        if (closing || blocked || pending || unsavedNote.current) {
           e.preventDefault();
-          if (closing) return;
+          if (
+            closing ||
+            (unsavedNote.current && document.querySelector(".zs-prompt[open]"))
+          )
+            return;
           closing = true;
           try {
             await queue;
+            if (
+              unsavedNote.current &&
+              !(await ask({
+                title: "放弃笔记修改并退出知时？",
+                message: "本次编辑尚未保存。取消退出即可回到笔记，继续编辑或保存。",
+                danger: true,
+                action: "放弃并退出",
+                icon: Bell,
+              }))
+            )
+              return;
             if (
               !blocked ||
               (await ask({
@@ -1275,6 +1291,8 @@ function App({ initial }: { initial: Data }) {
       )}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
+          key={note.id}
+          unsaved={unsavedNote}
           note={note}
           query={noteQuery}
           close={() => show("")}
