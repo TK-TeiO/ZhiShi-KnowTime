@@ -206,6 +206,7 @@ function App({ initial }: { initial: Data }) {
     [editing, edit] = useState<Item>(),
     [parent, under] = useState(""),
     [note, noteEdit] = useState<Entry>(),
+    [noteQuery, setNoteQuery] = useState(""),
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
@@ -475,7 +476,8 @@ function App({ initial }: { initial: Data }) {
     under(p);
     show("plan");
   }
-  function journal(x?: Entry) {
+  function journal(x?: Entry, query = "") {
+    setNoteQuery(query);
     noteEdit(x);
     show("journal");
   }
@@ -582,6 +584,9 @@ function App({ initial }: { initial: Data }) {
   function addTasks(items: Item[], bookId: string, created?: Item) {
     const current = ref.current;
     if (!items.length) return;
+    // 同一次预览使用固定任务 ID，连续确认不可追加第二次。
+    const incoming = new Set(items.map((item) => item.id));
+    if (current.items.some((item) => incoming.has(item.id))) return;
     const target =
       created ?? current.items.find((i) => i.id === bookId && !i.parent);
     if (
@@ -1217,6 +1222,7 @@ function App({ initial }: { initial: Data }) {
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
           note={note}
+          query={noteQuery}
           close={() => show("")}
           save={saveEntry}
           remove={removeEntry}

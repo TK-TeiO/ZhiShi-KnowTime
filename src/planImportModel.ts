@@ -154,6 +154,31 @@ export function rowError(row: ImportRow) {
   return "";
 }
 
+export function previewError(
+  rows: ImportRow[],
+  destination: {
+    book: string;
+    title: string;
+    parentValid: boolean;
+    items: Item[];
+  },
+) {
+  const { book, title, parentValid, items } = destination;
+  if (!book) {
+    const name = title.trim();
+    if (!name) return "请填写新计划书名称";
+    if (name.length > 120) return "计划书名称最多 120 个字符";
+    if (items.some((i) => !i.parent && i.name === name))
+      return "已有同名计划书，请换个名称或选择已有计划书";
+  } else if (!parentValid) return "请选择有效的计划书和上级任务";
+  // 新建和追加都先校验所有任务，确认前即可看到首个问题的位置。
+  for (const [i, row] of rows.entries()) {
+    const error = rowError(row);
+    if (error) return "第 " + (i + 1) + " 行，" + error;
+  }
+  return "";
+}
+
 export function branchEnd(rows: ImportRow[], index: number) {
   let end = index + 1;
   while (end < rows.length && rows[end].level > rows[index].level) end++;

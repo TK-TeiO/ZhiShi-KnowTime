@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StudyContent } from "./StudyContent";
-import { pageMatches } from "./studyPages";
+import { matchingNotePages } from "./studyPages";
 import {
   Check,
   ChevronDown,
@@ -21,7 +21,7 @@ type Props = {
   day: string;
   mode: number;
   pick: (mode: number) => void;
-  journal: (note: Entry) => void;
+  journal: (note: Entry, query?: string) => void;
   onSource: (note: Entry) => void;
   canOpen: (note: Entry) => boolean;
 };
@@ -107,13 +107,13 @@ function NoteItem({
           ) : (
             <small className="nb-missing">原对话已失效</small>
           ))}
-        <button onClick={() => journal(note)}>
+        <button onClick={() => journal(note, needle)}>
           <PenLine />
           {doc ? "打开笔记" : "编辑"}
         </button>
       </div>
       {doc && (
-        <button className="ks-open" onClick={() => journal(note)}>
+        <button className="ks-open" onClick={() => journal(note, needle)}>
           <span>{doc.section}</span>
           <b>{doc.title}</b>
           <small>
@@ -365,12 +365,7 @@ export function Notebook({
         if (mode === 2 && section && n.document?.section !== section)
           return false;
         if (!needle) return true;
-        return (
-          pageMatches(n.document, needle) ||
-          [n.day, n.question, n.text].some((value) =>
-            value?.replace(/\s+/g, " ").toLowerCase().includes(needle),
-          )
-        );
+        return !matchingNotePages(n, needle).next().done;
       }),
     [notes, day, mode, type, needle, section],
   );

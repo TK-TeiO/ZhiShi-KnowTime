@@ -41,7 +41,7 @@ export function collectPages(
 ): Entry | undefined {
   const summary =
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
-  if (summary && summary.role !== "assistant") return;
+  if (summaryIndex !== undefined && summary?.role !== "assistant") return;
   const pages: StudyPage[] = [];
   let summaryOmitted = 0;
   const boundary =
@@ -90,9 +90,12 @@ export function collectPages(
       answer: summary.text,
       ...(picture ? { picture } : { missing: true }),
     });
+  }
+  // 核心笔记来自本次整理回答，是否附图只影响原始问答的收录。
+  if (summary && summaryIndex !== undefined) {
     source = {
       threadId: thread.id,
-      messageIndex: summaryIndex!,
+      messageIndex: summaryIndex,
       at: summary.at,
     };
   }
@@ -125,15 +128,24 @@ export function collectPages(
     },
   };
 }
-export function pageMatches(doc: StudyDocument | undefined, term: string) {
-  const match = (value: string) =>
-    value.replace(/\s+/g, " ").toLowerCase().includes(term);
-  return (
-    doc &&
-    (match(doc.title) ||
-      match(doc.section) ||
-      doc.pages.some((p) => match(p.question) || match(p.answer)))
-  );
+// 列表只需要首个结果，打开后才遍历其余页面。-1 是核心笔记。
+export function* matchingNotePages(
+  note: Entry,
+  term: string,
+): Generator<number> {
+  const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!needle) return;
+  const match = (value?: string) =>
+    value?.replace(/\s+/g, " ").toLowerCase().includes(needle);
+  const doc = note.document;
+  if (
+    [note.day, note.question, note.text, doc?.title, doc?.section].some(match)
+  )
+    yield -1;
+  if (!doc) return;
+  for (const [index, page] of doc.pages.entries()) {
+    if (match(page.question) || match(page.answer)) yield index;
+  }
 }
 
 type Step = {

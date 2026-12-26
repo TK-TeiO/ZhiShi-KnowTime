@@ -18,6 +18,7 @@ import {
   emptyImportRow,
   importItems,
   importLimit,
+  previewError,
   readTaskDraft,
   removeRow,
   rowError,
@@ -72,23 +73,17 @@ export function PlanImport({ text, d, close, apply, newBook }: Props) {
     () => readTaskDraft(source, plain, newBook),
     [source, plain, newBook],
   );
-  const firstInvalid = rows.findIndex((r) => !!rowError(r));
   const destinationValid =
     locations.some((p) => p.id === parent) &&
     d.items.some((x) => !x.parent && x.id === book);
   const roots = rows.filter((r) => !r.level).length;
   const full = rows.length >= importLimit;
-  const error = !book
-    ? !title.trim()
-      ? "请填写新计划书名称"
-      : d.items.some((i) => !i.parent && i.name === title.trim())
-        ? "已有同名计划书，请换个名称或选择已有计划书"
-        : ""
-    : !destinationValid
-      ? "请选择有效的计划书和上级任务"
-      : firstInvalid >= 0
-        ? "第 " + (firstInvalid + 1) + " 行，" + rowError(rows[firstInvalid])
-        : "";
+  const error = previewError(rows, {
+    book,
+    title,
+    parentValid: destinationValid,
+    items: d.items,
+  });
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();

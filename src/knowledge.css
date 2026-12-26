@@ -455,3 +455,19 @@
   color: var(--green);
   margin-left: 12px;
 }
+
+.ks-find span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-basis: 120px;
+}
+.ks-find button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+}
+.ks-find button:disabled {
+  opacity: 0.45;
+}

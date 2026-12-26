@@ -659,6 +659,7 @@ import {
   changeLevel,
   importItems,
   importLimit,
+  previewError,
   readTaskDraft,
   removeRow,
   rowError,
@@ -1007,7 +1008,7 @@ test("桌宠可分接口控制画面，切换到仅文字后不继承其他接�
 import { studyIntent } from "./src/conversations.ts";
 import {
   collectPages,
-  pageMatches,
+  matchingNotePages,
   rememberPicture,
   sequenceFrom,
 } from "./src/studyPages.ts";
@@ -1066,7 +1067,7 @@ test("分节笔记独立保存原题与讲解，原图不进入历史、复盘�
     !JSON.stringify(sharedNotes([result], [result.day])).includes(original),
   );
   thread.messages.length = 0;
-  assert(pageMatches(result.document, "讲解甲"));
+  assert.deepEqual([...matchingNotePages(result, "讲解甲")], [0]);
   assert.equal(result.document.pages[0].answer, "讲解甲");
 });
 test("交互演示仅解析有限的步骤数据，拒绝损坏和超长输入", () => {
@@ -1296,4 +1297,98 @@ test("最近一轮过长时能区分零历史和新对话", () => {
   assert.equal(plan.noteOmitted, 2);
   assert.equal(plan.tooLarge, false);
   assert.equal(buildPrompt([], "记录成笔记", "").noteOmitted, undefined);
+});
+
+test("提炼笔记回到整理回答，原会话与分支相互独立", () => {
+  const messages = [
+    { role: "user", text: "原题" },
+    { role: "assistant", text: "解释", at: 12 },
+    { role: "user", text: "整理成笔记" },
+    { role: "assistant", text: "# 整理\n\n要点", at: 14, action: "note" },
+    { role: "user", text: "补充问题" },
+    { role: "assistant", text: "补充回答", at: 16 },
+  ];
+  const thread = { id: "original", title: "演示", messages };
+  const day = "2027-01-02";
+  const note = collectPages(thread, day, 3);
+  assert.deepEqual(note.source, {
+    threadId: thread.id,
+    messageIndex: 3,
+    at: 14,
+  });
+  assert.equal(note.document.pages.length, 1);
+  const branch = { ...thread, id: "branch", archived: true };
+  const copy = collectPages(branch, day, 3);
+  assert.equal(noteOrigin({ threads: [branch] }, note), undefined);
+  assert.equal(noteOrigin({ threads: [branch, thread] }, copy), copy.source);
+  assert.equal(
+    noteOrigin(
+      {
+        threads: [
+          { ...branch, messages: messages.map((m) => ({ ...m, at: 77 })) },
+        ],
+      },
+      copy,
+    ),
+    undefined,
+  );
+  assert.equal(collectPages(thread, day, 1, true).source.messageIndex, 1);
+  assert.equal(collectPages(thread, day).source.messageIndex, 5);
+  assert.equal(collectPages(thread, day, 4), undefined);
+  assert.equal(collectPages(thread, day, 100), undefined);
+  assert.equal(collectPages(thread, day, -1), undefined);
+  messages[2].imageAttached = true;
+  const withImage = collectPages(thread, day, 3);
+  assert.deepEqual(withImage.source, note.source);
+  assert.equal(withImage.document.pages.length, 2);
+});
+test("笔记查找按核心与问答页顺序定位，合并同页命中并兼容旧手记", () => {
+  const entry = {
+    day: "2027-04-05",
+    text: "笔记小结",
+    question: "回忆测试",
+    document: {
+      title: "网络",
+      section: "学习",
+      pages: [
+        { question: "第一题", answer: "概念" },
+        { question: "第二题", answer: "TCP\n  ACK 解析" },
+        { question: "tcp ack 作用", answer: "tcp ack 小结" },
+      ],
+    },
+  };
+  const find = (term, n = entry) => Array.from(matchingNotePages(n, term));
+  assert.deepEqual(find("   TCP  ack "), [1, 2]);
+  assert.deepEqual(find("小结"), [-1, 2]);
+  for (const term of ["2027", "回忆", "网络", "学习"])
+    assert.deepEqual(find(term), [-1]);
+  assert.deepEqual(find("第二题"), [1]);
+  assert.deepEqual(find("    "), []);
+  assert.deepEqual(find("不存在"), []);
+  assert.deepEqual(find("日记", { text: "旧日记", day: entry.day }), [-1]);
+});
+
+test("创建与追加计划均在确认前指出第一处错误，改正后保留层级", () => {
+  const { rows } = readTaskDraft(
+    "# 说明\n## 导读\n- 练习 | 10 | 2027-02-29\n  - 订正 | 1小时 | -",
+    false,
+    true,
+  );
+  const items = [{ id: "book", name: "已存在", parent: "" }];
+  const create = { items, book: "", title: "示例", parentValid: false };
+  const append = { ...create, book: "book", parentValid: true };
+  for (const dest of [create, append]) {
+    assert.match(previewError(rows, dest), /第 2 行，.*日期/);
+    const fixed = rows.map((r, i) =>
+      i === 1 ? { ...r, due: "2027-02-28" } : { ...r },
+    );
+    assert.equal(previewError(fixed, dest), "");
+    assert.equal(importItems(fixed, "book")[2].parent, fixed[1].id);
+    fixed[2].minutes = "-1";
+    assert.match(previewError(fixed, dest), /第 3 行，.*整数分钟/);
+    fixed[0].name = " ";
+    assert.match(previewError(fixed, dest), /第 1 行，.*名称/);
+  }
+  assert.match(previewError(rows, { ...create, title: "已存在" }), /同名/);
+  assert.match(previewError(rows, { ...append, parentValid: false }), /上级/);
 });

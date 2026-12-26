@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Check,
   Image,
   NotebookPen,
@@ -10,15 +12,18 @@ import {
 } from "lucide-react";
 import { uid, type Entry } from "./model";
 import { StudyContent } from "./StudyContent";
+import { matchingNotePages } from "./studyPages";
 import { ask } from "./PromptHost";
 
 export function StudyReader({
   note,
+  query = "",
   close,
   save,
   remove,
 }: {
   note: Entry;
+  query?: string;
   close: () => void;
   save: (n: Entry) => void;
   remove: (n: Entry) => void;
@@ -28,7 +33,10 @@ export function StudyReader({
   const [doc, setDoc] = useState(note.document!);
   const [text, setText] = useState(note.text);
   const [question, setQuestion] = useState(note.question || "");
-  const [index, select] = useState(-1);
+  // 搜索范围取打开时的快照，避免编辑命中词后定位突然改变。
+  const [hits] = useState(() => [...matchingNotePages(note, query)]);
+  const [index, select] = useState(hits[0] ?? -1);
+  const position = hits.indexOf(index);
   const [editing, edit] = useState(false);
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
@@ -53,6 +61,9 @@ export function StudyReader({
   }, []);
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
+    dialog.current
+      ?.querySelector("nav [aria-current]")
+      ?.scrollIntoView({ block: "nearest" });
     zoom(false);
   }, [index]);
   function update(value: string, name: "question" | "answer") {
@@ -159,6 +170,44 @@ export function StudyReader({
             ))}
           </nav>
           <div className="ks-paper" ref={body}>
+            {hits.length > 0 && (
+              <div className="ks-scope ks-find">
+                <span role="status">
+                  {position >= 0
+                    ? "匹配页 " + (position + 1) + " / " + hits.length
+                    : "共 " + hits.length + " 个匹配页"}{" "}
+                  · 「{query}」
+                </span>
+                {position < 0 ? (
+                  <button type="button" onClick={() => select(hits[0])}>
+                    回到匹配页
+                  </button>
+                ) : (
+                  hits.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        title="上一个匹配页"
+                        aria-label="上一个匹配页"
+                        disabled={position === 0}
+                        onClick={() => select(hits[position - 1])}
+                      >
+                        <ChevronLeft />
+                      </button>
+                      <button
+                        type="button"
+                        title="下一个匹配页"
+                        aria-label="下一个匹配页"
+                        disabled={position === hits.length - 1}
+                        onClick={() => select(hits[position + 1])}
+                      >
+                        <ChevronRight />
+                      </button>
+                    </>
+                  )
+                )}
+              </div>
+            )}
             {page ? (
               <>
                 <small>
@@ -258,6 +307,7 @@ export function StudyReader({
                   </>
                 ) : (
                   <div className="nb-markdown">
+                    {query && question && <p>自测问题 · {question}</p>}
                     <StudyContent text={text} />
                   </div>
                 )}
