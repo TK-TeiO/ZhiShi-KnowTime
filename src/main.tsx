@@ -56,6 +56,7 @@ import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, Dictation, TimerControls } from "./Controls";
 import "./workspace.css";
 import { ReviewStats } from "./ReviewStats";
+import { ask, inform, PromptHost } from "./PromptHost";
 
 const withPet = import.meta.env.MODE !== "lite";
 const isPet = withPet && location.hash === "#pet";
@@ -93,7 +94,7 @@ function persist(data: Data) {
       } catch (e) {
         blocked = true;
         updateStatus(String(e));
-        alert("保存失败。请在设置里导出备份。\n" + e);
+        inform("未能保存修改", "请先在设置里导出备份。\n" + String(e));
       }
     })
     .finally(() => pending--);
@@ -248,19 +249,31 @@ function App({ initial }: { initial: Data }) {
       }
     };
     window.addEventListener("keydown", keydown);
+    let closing = false;
     if (native)
       getCurrentWindow().onCloseRequested(async (e) => {
         if (blocked || pending) {
           e.preventDefault();
-          await queue;
-          if (
-            !blocked ||
-            confirm(
-              "有未保存的修改。可先取消并在设置中导出备份。确定放弃未保存的修改并退出吗？",
-            )
-          ) {
-            blocked = false;
-            await getCurrentWindow().destroy();
+          if (closing) return;
+          closing = true;
+          try {
+            await queue;
+            if (
+              !blocked ||
+              (await ask({
+                title: "放弃未保存的修改？",
+                message:
+                  "退出后，未保存的修改将丢失。你可以先取消，再去设置中导出备份。",
+                danger: true,
+                action: "放弃并退出",
+                icon: Bell,
+              }))
+            ) {
+              blocked = false;
+              await getCurrentWindow().destroy();
+            }
+          } finally {
+            closing = false;
           }
         }
       });
@@ -317,12 +330,12 @@ function App({ initial }: { initial: Data }) {
       } else preview.current?.close();
       setPet(on);
     } catch (e) {
-      alert(String(e));
+      inform("桌面伙伴操作失败", String(e));
     }
   }
   function begin(task: string, fromWeek = false) {
     if (ref.current.active) {
-      alert("请先结束当前计时，再开始其他任务。");
+      inform("已有任务正在计时", "请先结束当前计时，再开始其他任务。");
       return;
     }
     const t = Date.now();
@@ -352,7 +365,8 @@ function App({ initial }: { initial: Data }) {
   function stop() {
     const t = Date.now();
     if (!a) return;
-    if (!resting && elapsed(a, t) < 1000) return alert("不足一秒，请继续计时");
+    if (!resting && elapsed(a, t) < 1000)
+      return inform("计时还不足一秒", "请继续计时，满一秒后再结束。");
     patch(finishTimer(ref.current, t, false));
     notify("");
   }
@@ -365,16 +379,23 @@ function App({ initial }: { initial: Data }) {
     noteEdit(x);
     show("journal");
   }
-  function remove(i: Item) {
+  async function remove(i: Item) {
     const ids = childIds(d.items, i.id);
-    if (a && ids.includes(a.task)) return alert("请先结束相关计时。");
+    if (a && ids.includes(a.task))
+      return inform("暂时无法删除", "请先结束相关任务的计时。");
+    const type = i.parent ? "任务" : "计划书";
     if (
-      confirm(
-        "删除「" +
-          i.name +
-          "」、子任务及关联的周历安排？已完成的计时仍保留在历史中。",
-      )
+      await ask({
+        title: "删除这" + (i.parent ? "项任务" : "份计划书") + "？",
+        subject: i.name,
+        message:
+          "下属子任务和关联的周历安排也会删除。已完成的计时会保留在历史记录中。",
+        action: "删除" + type,
+        danger: true,
+      })
     ) {
+      if (ref.current.active && ids.includes(ref.current.active.task))
+        return inform("暂时无法删除", "请先结束相关任务的计时。");
       patch({
         items: d.items.filter((x) => !ids.includes(x.id)),
         schedule: d.schedule?.filter((s) => !ids.includes(s.task)),
@@ -421,7 +442,7 @@ function App({ initial }: { initial: Data }) {
   function screenshot(f?: File) {
     if (!f) return;
     if (f.type !== "image/png" || f.size > 5800000)
-      return alert("请选择小于 5.8 MB 的 PNG 截图。");
+      return inform("无法添加图片", "请选择小于 5.8 MB 的 PNG 截图。");
     const r = new FileReader();
     r.onload = () => attach(String(r.result));
     r.readAsDataURL(f);
@@ -458,21 +479,25 @@ function App({ initial }: { initial: Data }) {
     );
     go(1);
   }
-  function importPlan(text: string) {
+  async function importPlan(text: string) {
     const lines = text
       .split("\n")
       .filter((l) => l.trim())
       .slice(0, 60);
     if (
       !lines.length ||
-      !confirm(
-        "将前 " +
+      !(await ask({
+        title: "将回答转为任务？",
+        icon: BookOpen,
+        subject: book.name,
+        detail: lines.slice(0, 8).join("\n"),
+        message:
+          "将前 " +
           lines.length +
-          " 行作为新任务加入「" +
-          book.name +
-          "」？不覆盖原任务。\n\n" +
-          lines.slice(0, 8).join("\n"),
-      )
+          " 行加入这份计划书，原有任务会保留。" +
+          (lines.length > 8 ? "上方预览前 8 行。" : ""),
+        action: "添加任务",
+      }))
     )
       return;
     const stack = [book.id];
@@ -494,7 +519,7 @@ function App({ initial }: { initial: Data }) {
       });
       stack.splice(level + 1, Infinity, id);
     }
-    patch({ items: [...d.items, ...items] });
+    patch({ items: [...ref.current.items, ...items] });
     go(0);
   }
   async function send() {
@@ -602,6 +627,7 @@ function App({ initial }: { initial: Data }) {
   };
   return (
     <div className="shell" style={theme(d.theme)}>
+      <PromptHost />
       <div className="topbar">
         <button
           className="sideToggle"
@@ -849,14 +875,40 @@ function App({ initial }: { initial: Data }) {
                         <b>{brief(l.end - l.start)}</b>
                         <button
                           aria-label="删除时段"
-                          onClick={() =>
-                            confirm(
-                              d.logs.includes(l)
-                                ? "删除该时段？"
-                                : "这条记录跨越午夜，确定删除包括其他日期在内的整条记录？",
-                            ) &&
-                            patch({ logs: d.logs.filter((t) => t.id !== l.id) })
-                          }
+                          onClick={async () => {
+                            const record = d.logs.find(
+                              (log) => log.id === l.id,
+                            );
+                            if (!record) return;
+                            const stamp = (t: number) =>
+                              date(new Date(t)) + " " + clock(t);
+                            const multi =
+                              date(new Date(record.start)) !==
+                              date(new Date(record.end - 1));
+                            const end = multi
+                              ? stamp(record.end)
+                              : record.end === slotTime(today, 1440)
+                                ? "24:00"
+                                : clock(record.end);
+                            if (
+                              await ask({
+                                title: "删除这段计时？",
+                                subject: l.title || "专注记录",
+                                detail: stamp(record.start) + " – " + end,
+                                message: multi
+                                  ? "这条记录跨越午夜，删除会移除所有日期的整段计时。"
+                                  : "删除后，专注统计将同步更新。计划和周历安排会保留。",
+                                action: "删除计时",
+                                danger: true,
+                              })
+                            ) {
+                              patch({
+                                logs: ref.current.logs.filter(
+                                  (t) => t.id !== l.id,
+                                ),
+                              });
+                            }
+                          }}
                         >
                           <Trash2 />
                         </button>
@@ -886,10 +938,18 @@ function App({ initial }: { initial: Data }) {
                 <Services {...services} />
                 <button
                   disabled={busy}
-                  onClick={() =>
-                    confirm("清空当前问答记录？已存笔记不受影响。") &&
-                    patch({ messages: [] })
-                  }
+                  onClick={async () => {
+                    if (
+                      await ask({
+                        title: "清空当前对话？",
+                        message:
+                          "本次对话的问答记录会被删除，已经保存的笔记会保留。",
+                        action: "清空对话",
+                        danger: true,
+                      })
+                    )
+                      patch({ messages: [] });
+                  }}
                 >
                   清空对话
                 </button>
@@ -1178,7 +1238,10 @@ function App({ initial }: { initial: Data }) {
                 name = String(f.get("name")).trim();
               if (!name) return;
               if (!editing && a && !parent) {
-                alert("请先结束正在进行的计时再新建计划书。");
+                inform(
+                  "暂时无法新建计划书",
+                  "请先结束正在进行的计时，再新建计划书。",
+                );
                 return;
               }
               const x = {
@@ -1296,8 +1359,17 @@ function App({ initial }: { initial: Data }) {
                 <button
                   className="danger"
                   type="button"
-                  onClick={() => {
-                    if (confirm("确定删除这篇记录？")) {
+                  onClick={async () => {
+                    if (
+                      await ask({
+                        title: "删除这篇记录？",
+                        subject: note.kind,
+                        detail: note.day,
+                        message: "删除后无法恢复这篇记录，专注计时会保留。",
+                        action: "删除记录",
+                        danger: true,
+                      })
+                    ) {
                       patch({ notes: d.notes.filter((y) => y.id !== note.id) });
                       show("");
                     }

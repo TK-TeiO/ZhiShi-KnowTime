@@ -1,0 +1,200 @@
+.zs-prompt {
+  --action: var(--green);
+  --action-wash: var(--mint);
+  box-sizing: border-box;
+  margin: auto;
+  padding: 0;
+  width: min(414px, calc(100vw - 36px));
+  max-height: calc(100dvh - 48px);
+  border: 1px solid rgb(255 255 255 / 74%);
+  border-radius: 21px;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow:
+    0 24px 80px #092d2633,
+    0 5px 18px #092d2614;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.zs-prompt.zs-destructive {
+  --action: #bf493a;
+  --action-wash: #fff0eb;
+}
+.zs-prompt::backdrop {
+  background: rgb(16 40 36 / 31%);
+  backdrop-filter: blur(3px);
+}
+/* 确认时保留下面的编辑表单和焦点位置，只呈现一层弹窗与遮罩。 */
+.shell:has(> .zs-prompt[open])
+  :is(.wk-dialog[open], .serviceDialog[open], .shade) {
+  opacity: 0;
+}
+.shell:has(> .zs-prompt[open]) dialog:not(.zs-prompt)::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+.zs-panel {
+  padding: 23px 24px 22px;
+}
+.zs-heading,
+.zs-symbol,
+.zs-actions,
+.zs-date,
+.zs-date span {
+  display: flex;
+  align-items: center;
+}
+.zs-heading {
+  gap: 13px;
+}
+.zs-heading h2 {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: 0.25px;
+  line-height: 1.4;
+  flex: 1;
+}
+.zs-symbol {
+  width: 43px;
+  height: 43px;
+  border-radius: 14px;
+  justify-content: center;
+  flex: none;
+  background: var(--action-wash);
+  color: var(--action);
+}
+.zs-symbol svg:not(.hills, .mascot) {
+  width: 23px;
+  height: 23px;
+  stroke-width: 1.8;
+}
+.zs-close {
+  align-self: flex-start;
+  width: 30px;
+  height: 30px;
+  margin: -4px -7px 0 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.zs-close:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+.zs-subject {
+  margin: 19px 0 0;
+  border: 1px solid var(--edge);
+  background: var(--soft);
+  border-radius: 13px;
+  padding: 13px 15px;
+  overflow-wrap: anywhere;
+}
+.zs-subject strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.zs-detail {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+  white-space: pre-wrap;
+  max-height: 29vh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.zs-subject strong + .zs-detail {
+  margin-top: 6px;
+}
+.zs-date {
+  gap: 18px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  row-gap: 4px;
+  color: color-mix(in srgb, var(--muted) 88%, var(--ink));
+}
+.zs-date span {
+  gap: 6px;
+  white-space: nowrap;
+}
+.zs-date svg:not(.hills, .mascot) {
+  width: 15px;
+  height: 15px;
+  color: var(--green);
+}
+.zs-panel p {
+  font-size: 14px;
+  line-height: 1.75;
+  margin: 14px 0 0;
+  color: color-mix(in srgb, var(--ink) 73%, var(--muted));
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.zs-actions {
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 23px;
+}
+.zs-actions button {
+  padding: 8px 19px;
+  min-width: 84px;
+  height: 39px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.zs-cancel {
+  border: 1px solid var(--edge);
+  background: white;
+  color: var(--ink);
+}
+.zs-cancel:hover {
+  background: var(--soft);
+}
+.zs-accept {
+  background: var(--action);
+  color: white;
+  box-shadow: 0 2px 4px color-mix(in srgb, var(--action) 15%, transparent);
+}
+.zs-accept:hover {
+  background: color-mix(in srgb, var(--action) 90%, black);
+  color: white;
+}
+.zs-accept:active {
+  background: color-mix(in srgb, var(--action) 78%, black);
+}
+.zs-prompt button:focus-visible {
+  outline-offset: 3px;
+}
+.wk-dialog .danger:hover,
+.dialog button.danger:hover {
+  color: #a33529;
+  background: #fff0eb;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .zs-prompt[open] {
+    animation: zs-enter 160ms cubic-bezier(0.2, 0.72, 0.2, 1);
+  }
+  .zs-prompt[open]::backdrop {
+    animation: zs-dim 140ms ease-out;
+  }
+  @keyframes zs-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes zs-dim {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

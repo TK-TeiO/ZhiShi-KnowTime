@@ -15,6 +15,9 @@ import {
   Trash2,
   X,
   Columns2,
+  CalendarMinus,
+  CalendarDays,
+  Clock3,
 } from "lucide-react";
 import {
   brief,
@@ -39,6 +42,7 @@ import {
 } from "./weekAxis";
 import { useScheduleDrag } from "./useScheduleDrag";
 import "./week.css";
+import { ask } from "./PromptHost";
 
 type Props = {
   d: Data;
@@ -631,9 +635,34 @@ function Editor({
             <button
               type="button"
               className="danger"
-              onClick={() => {
-                if (confirm("删除这项安排？计划任务和实际计时都会保留。"))
-                  remove();
+              onClick={async () => {
+                const item = tasks.find((t) => t.item.id === initial.task);
+                const when = new Date(initial.day + "T12:00:00");
+                const accepted = await ask({
+                  title: "删除这项安排？",
+                  icon: CalendarMinus,
+                  subject: item?.item.name ?? "已删除任务",
+                  detail: (
+                    <div className="zs-date">
+                      <span>
+                        <CalendarDays />
+                        {when.getFullYear() +
+                          "年" +
+                          monthDay(initial.day) +
+                          " 周" +
+                          "日一二三四五六"[when.getDay()]}
+                      </span>
+                      <span>
+                        <Clock3 />
+                        {range(initial)}
+                      </span>
+                    </div>
+                  ),
+                  message: "仅移除这次安排，计划任务和实际计时都会保留。",
+                  action: "删除安排",
+                  danger: true,
+                });
+                if (accepted) remove();
               }}
             >
               <Trash2 />

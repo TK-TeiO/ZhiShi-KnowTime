@@ -8,6 +8,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { call, native } from "./model";
+import { ask } from "./PromptHost";
 
 export function DeepseekSettings({
   busy,
@@ -53,9 +54,15 @@ export function DeepseekSettings({
   }
   async function clear() {
     if (
-      !confirm(
-        "清除本机加密保存的 DeepSeek 密钥？此操作不会删除学习记录，也不会在服务商处撤销密钥。",
-      )
+      !(await ask({
+        title: "清除本机密钥？",
+        subject: "DeepSeek",
+        icon: LockKeyhole,
+        action: "清除密钥",
+        danger: true,
+        message:
+          "只移除本机加密保存的密钥。学习记录会保留，服务商处的密钥仍然有效。",
+      }))
     )
       return;
     setLoading(true);
@@ -188,11 +195,15 @@ export function StorageSettings({
       const directory = await call<string | null>("choose_storage");
       if (!directory) return;
       if (
-        !confirm(
-          "将学习记录复制到以下文件夹并切换保存位置？\n\n" +
-            directory +
-            "\n\n原文件会保留。新记录只写入新位置。请选择自己的本地文件夹。",
-        )
+        !(await ask({
+          title: "切换保存位置？",
+          subject: "新的本地文件夹",
+          detail: directory,
+          icon: FolderInput,
+          action: "复制并切换",
+          message:
+            "学习记录将复制到此文件夹，原文件会保留。之后的新记录只写入新位置，请确认这是你自己的本地文件夹。",
+        }))
       )
         return;
       const revision = await ready();

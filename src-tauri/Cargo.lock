@@ -4449,7 +4449,7 @@ dependencies = [
 
 [[package]]
 name = "zhishi"
-version = "0.3.2"
+version = "0.3.3"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
