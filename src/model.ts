@@ -1,4 +1,5 @@
 import type { Slot } from "./schedule";
+import type { Step } from "./weekAxis";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 export const native = isTauri();
 export const uid = () => crypto.randomUUID();
@@ -41,7 +42,7 @@ export type Data = {
   notes: Entry[];
   messages: Message[];
   schedule?: Slot[];
-  scheduleStep?: 5 | 15;
+  scheduleStep?: Step;
   mode?: TimerMode;
   countdownMinutes?: number;
   focusMinutes?: number;

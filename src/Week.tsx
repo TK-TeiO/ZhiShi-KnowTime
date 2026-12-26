@@ -38,6 +38,8 @@ import {
   onAxis,
   visiblePart,
   newSlot,
+  STEPS,
+  HOUR_HEIGHT,
   type Step,
 } from "./weekAxis";
 import { useScheduleDrag } from "./useScheduleDrag";
@@ -94,8 +96,8 @@ export function Week({ d, patch, now, all, startTask }: Props) {
   const name = (id: string) =>
     tasks.find((t) => t.item.id === id)?.item.name ?? "已删除任务";
   const slots = d.schedule ?? [];
-  const step = d.scheduleStep === 5 ? 5 : 15;
-  const hour = step === 15 ? 80 : 192;
+  const step = STEPS.find((value) => value === d.scheduleStep) ?? 15;
+  const hour = HOUR_HEIGHT[step];
   const px = (m: number) => (m * hour) / 60;
   const at = (m: number) => px(m - START);
   const first = monday(anchor || today);
@@ -154,8 +156,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       v.scrollTop === 0
         ? 0
         : (v.clientHeight - v.firstElementChild!.clientHeight) / 2;
-    const target =
-      ((v.scrollTop + offset) / hour) * (next === 15 ? 80 : 192) - offset;
+    const target = ((v.scrollTop + offset) / hour) * HOUR_HEIGHT[next] - offset;
     patch({ scheduleStep: next });
     requestAnimationFrame(() => {
       v.scrollTop = target;
@@ -310,9 +311,9 @@ export function Week({ d, patch, now, all, startTask }: Props) {
           {planned.length} 项安排{full > 0 && " · " + brief(full)}
         </small>
         <div className="wk-step" role="group" aria-label="时间刻度">
-          {([15, 5] as const).map((n) => (
+          {STEPS.map((n) => (
             <button key={n} onClick={() => zoom(n)} aria-pressed={step === n}>
-              {n} 分钟
+              {n === 60 ? "1 小时" : n + " 分钟"}
             </button>
           ))}
         </div>

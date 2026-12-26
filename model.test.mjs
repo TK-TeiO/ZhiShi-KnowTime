@@ -482,3 +482,55 @@ test("相邻几秒的实际计时分别占用可见区域，长计时恢复整�
   );
   assert.equal(boxes[2].size, 80);
 });
+
+test("新建与划选按半小时或整小时吸附，最后一格截至次日四点", () => {
+  const day = "2027-06-07";
+  const newTask = { kind: "new", task: "a", origin: 0, originDay: day };
+  const draw = { ...newTask, kind: "draw", origin: 548 };
+  for (const step of [30, 60]) {
+    const slot = place(newTask, day, 549, step, []);
+    assert.deepEqual(slot, {
+      id: "",
+      task: "a",
+      day,
+      start: 540,
+      end: 540 + step,
+    });
+    assert.deepEqual(place(draw, day, 541, step, []), slot);
+    const last = newSlot(day, 1679, "a", step, []);
+    assert.deepEqual(last, {
+      ...slot,
+      day: "2027-06-08",
+      start: 240 - step,
+      end: 240,
+    });
+  }
+  assert.equal(newSlot(day, 579, "a", 30, []).start, 570);
+  assert.equal(newSlot(day, 579, "a", 60, []).start, 540);
+  assert.equal(place(draw, day, 631, 30, []).end, 630);
+  assert.equal(place(draw, day, 631, 60, []).end, 660);
+});
+test("半小时和整小时档拖动保留已有时长，拉伸只改变被拖的一端", () => {
+  const day = "2027-06-07";
+  const slot = Object.freeze({ id: "s", day, task: "a", start: 540, end: 600 });
+  const g = { originDay: day, origin: 540, task: slot.task, slot };
+  for (const step of [30, 60]) {
+    const moved = place(
+      { ...g, kind: "move", slot: { ...slot, end: 545 } },
+      day,
+      540 + step,
+      step,
+      [],
+    );
+    assert.equal(moved.start, 540 + step);
+    assert.equal(moved.end - moved.start, 5);
+    assert.deepEqual(
+      place({ ...g, kind: "start" }, day, 540 - step, step, []),
+      { ...slot, start: 540 - step },
+    );
+    assert.deepEqual(
+      place({ ...g, kind: "end", origin: 600 }, day, 600 + step, step, []),
+      { ...slot, end: 600 + step },
+    );
+  }
+});

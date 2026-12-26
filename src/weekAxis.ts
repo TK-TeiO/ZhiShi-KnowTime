@@ -2,7 +2,14 @@ import type { Slot } from "./schedule";
 
 export const START = 4 * 60;
 export const FINISH = START + 1440;
-export type Step = 5 | 15;
+export const STEPS = [5, 15, 30, 60] as const;
+export type Step = (typeof STEPS)[number];
+export const HOUR_HEIGHT: Record<Step, number> = {
+  5: 192,
+  15: 80,
+  30: 64,
+  60: 40,
+};
 export type Action = "new" | "draw" | "move" | "start" | "end";
 export type Gesture = {
   kind: Action;
@@ -57,8 +64,8 @@ export function newSlot(
   slots: Slot[],
 ): Slot {
   const start = clamp(Math.floor(minute / step) * step, START, FINISH - step);
-  // 默认半小时；下一个已有安排或当天时间轴末尾都可以缩短初始块。
-  let end = Math.min(FINISH, start + 30);
+  // 默认排半小时，整小时视图至少占一格。
+  let end = Math.min(FINISH, start + Math.max(30, step));
   for (const existing of slots) {
     const edge = onAxis(existing, column).start;
     if (edge > start && edge < end)
