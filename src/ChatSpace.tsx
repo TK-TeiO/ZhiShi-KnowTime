@@ -1,0 +1,707 @@
+import {
+  memo,
+  useState,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  type ReactNode,
+} from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArchiveRestore,
+  Check,
+  Copy,
+  ChevronDown,
+  ChevronUp,
+  GitBranch,
+  Image as Picture,
+  Monitor,
+  NotebookPen,
+  Paperclip,
+  Search,
+  Sparkles,
+  SquarePen,
+  X,
+  ListPlus,
+  MessagesSquare,
+  CalendarDays,
+} from "lucide-react";
+import Markdown from "react-markdown";
+import gfm from "remark-gfm";
+import { ChatLibrary, ThreadActions } from "./ChatLibrary";
+import { buildPrompt, matchingMessages } from "./conversations";
+import type { Chats } from "./useChats";
+import { brief, clock, date } from "./model";
+import { inform } from "./PromptHost";
+import "./chat.css";
+
+const MessageBody = memo(function MessageBody({ text }: { text: string }) {
+  return (
+    <Markdown
+      remarkPlugins={[gfm]}
+      components={{
+        img: () => null,
+        a: ({ children }) => <span>{children}</span>,
+      }}
+    >
+      {text}
+    </Markdown>
+  );
+});
+function CopyMessage({ text }: { text: string }) {
+  const [done, set] = useState(false);
+  useEffect(() => {
+    if (done) {
+      const timer = window.setTimeout(() => set(false), 1700);
+      return () => window.clearTimeout(timer);
+    }
+  }, [done]);
+  return (
+    <button
+      title={done ? "已复制" : "复制消息"}
+      aria-label={done ? "已复制" : "复制消息"}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          set(true);
+        } catch {
+          inform("无法复制", "请选中文字后按 Ctrl + C 复制。");
+        }
+      }}
+    >
+      {done ? <Check /> : <Copy />}
+    </button>
+  );
+}
+type Props = {
+  chats: Chats;
+  hidden: boolean;
+  today: string;
+  days: string[];
+  values: number[];
+  reference: string;
+  portrait: ReactNode;
+  services: ReactNode;
+  screenshot: (f?: File) => void;
+  screen: () => void;
+  saveNote: (text: string) => void;
+  importPlan: (text: string) => void;
+  suggest: () => void;
+  review: () => void;
+};
+export function ChatSpace({
+  chats,
+  hidden,
+  today,
+  days,
+  values,
+  reference,
+  portrait,
+  services,
+  screenshot,
+  screen,
+  saveNote,
+  importPlan,
+  suggest,
+  review,
+}: Props) {
+  const { current, draft, edit, waiting, busy } = chats;
+  const { q, share, image, error, includeHistory } = draft;
+  const { messages } = current;
+  const folder = chats.book.folders.find((f) => f.id === current.folder);
+  const input = useRef<HTMLTextAreaElement>(null),
+    history = useRef<HTMLDivElement>(null);
+  const [finding, find] = useState(false),
+    [term, search] = useState(""),
+    [cursor, setCursor] = useState(0);
+  const [away, setAway] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
+  const [jump, setJump] = useState(0);
+  const hits = useMemo(() => matchingMessages(current, term), [current, term]);
+  const focus = hits[cursor];
+  const plan = useMemo(
+    () => buildPrompt(chats.turns, q, reference, includeHistory),
+    [chats.turns, q, reference, includeHistory],
+  );
+  const omitted = messages.length - plan.count;
+  const [showScope, toggleScope] = useState(false);
+  const editable = !current.archived && !waiting;
+  function focusInput() {
+    requestAnimationFrame(() => input.current?.focus());
+  }
+  function searchFor(value: string) {
+    search(value);
+    setCursor(0);
+    find(!!value);
+  }
+  function choose(id: string, searchText = "") {
+    chats.open(id);
+    searchFor(searchText);
+    setJump((x) => x + 1);
+    toggleScope(false);
+    if (!searchText) focusInput();
+  }
+  function start(folder?: string) {
+    chats.start(folder);
+    searchFor("");
+    setJump((x) => x + 1);
+    toggleScope(false);
+    focusInput();
+  }
+  function move(delta: number) {
+    if (hits.length) setCursor((cursor + delta + hits.length) % hits.length);
+  }
+  function bottom() {
+    const el = history.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+      setAway(false);
+    }
+  }
+  function view(index: number) {
+    document
+      .getElementById("msg-" + index)
+      ?.scrollIntoView({ block: "center" });
+  }
+
+  useLayoutEffect(() => {
+    if (focus === undefined) bottom();
+  }, [current.id, jump]);
+  useLayoutEffect(() => {
+    if (focus === undefined) return;
+    view(focus);
+    const root = document.querySelector("#msg-" + focus + " :is(.me,.answer)");
+    const el = history.current;
+    if (!root || !el || !window.CSS?.highlights) return;
+    const needle = term.trim().toLowerCase();
+    if (!needle) return;
+    const marks = new Highlight();
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const value = n.nodeValue ?? "";
+      const lower = value.toLowerCase();
+      for (
+        let i = lower.indexOf(needle);
+        i >= 0;
+        i = lower.indexOf(needle, i + needle.length)
+      ) {
+        if (i + needle.length > value.length) break;
+        const range = new Range();
+        range.setStart(n, i);
+        range.setEnd(n, i + needle.length);
+        if (!marks.size)
+          el.scrollTop +=
+            range.getBoundingClientRect().top -
+            el.getBoundingClientRect().top -
+            el.clientHeight / 2;
+        marks.add(range);
+      }
+    }
+    CSS.highlights.set("chat-match", marks);
+    return () => {
+      CSS.highlights.delete("chat-match");
+    };
+  }, [current.id, focus, jump, term]);
+  useLayoutEffect(() => {
+    const el = history.current;
+    if (!el || away || focus !== undefined) return;
+    const observer = new ResizeObserver(bottom);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [away, focus]);
+  const priorPending = useRef("");
+  useLayoutEffect(() => {
+    if (
+      priorPending.current === current.id &&
+      !waiting &&
+      document.activeElement === document.body
+    )
+      focusInput();
+    priorPending.current = waiting ? current.id : "";
+  }, [current.id, waiting]);
+
+  useLayoutEffect(() => {
+    if (!away && focus === undefined) bottom();
+  }, [messages, waiting]);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (el) {
+      el.style.height = "auto";
+      el.style.height = el.scrollHeight + "px";
+    }
+  }, [q, current.id, editable]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector("dialog[open],.shade")) return;
+      if (e.ctrlKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        find(true);
+        requestAnimationFrame(() => {
+          searchBox.current?.focus();
+          searchBox.current?.select();
+        });
+      }
+      if (e.key === "Escape") {
+        searchFor("");
+        toggleScope(false);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  function send() {
+    if (!q.trim() || busy || plan.tooLarge || !editable) return;
+    searchFor("");
+    toggleScope(false);
+    setAway(false);
+    setJump((x) => x + 1);
+    void chats.send(plan);
+  }
+
+  // 计时器每半秒刷新，输入和刷新都不需要重绘整段历史。
+  const actions = useRef({ saveNote, importPlan, fork: chats.fork });
+  useLayoutEffect(() => {
+    actions.current = { saveNote, importPlan, fork: chats.fork };
+  });
+  const transcript = useMemo(
+    () =>
+      messages.map((m, i) => {
+        const mine = m.role === "user",
+          at = m.at ? new Date(m.at) : null;
+        const stamp = at ? date(at) : "";
+        const divider =
+          at &&
+          (!messages[i - 1]?.at ||
+            date(new Date(messages[i - 1].at!)) !== stamp);
+        return (
+          <div key={current.id + ":" + i}>
+            {divider && (
+              <div className="chat-date">
+                {stamp === today ? "今天" : stamp}
+              </div>
+            )}
+            <div
+              id={"msg-" + i}
+              className={
+                "chat-turn" +
+                (mine ? " mine" : "") +
+                (i === focus ? " hit" : "")
+              }
+            >
+              {!mine && (
+                <div className="assistant-name">
+                  <Sparkles />
+                  学习伙伴
+                </div>
+              )}
+              <div className={mine ? "me" : "answer"}>
+                {m.imageAttached && (
+                  <small className="attachment-marker">
+                    <Picture />
+                    已附图片 · 原图未保存
+                  </small>
+                )}
+                <MessageBody text={m.text} />
+              </div>
+              <div className="message-actions">
+                {m.at && <small>{clock(m.at)}</small>}
+                <CopyMessage text={m.text} />
+                {!mine && (
+                  <>
+                    <button
+                      title="存为笔记"
+                      onClick={() => actions.current.saveNote(m.text)}
+                    >
+                      <NotebookPen />
+                      <span>存为笔记</span>
+                    </button>
+                    <button
+                      title="转为任务"
+                      onClick={() => actions.current.importPlan(m.text)}
+                    >
+                      <ListPlus />
+                      <span>转为任务</span>
+                    </button>
+                    <button
+                      title="从这条回答创建新对话，保留之前的上下文"
+                      onClick={() => {
+                        actions.current.fork(i);
+                        searchFor("");
+                        focusInput();
+                      }}
+                    >
+                      <GitBranch />
+                      <span>从此处分支</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      }),
+    [messages, focus, today, current.id],
+  );
+  const points = useMemo(
+    () =>
+      messages.flatMap((m, i) =>
+        m.role === "user" ? [{ i, text: m.text }] : [],
+      ),
+    [messages],
+  );
+  return (
+    <div className="chat-space">
+      {!hidden && (
+        <ChatLibrary
+          chats={chats}
+          today={today}
+          choose={choose}
+          start={start}
+        />
+      )}
+      <div className="chat" aria-label="知识问答">
+        <header className="chat-head">
+          {hidden && (
+            <button title="新对话" onClick={() => start()}>
+              <SquarePen />
+            </button>
+          )}
+          {folder && <span className="chat-crumb">{folder.name} /</span>}
+          <ThreadActions asTitle thread={current} chats={chats} />
+          <div className="spacer" />
+          {services}
+          <button
+            className="chat-find"
+            aria-label="查找当前对话"
+            title="查找当前对话 (Ctrl + F)"
+            aria-pressed={finding}
+            onClick={() => {
+              if (finding) searchFor("");
+              else {
+                find(true);
+                requestAnimationFrame(() => searchBox.current?.focus());
+              }
+            }}
+          >
+            <Search />
+          </button>
+        </header>
+        {finding && (
+          <div className="chat-search">
+            <Search />
+            <input
+              type="search"
+              ref={searchBox}
+              aria-label="在当前对话中搜索"
+              placeholder="在当前对话中搜索"
+              value={term}
+              onChange={(e) => {
+                search(e.target.value);
+                setCursor(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                  move(e.shiftKey ? -1 : 1);
+              }}
+            />
+            <small>
+              {hits.length ? cursor + 1 : 0} / {hits.length}
+            </small>
+            <button
+              title="上一条匹配"
+              disabled={!hits.length}
+              onClick={() => move(-1)}
+            >
+              <ChevronUp />
+            </button>
+            <button
+              title="下一条匹配"
+              disabled={!hits.length}
+              onClick={() => move(1)}
+            >
+              <ChevronDown />
+            </button>
+            <button aria-label="关闭查找" onClick={() => searchFor("")}>
+              <X />
+            </button>
+          </div>
+        )}
+        <div className="chat-reading">
+          <div
+            className="history"
+            ref={history}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setAway(el.scrollHeight - el.scrollTop - el.clientHeight > 90);
+            }}
+          >
+            {!messages.length ? (
+              <div className="zero">
+                {portrait}
+                <h2>今天想弄懂什么？</h2>
+                <p>从一道题开始，或把截图粘贴到下方。</p>
+                <div className="row">
+                  <button
+                    onClick={() => {
+                      chats.seed(
+                        "用生活中的例子解释进程和线程，再出一道自测题。",
+                      );
+                      focusInput();
+                    }}
+                  >
+                    <Sparkles />
+                    讲清一个概念
+                  </button>
+                  <button onClick={suggest}>
+                    <ListPlus />
+                    拆解学习计划
+                  </button>
+                  <button onClick={review}>
+                    <CalendarDays />
+                    复盘近七天
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="chat-feed">
+                {transcript}
+                {waiting && (
+                  <div className="chat-wait" role="status">
+                    <Sparkles />
+                    正在思考<span>…</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+          {points.length > 2 && (
+            <div className="question-map" aria-label="按问题跳转">
+              {points.map(({ i, text }, n) => (
+                <button
+                  key={i}
+                  aria-label={"跳到第 " + (n + 1) + " 个问题"}
+                  title={text.slice(0, 110)}
+                  onClick={() => view(i)}
+                >
+                  <i />
+                </button>
+              ))}
+            </div>
+          )}
+          {away && (
+            <button className="to-bottom" title="回到最新消息" onClick={bottom}>
+              <ArrowDown />
+            </button>
+          )}
+        </div>
+        <div className="chat-bottom">
+          {current.archived ? (
+            <div className="archive-note">
+              已归档，恢复后可继续对话。
+              <button
+                onClick={() =>
+                  chats.changeThread(current.id, { archived: false })
+                }
+              >
+                <ArchiveRestore />
+                取消归档
+              </button>
+            </div>
+          ) : (
+            <>
+              {error && (
+                <div role="alert" className="error">
+                  {error}
+                  <button title="关闭错误" onClick={() => edit({ error: "" })}>
+                    <X />
+                  </button>
+                </div>
+              )}
+              {share && (
+                <div className="miniChart" aria-label="已选七日专注统计">
+                  {values.map((ms, i) => (
+                    <div key={i} title={days[i] + " " + brief(ms)}>
+                      <div
+                        style={{
+                          height: Math.max(
+                            3,
+                            (ms * 32) / Math.max(1, ...values),
+                          ),
+                        }}
+                      />
+                      <small>
+                        {days[i].slice(5)} · {brief(ms)}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="composer">
+                {image && (
+                  <button
+                    className="remove-shot"
+                    onClick={() => edit({ image: "" })}
+                  >
+                    <img width="58" src={image} alt="待发截图" />
+                    <X />
+                    移除截图
+                  </button>
+                )}
+                <textarea
+                  ref={input}
+                  value={q}
+                  rows={1}
+                  disabled={waiting}
+                  aria-label="输入问题"
+                  placeholder={
+                    waiting
+                      ? "正在等待回答…"
+                      : messages.length
+                        ? "继续追问…"
+                        : "输入问题，Enter 发送，Shift + Enter 换行"
+                  }
+                  onChange={(e) => edit({ q: e.target.value, error: "" })}
+                  onPaste={(e) => screenshot(e.clipboardData.files[0])}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "Enter" &&
+                      !e.shiftKey &&
+                      !e.nativeEvent.isComposing
+                    ) {
+                      e.preventDefault();
+                      send();
+                    }
+                  }}
+                />
+                <div className="row">
+                  <button
+                    type="button"
+                    className="file"
+                    onClick={screen}
+                    disabled={waiting}
+                    title="选取屏幕"
+                  >
+                    <Monitor />
+                    <span>选取屏幕</span>
+                  </button>
+                  <label className="file" title="添加 PNG 图片">
+                    <Paperclip />
+                    <span>图片</span>
+                    <input
+                      type="file"
+                      hidden
+                      accept="image/png"
+                      disabled={waiting}
+                      onChange={(e) => {
+                        screenshot(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  <label
+                    className="chat-share"
+                    title={
+                      "计划、周历与七日记录（" +
+                      days[0] +
+                      " 至 " +
+                      days[6] +
+                      "）"
+                    }
+                  >
+                    <input
+                      type="checkbox"
+                      checked={share}
+                      disabled={waiting}
+                      onChange={(e) => edit({ share: e.target.checked })}
+                    />
+                    附上计划、周历与七日记录
+                  </label>
+                  <div className="spacer" />
+                  <button
+                    className="primary chat-send"
+                    aria-keyshortcuts="Enter"
+                    title="发送 (Enter)"
+                    aria-label="发送"
+                    disabled={busy || !q.trim() || plan.tooLarge}
+                    onClick={send}
+                  >
+                    <ArrowUp />
+                  </button>
+                </div>
+              </div>
+              <div className="context-line">
+                {busy && !waiting ? (
+                  <button onClick={() => choose(chats.pendingId)}>
+                    另一段对话正在回答，点击查看
+                  </button>
+                ) : plan.tooLarge ? (
+                  <span className="thread-error">
+                    本次问题或资料过长，请精简文字或取消附加资料。
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      className={includeHistory && omitted ? "clipped" : ""}
+                      disabled={waiting}
+                      aria-expanded={showScope}
+                      onClick={() => toggleScope(!showScope)}
+                      title="调整发送范围"
+                    >
+                      <MessagesSquare />
+                      {waiting
+                        ? "正在等待回答"
+                        : !messages.length
+                          ? "新对话"
+                          : !includeHistory
+                            ? "仅本次问题"
+                            : omitted
+                              ? "带上最近 " +
+                                plan.count +
+                                " 条，已省略 " +
+                                omitted +
+                                " 条"
+                              : "带上当前会话 " + plan.count + " 条历史"}
+                      <ChevronDown />
+                    </button>
+                    <small>截图仅随本次发送，不保存原图</small>
+                  </>
+                )}
+                {showScope && (
+                  <div
+                    className="context-choices"
+                    onBlur={(e) => {
+                      if (!e.currentTarget.contains(e.relatedTarget as Node))
+                        toggleScope(false);
+                    }}
+                  >
+                    <button
+                      autoFocus
+                      aria-pressed={includeHistory}
+                      onClick={() => {
+                        edit({ includeHistory: true });
+                        toggleScope(false);
+                      }}
+                    >
+                      带上当前会话<span>过长时优先保留最近的完整问答</span>
+                    </button>
+                    <button
+                      aria-pressed={!includeHistory}
+                      onClick={() => {
+                        edit({ includeHistory: false });
+                        toggleScope(false);
+                      }}
+                    >
+                      仅本次问题<span>不附带之前的问答</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

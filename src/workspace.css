@@ -103,12 +103,6 @@ main {
 main > * {
   max-width: 1490px;
 }
-main:has(> .notice) > .chat {
-  height: calc(100dvh - 183px);
-}
-main > .chat {
-  height: calc(100dvh - 122px);
-}
 main > .review {
   max-width: 1080px;
 }

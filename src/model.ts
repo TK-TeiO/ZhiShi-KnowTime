@@ -1,3 +1,4 @@
+import type { ChatBook } from "./conversations";
 import type { Slot } from "./schedule";
 import type { Step } from "./weekAxis";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -31,7 +32,6 @@ export type Active = {
   since: number;
 };
 export type Entry = { id: string; day: string; kind: string; text: string };
-export type Message = { role: string; text: string };
 export type Data = {
   items: Item[];
   book: string;
@@ -39,7 +39,7 @@ export type Data = {
   logs: Log[];
   active: Active | null;
   notes: Entry[];
-  messages: Message[];
+  chat: ChatBook;
   schedule?: Slot[];
   scheduleStep?: Step;
   mode?: TimerMode;
@@ -72,7 +72,7 @@ export function blank(): Data {
     logs: [],
     active: null,
     notes: [],
-    messages: [],
+    chat: { threads: [], selected: "", folders: [] },
     autoPet: true,
     provider: "codex",
     endpoint: "https://api.openai.com/v1/chat/completions",

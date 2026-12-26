@@ -552,3 +552,105 @@ test("半小时和整小时档拖动保留已有时长，拉伸只改变被拖�
     );
   }
 });
+
+import {
+  activeChat,
+  addChat,
+  buildPrompt,
+  contextTurns,
+  forkChat,
+  loadChats,
+  matchingMessages,
+  newThread,
+  promptLimit,
+  removeChat,
+  removeFolder,
+  updateChat,
+} from "./src/conversations.ts";
+
+test("旧列表的全部问答按原顺序保留，重载不会复制，新对话不携带其他会话内容", () => {
+  const legacy = Array.from({ length: 18 }, (_, i) => [
+    { role: "user", text: "题目 " + i },
+    { role: "assistant", text: "解法 " + i },
+  ]).flat();
+  const book = loadChats(undefined, legacy);
+  assert.deepEqual(activeChat(book).messages, legacy);
+  assert.equal(loadChats(book).threads.length, 1);
+  const prompt = buildPrompt(contextTurns(legacy), "继续", "");
+  assert.equal(prompt.count, 36);
+  assert.deepEqual(JSON.parse(prompt.prompt.split("当前对话：")[1]), [
+    ...legacy,
+    { role: "user", text: "继续" },
+  ]);
+  const blankChat = activeChat(addChat(book, newThread()));
+  assert.equal(
+    buildPrompt(contextTurns(blankChat.messages), "新主题", "").prompt.includes(
+      "题目",
+    ),
+    false,
+  );
+  assert.deepEqual(matchingMessages(activeChat(book), "解法 0"), [1]);
+});
+
+test("长对话按实际 UTF-8 字节保留完整轮次，预留附加资料和当前问题的空间", () => {
+  const messages = [
+    { role: "user", text: "早先的题目" },
+    { role: "assistant", text: "早".repeat(49000) },
+    { role: "user", text: "后来的题目", at: 123, imageAttached: true },
+    { role: "assistant", text: "解法二" },
+  ];
+  const turns = contextTurns(messages);
+  assert.equal(buildPrompt(turns, "追问", "").count, 4);
+  const ref = "附加资料" + "语".repeat(2100);
+  const result = buildPrompt(turns, '追问"\\\n😊', ref);
+  assert(!result.tooLarge);
+  assert.equal(result.count, 2);
+  assert(Buffer.byteLength(result.prompt) <= promptLimit);
+  assert(result.prompt.includes(ref) && result.prompt.includes("后来的题目"));
+  assert(
+    !result.prompt.includes("早先") && !result.prompt.includes("imageAttached"),
+  );
+  assert.equal(messages.length, 4);
+  const only = buildPrompt(turns, "本次", "", false);
+  assert.equal(only.count, 0);
+  assert(!only.prompt.includes("题目"));
+  const wide = buildPrompt(turns, "大".repeat(50000), "");
+  assert(wide.tooLarge);
+  assert.equal(wide.prompt, "");
+});
+test("分支、置顶、归档、删除文件夹和迟到的答复不会覆盖其他会话", () => {
+  const root = activeChat(
+    loadChats(undefined, [
+      { role: "user", text: "示例" },
+      { role: "assistant", text: "原回答" },
+      { role: "user", text: "追问" },
+    ]),
+  );
+  root.folder = "g";
+  const branch = forkChat(root, 1);
+  assert.equal(branch.messages.length, 2);
+  assert.notEqual(branch.id, root.id);
+  let book = addChat(
+    {
+      threads: [root],
+      selected: root.id,
+      folders: [{ id: "g", name: "练习" }],
+    },
+    branch,
+  );
+  book = updateChat(book, branch.id, { pinned: true });
+  book = updateChat(book, root.id, {
+    messages: [...root.messages, { role: "assistant", text: "迟到的回复" }],
+  });
+  assert.equal(activeChat(book).id, branch.id);
+  assert.equal(activeChat(book).messages.length, 2);
+  assert(activeChat(book).pinned);
+  book = removeFolder(book, "g");
+  assert.equal(book.folders.length, 0);
+  assert(book.threads.every((t) => !t.folder));
+  book = updateChat(book, branch.id, { archived: true });
+  assert.equal(activeChat(book).messages.at(-1).text, "迟到的回复");
+  book = removeChat(book, root.id);
+  assert.equal(activeChat(book).messages.length, 0);
+  assert(book.threads.some((t) => t.archived && t.id === branch.id));
+});
