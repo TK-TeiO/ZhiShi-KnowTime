@@ -46,16 +46,21 @@ function indexPlan(items: Item[]) {
     completion.set(item.id, result);
     return result;
   }
-  function path(book: Item, id: string) {
+  function lineage(id: string) {
     const trail = [];
     let current = byId.get(id);
     while (current?.parent) {
       trail.unshift(current);
       current = byId.get(current.parent);
     }
-    return current === book ? [book, ...trail] : [book];
+    if (current) trail.unshift(current);
+    return trail;
   }
-  return { books, byId, children, complete, path };
+  function path(book: Item, id: string) {
+    const trail = lineage(id);
+    return trail[0] === book ? trail : [book];
+  }
+  return { books, byId, children, complete, path, lineage };
 }
 
 function Deadline({ due, today }: { due: string; today: string }) {
@@ -91,7 +96,7 @@ function Duration({ ms, target }: { ms: number; target: number }) {
   );
 }
 
-function revealBranch(board: HTMLDivElement, animate: boolean) {
+function revealBranch(board: HTMLDivElement, animate: boolean, alignEnd = true) {
   const behavior =
     animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
       ? "smooth"
@@ -110,7 +115,8 @@ function revealBranch(board: HTMLDivElement, animate: boolean) {
           : 0;
     if (delta) list.scrollBy({ top: delta, behavior });
   }
-  board.scrollTo({ left: board.scrollWidth - board.clientWidth, behavior });
+  if (alignEnd)
+    board.scrollTo({ left: board.scrollWidth - board.clientWidth, behavior });
   if (animate)
     board.scrollIntoView({ block: "nearest", inline: "nearest", behavior });
 }
@@ -133,6 +139,14 @@ export function PlanBoard({
   const mounted = useRef(false);
   const cursor = d.active && browsing ? browsing : d.task;
   const path = tree.path(book, cursor);
+  // The running timer can belong to another branch with the same leaf name.
+  const timed = d.active ? tree.lineage(d.active.task) : [];
+  const timedPath = timed.map((x) => x.name).join(" / ");
+  const branch = timed.find((x, i) => x !== path[i]);
+  const timedTitle =
+    branch && branch !== timed.at(-1)
+      ? branch.name + (branch === timed.at(-2) ? " / " : " / … / ") + d.active?.title
+      : d.active?.title;
   const columns = path.filter((x) => tree.children.has(x.id));
   const folded = path.length > 5 ? path.slice(1, -3) : [];
 
@@ -149,12 +163,15 @@ export function PlanBoard({
     if (!board) return;
     revealBranch(board, mounted.current);
     mounted.current = true;
-    // A window resize or the shortcuts panel can change the number of visible levels.
+    // A height change can hide a selected row even when the columns still fit.
     let width = board.clientWidth;
+    let height = board.clientHeight;
     const size = new ResizeObserver(() => {
-      if (board.clientWidth === width) return;
+      const widthChanged = board.clientWidth !== width;
+      if (!widthChanged && board.clientHeight === height) return;
       width = board.clientWidth;
-      revealBranch(board, false);
+      height = board.clientHeight;
+      revealBranch(board, false, widthChanged);
     });
     size.observe(board);
     return () => size.disconnect();
@@ -394,14 +411,14 @@ export function PlanBoard({
 
       <div className="pb-bottom">
         {d.active ? (
-          <small title={d.active.title}>
+          <small title={timedPath || d.active.title}>
             <Timer />
             {d.active.since
               ? d.active.phase === "rest"
                 ? "休息中"
                 : "计时中"
               : "已暂停"}{" "}
-            · {d.active.title}
+            · {timedTitle}
           </small>
         ) : d.task !== book.id ? (
           <button onClick={() => select(book.id)}>
