@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
+import { rememberPicture } from "./studyPages";
 import { serviceArgs } from "./serviceConfig";
 import { call, type Data } from "./model";
 import {
@@ -137,9 +138,13 @@ export function useChats(
         image: draft.image,
       });
       if (!text.trim()) throw Error("返回内容为空");
+      if (draft.image) rememberPicture(question, draft.image);
       const at = Date.now();
       changeThread(id, {
-        messages: [...messages, { role: "assistant", text, at }],
+        messages: [
+          ...messages,
+          { role: "assistant", text, at, action: plan.action },
+        ],
         updated: at,
       });
     } catch (e) {

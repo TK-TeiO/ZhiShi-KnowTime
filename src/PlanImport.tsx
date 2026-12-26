@@ -23,14 +23,16 @@ import {
   rowError,
   type ImportRow,
 } from "./planImportModel";
+import { heading } from "./studyPages";
 import { ask } from "./PromptHost";
 import "./planImport.css";
 
 type Props = {
   text: string;
+  newBook?: boolean;
   d: Data;
   close: () => void;
-  apply: (items: Item[], bookId: string) => void;
+  apply: (items: Item[], bookId: string, created?: Item) => void;
 };
 
 function destinations(items: Item[], book: string) {
@@ -51,12 +53,14 @@ function destinations(items: Item[], book: string) {
   return values;
 }
 
-export function PlanImport({ text, d, close, apply }: Props) {
+export function PlanImport({ text, d, close, apply, newBook }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [book, setBook] = useState(d.book);
+  const [book, setBook] = useState(newBook ? "" : d.book);
+  const [initialTitle] = useState(() => heading(text) || "新学习计划");
+  const [title, setTitle] = useState(initialTitle);
   const [parent, setParent] = useState(d.book);
   const locations = useMemo(() => destinations(d.items, book), [d.items, book]);
-  const [initial] = useState(() => readTaskDraft(text));
+  const [initial] = useState(() => readTaskDraft(text, false, newBook));
   const [rows, setRows] = useState(initial.rows);
   const [previewRows, setPreviewRows] = useState(initial.rows);
   const [ignored, setIgnored] = useState(initial.ignored);
@@ -64,18 +68,27 @@ export function PlanImport({ text, d, close, apply }: Props) {
   const [source, setSource] = useState(text);
   const [plain, setPlain] = useState(false);
   const [undo, setUndo] = useState<ImportRow[]>();
-  const parsed = useMemo(() => readTaskDraft(source, plain), [source, plain]);
+  const parsed = useMemo(
+    () => readTaskDraft(source, plain, newBook),
+    [source, plain, newBook],
+  );
   const firstInvalid = rows.findIndex((r) => !!rowError(r));
   const destinationValid =
     locations.some((p) => p.id === parent) &&
     d.items.some((x) => !x.parent && x.id === book);
   const roots = rows.filter((r) => !r.level).length;
   const full = rows.length >= importLimit;
-  const error = !destinationValid
-    ? "请选择有效的计划书和上级任务"
-    : firstInvalid >= 0
-      ? "第 " + (firstInvalid + 1) + " 行，" + rowError(rows[firstInvalid])
-      : "";
+  const error = !book
+    ? !title.trim()
+      ? "请填写新计划书名称"
+      : d.items.some((i) => !i.parent && i.name === title.trim())
+        ? "已有同名计划书，请换个名称或选择已有计划书"
+        : ""
+    : !destinationValid
+      ? "请选择有效的计划书和上级任务"
+      : firstInvalid >= 0
+        ? "第 " + (firstInvalid + 1) + " 行，" + rowError(rows[firstInvalid])
+        : "";
   useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -108,11 +121,21 @@ export function PlanImport({ text, d, close, apply }: Props) {
     setUndo(undefined);
   }
   function confirm() {
-    if (!error && rows.length) apply(importItems(rows, parent), book);
+    if (error || !rows.length) return;
+    if (book) return apply(importItems(rows, parent), book);
+    const root = {
+      id: crypto.randomUUID(),
+      name: title.trim(),
+      parent: "",
+      done: false,
+      target: 0,
+      due: "",
+    };
+    apply(importItems(rows, root.id), root.id, root);
   }
   async function cancel() {
     if (
-      (rows !== initial.rows || source !== text) &&
+      (rows !== initial.rows || source !== text || title !== initialTitle) &&
       !(await ask({
         title: "放弃本次任务修改？",
         message: "预览中的修改将丢失，原回答和计划书都会保留。",
@@ -169,7 +192,7 @@ export function PlanImport({ text, d, close, apply }: Props) {
             <span>
               <ListTree />
             </span>
-            转为任务
+            {book ? "转为任务" : "创建计划书"}
           </h2>
           <span className="spacer" />
           {!editing && (
@@ -196,6 +219,7 @@ export function PlanImport({ text, d, close, apply }: Props) {
                 setParent(e.target.value);
               }}
             >
+              <option value="">＋ 新建计划书</option>
               {d.items
                 .filter((x) => !x.parent)
                 .map((b) => (
@@ -206,20 +230,32 @@ export function PlanImport({ text, d, close, apply }: Props) {
             </select>
           </label>
           <ArrowRight />
-          <label>
-            上级任务
-            <select
-              value={parent}
-              aria-label="上级任务"
-              onChange={(e) => setParent(e.target.value)}
-            >
-              {locations.map((p) => (
-                <option value={p.id} key={p.id}>
-                  {p.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!book ? (
+            <label>
+              计划书名称
+              <input
+                aria-label="计划书名称"
+                maxLength={120}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </label>
+          ) : (
+            <label>
+              上级任务
+              <select
+                value={parent}
+                aria-label="上级任务"
+                onChange={(e) => setParent(e.target.value)}
+              >
+                {locations.map((p) => (
+                  <option value={p.id} key={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         {editing ? (
           <div className="pi-source">
@@ -455,7 +491,8 @@ export function PlanImport({ text, d, close, apply }: Props) {
                 disabled={!!error || !rows.length}
                 onClick={confirm}
               >
-                添加 {rows.length} 项任务
+                {book ? "添加 " : "创建并添加 "}
+                {rows.length} 项任务
               </button>
             </>
           )}

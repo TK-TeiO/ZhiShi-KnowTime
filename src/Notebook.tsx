@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Markdown from "react-markdown";
-import gfm from "remark-gfm";
+import { StudyContent } from "./StudyContent";
+import { pageMatches } from "./studyPages";
 import {
   Check,
   ChevronDown,
@@ -32,15 +32,7 @@ const kinds = ["每日总结", "每周总结", "随手记", knowledge];
 const NoteText = memo(function NoteText({ text }: { text: string }) {
   return (
     <div className="nb-markdown">
-      <Markdown
-        remarkPlugins={[gfm]}
-        components={{
-          img: () => null,
-          a: ({ children }) => <span>{children}</span>,
-        }}
-      >
-        {text}
-      </Markdown>
+      <StudyContent text={text} />
     </div>
   );
 });
@@ -95,6 +87,7 @@ function NoteItem({
 }) {
   const [open, setOpen] = useState(false);
   const question = note.question?.trim();
+  const doc = note.document;
   const long =
     !!question ||
     note.text.length > 200 ||
@@ -116,10 +109,20 @@ function NoteItem({
           ))}
         <button onClick={() => journal(note)}>
           <PenLine />
-          编辑
+          {doc ? "打开笔记" : "编辑"}
         </button>
       </div>
-      {long && (
+      {doc && (
+        <button className="ks-open" onClick={() => journal(note)}>
+          <span>{doc.section}</span>
+          <b>{doc.title}</b>
+          <small>
+            {doc.pages.length} 组问答 ·{" "}
+            {doc.pages.filter((p) => p.picture).length} 张原图
+          </small>
+        </button>
+      )}
+      {!doc && long && (
         <button
           className="nb-expand"
           aria-expanded={open}
@@ -141,7 +144,7 @@ function NoteItem({
           <ChevronDown />
         </button>
       )}
-      {long && !open ? (
+      {doc ? null : long && !open ? (
         <button className="nb-snippet" onClick={() => setOpen(true)}>
           {question && (
             <span>
@@ -346,17 +349,30 @@ export function Notebook({
   const [quiz, start] = useState<Entry[] | null>(null);
   const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
   const type = mode === 2 ? knowledge : kind;
+  const [section, group] = useState("");
+  const sections = useMemo(
+    () =>
+      Array.from(
+        new Set(notes.flatMap((n) => (n.document ? [n.document.section] : []))),
+      ),
+    [notes],
+  );
   const matches = useMemo(
     () =>
       notes.filter((n) => {
         if (mode === 0 && n.day !== day) return false;
         if (type && n.kind !== type) return false;
+        if (mode === 2 && section && n.document?.section !== section)
+          return false;
         if (!needle) return true;
-        return [n.day, n.question, n.text].some((value) =>
-          value?.replace(/\s+/g, " ").toLowerCase().includes(needle),
+        return (
+          pageMatches(n.document, needle) ||
+          [n.day, n.question, n.text].some((value) =>
+            value?.replace(/\s+/g, " ").toLowerCase().includes(needle),
+          )
         );
       }),
-    [notes, day, mode, type, needle],
+    [notes, day, mode, type, needle, section],
   );
   const cards = useMemo(
     () =>
@@ -395,6 +411,20 @@ export function Notebook({
             }}
           />
         </div>
+        {mode === 2 && !!sections.length && (
+          <select
+            aria-label="笔记分区"
+            value={section}
+            onChange={(e) => group(e.target.value)}
+          >
+            <option value="">所有分区</option>
+            {sections.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
         {mode !== 2 && (
           <select
             aria-label="记录类型"
@@ -442,13 +472,14 @@ export function Notebook({
         </div>
       ) : (
         <div className="nb-empty" role="status">
-          {needle || kind ? (
+          {needle || kind || (mode === 2 && section) ? (
             <>
               没有匹配的记录。
               <button
                 onClick={() => {
                   search("");
                   filter("");
+                  group("");
                 }}
               >
                 清除筛选

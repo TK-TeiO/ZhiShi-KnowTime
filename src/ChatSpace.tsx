@@ -1,5 +1,4 @@
 import {
-  memo,
   useState,
   useMemo,
   useRef,
@@ -8,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Play,
   ArrowDown,
   ArrowUp,
   ArchiveRestore,
@@ -28,8 +28,8 @@ import {
   MessagesSquare,
   CalendarDays,
 } from "lucide-react";
-import Markdown from "react-markdown";
-import gfm from "remark-gfm";
+import { StudyContent as MessageBody } from "./StudyContent";
+import { pictureFor } from "./studyPages";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
 import { buildPrompt, matchingMessages } from "./conversations";
 import type { Chats } from "./useChats";
@@ -37,19 +37,6 @@ import { brief, clock, date } from "./model";
 import { inform } from "./PromptHost";
 import "./chat.css";
 
-const MessageBody = memo(function MessageBody({ text }: { text: string }) {
-  return (
-    <Markdown
-      remarkPlugins={[gfm]}
-      components={{
-        img: () => null,
-        a: ({ children }) => <span>{children}</span>,
-      }}
-    >
-      {text}
-    </Markdown>
-  );
-});
 function CopyMessage({ text }: { text: string }) {
   const [done, set] = useState(false);
   useEffect(() => {
@@ -88,7 +75,9 @@ type Props = {
   screen: () => void;
   saveNote: (messageIndex: number) => void;
   origin?: { threadId: string; messageIndex: number };
-  importPlan: (text: string) => void;
+  importPlan: (text: string, newBook?: boolean) => void;
+  collect: () => void;
+  example: () => void;
   suggest: () => void;
   review: () => void;
 };
@@ -106,6 +95,8 @@ export function ChatSpace({
   saveNote,
   origin,
   importPlan,
+  collect,
+  example,
   suggest,
   review,
 }: Props) {
@@ -238,6 +229,23 @@ export function ChatSpace({
     });
     return () => cancelAnimationFrame(frame);
   }, [origin]);
+  const actionRequest = useRef<{ thread: string; index: number } | undefined>(
+    undefined,
+  );
+  useLayoutEffect(() => {
+    const request = actionRequest.current;
+    if (!request) return;
+    if (request.thread !== current.id || error) {
+      actionRequest.current = undefined;
+      return;
+    }
+    const answer = messages[request.index];
+    if (!answer || waiting) return;
+    actionRequest.current = undefined;
+    if (answer.role !== "assistant") return;
+    if (answer.action === "plan") importPlan(answer.text, true);
+    if (answer.action === "note") saveNote(request.index);
+  }, [current.id, messages, waiting, error, importPlan, saveNote]);
   const priorPending = useRef("");
   useLayoutEffect(() => {
     if (
@@ -284,6 +292,11 @@ export function ChatSpace({
     toggleScope(false);
     setAway(false);
     setJump((x) => x + 1);
+    if (plan.action)
+      actionRequest.current = {
+        thread: current.id,
+        index: messages.length + 1,
+      };
     void chats.send(plan);
   }
 
@@ -327,7 +340,9 @@ export function ChatSpace({
                 {m.imageAttached && (
                   <small className="attachment-marker">
                     <Picture />
-                    已附图片 · 原图未保存
+                    {pictureFor(m)
+                      ? "已附图片 · 本次运行可存入笔记"
+                      : "已附图片 · 原图未保存"}
                   </small>
                 )}
                 <MessageBody text={m.text} />
@@ -346,10 +361,14 @@ export function ChatSpace({
                     </button>
                     <button
                       title="转为任务"
-                      onClick={() => actions.current.importPlan(m.text)}
+                      onClick={() =>
+                        actions.current.importPlan(m.text, m.action === "plan")
+                      }
                     >
                       <ListPlus />
-                      <span>转为任务</span>
+                      <span>
+                        {m.action === "plan" ? "创建计划书" : "转为任务"}
+                      </span>
                     </button>
                     <button
                       title="从这条回答创建新对话，保留之前的上下文"
@@ -398,6 +417,18 @@ export function ChatSpace({
           {folder && <span className="chat-crumb">{folder.name} /</span>}
           <ThreadActions asTitle thread={current} chats={chats} />
           <div className="spacer" />
+          {messages.some((m) => m.role === "assistant") && (
+            <button
+              className="ks-collect"
+              aria-label="整理整段对话"
+              title="本地预览整段笔记。也可发送「把本对话整理成笔记」让 AI 提炼要点"
+              disabled={waiting}
+              onClick={collect}
+            >
+              <NotebookPen />
+              <span>整段笔记</span>
+            </button>
+          )}
           {services}
           <button
             className="chat-find"
@@ -488,6 +519,10 @@ export function ChatSpace({
                   <button onClick={review}>
                     <CalendarDays />
                     复盘近七天
+                  </button>
+                  <button onClick={example} title="本机示例，不发起问答">
+                    <Play />
+                    交互笔记示例
                   </button>
                 </div>
               </div>
@@ -694,7 +729,13 @@ export function ChatSpace({
                               : "带上当前会话 " + plan.count + " 条历史"}
                       <ChevronDown />
                     </button>
-                    <small>截图仅随本次发送，不保存原图</small>
+                    <small>
+                      {plan.action === "plan"
+                        ? "回答后预览新计划书，确认后添加"
+                        : plan.action === "note"
+                          ? "AI 整理后预览笔记，确认后保存"
+                          : "截图仅本次发送，存入笔记后可保留"}
+                    </small>
                   </>
                 )}
                 {showScope && (

@@ -931,24 +931,44 @@ test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与�
 });
 
 import {
-  customReady, defaultService, petFrames, serviceArgs,
+  customReady,
+  defaultService,
+  petFrames,
+  serviceArgs,
 } from "./src/serviceConfig.ts";
 
 test("旧版问答配置不自动成为桌宠服务，密钥和模型按用途传入", () => {
-  const chat = { ...blank(), provider: "api", model: "study", endpoint: "https://study.example/chat" };
+  const chat = {
+    ...blank(),
+    provider: "api",
+    model: "study",
+    endpoint: "https://study.example/chat",
+  };
   const pet = chat.petService ?? defaultService();
   assert.equal(pet.provider, "codex");
   assert.deepEqual(serviceArgs("pet", pet, "unused"), {
-    scope: "pet", provider: "codex", endpoint: "", model: "", key: "",
+    scope: "pet",
+    provider: "codex",
+    endpoint: "",
+    model: "",
+    key: "",
   });
-  const api = { ...pet, provider: "api", model: "companion", endpoint: "https://pet.example/chat" };
+  const api = {
+    ...pet,
+    provider: "api",
+    model: "companion",
+    endpoint: "https://pet.example/chat",
+  };
   const studyArgs = serviceArgs("chat", chat, "study-sample");
   const petArgs = serviceArgs("pet", api, "pet-sample");
   assert.equal(studyArgs.model, "study");
   assert.equal(studyArgs.key, "study-sample");
   assert.equal(petArgs.endpoint, api.endpoint);
   assert.equal(petArgs.key, "pet-sample");
-  assert.equal(serviceArgs("pet", { ...api, provider: "deepseek" }, "unused").key, "");
+  assert.equal(
+    serviceArgs("pet", { ...api, provider: "deepseek" }, "unused").key,
+    "",
+  );
   assert.ok(!JSON.stringify({ ...chat, petService: api }).includes("-sample"));
 });
 
@@ -956,15 +976,152 @@ test("桌宠可分接口控制画面，切换到仅文字后不继承其他接�
   const config = { ...defaultService(), provider: "api", apiFrames: false };
   assert.equal(petFrames(config), false);
   assert.equal(petFrames({ ...config, provider: "deepseek" }), false);
-  assert.equal(petFrames({ ...config, provider: "deepseek", deepseekFrames: true }), true);
+  assert.equal(
+    petFrames({ ...config, provider: "deepseek", deepseekFrames: true }),
+    true,
+  );
   assert.equal(petFrames({ ...config, provider: "codex" }), true);
   assert.equal(customReady(config, ""), false);
-  assert.equal(customReady({ ...config, endpoint: "http://127.0.0.1:9000/v1" }, ""), true);
-  assert.equal(customReady({ ...config, endpoint: "http://pet.example" }, "test"), false);
+  assert.equal(
+    customReady({ ...config, endpoint: "http://127.0.0.1:9000/v1" }, ""),
+    true,
+  );
+  assert.equal(
+    customReady({ ...config, endpoint: "http://pet.example" }, "test"),
+    false,
+  );
   const embedded = new URL("https://pet.example/chat");
   embedded.username = "demo";
-  assert.equal(customReady({ ...config, endpoint: embedded.href }, "test"), false);
+  assert.equal(
+    customReady({ ...config, endpoint: embedded.href }, "test"),
+    false,
+  );
   embedded.username = "";
   embedded.password = "demo";
-  assert.equal(customReady({ ...config, endpoint: embedded.href }, "test"), false);
+  assert.equal(
+    customReady({ ...config, endpoint: embedded.href }, "test"),
+    false,
+  );
+});
+
+import { studyIntent } from "./src/conversations.ts";
+import {
+  collectPages,
+  pageMatches,
+  rememberPicture,
+  sequenceFrom,
+} from "./src/studyPages.ts";
+
+test("用户决定何时生成计划书或笔记，历史和模型文本不触发写入", () => {
+  assert.equal(studyIntent("帮我把本对话你的东西记录成笔记"), "note");
+  assert.equal(studyIntent("把这个计划放到我的计划书里面"), "plan");
+  assert.equal(studyIntent("请分门别类放到计划书里"), "plan");
+  assert.equal(studyIntent("请不要把它存到笔记里"), undefined);
+  assert.equal(studyIntent("帮我制定学习计划"), undefined);
+  assert.equal(studyIntent("如何创建计划书？"), undefined);
+  const turns = contextTurns([{ role: "assistant", text: "新建计划书" }]);
+  assert.equal(buildPrompt(turns, "继续", "").action, undefined);
+  assert.equal(
+    buildPrompt(turns, "帮我把本对话整理成笔记", "", false).action,
+    undefined,
+  );
+  assert.equal(
+    buildPrompt(turns, "把这个计划放到我的计划书里面", "").action,
+    "plan",
+  );
+});
+
+test("分节笔记独立保存原题与讲解，原图不进入历史、复盘或其他对话", () => {
+  const a = { role: "user", text: "错题一", imageAttached: true };
+  const b = { role: "assistant", text: "讲解甲", at: 12 };
+  const thread = {
+    id: "demo",
+    title: "",
+    messages: [
+      a,
+      b,
+      { role: "user", text: "写成笔记" },
+      { role: "assistant", text: "# 分类\n\n归纳", action: "note" },
+    ],
+  };
+  const original = "data:image/png;base64,YWJj";
+  rememberPicture(a, original);
+  const result = collectPages(thread, "2027-03-01", 3);
+  assert.equal(result.document.title, "分类");
+  assert.equal(result.document.section, "错题本");
+  assert.equal(result.text, "归纳");
+  assert.equal(result.document.pages.length, 1);
+  assert.equal(result.document.pages[0].picture, original);
+  assert.equal(
+    collectPages(structuredClone(thread), result.day).document.pages[0].missing,
+    true,
+  );
+  assert(!JSON.stringify(thread).includes(original));
+  assert(
+    !buildPrompt(contextTurns(thread.messages), "继续", "").prompt.includes(
+      original,
+    ),
+  );
+  assert(
+    !JSON.stringify(sharedNotes([result], [result.day])).includes(original),
+  );
+  thread.messages.length = 0;
+  assert(pageMatches(result.document, "讲解甲"));
+  assert.equal(result.document.pages[0].answer, "讲解甲");
+});
+test("交互演示仅解析有限的步骤数据，拒绝损坏和超长输入", () => {
+  const a = { label: "发送", detail: "讲解", from: "left" };
+  const model = {
+    title: "示意",
+    left: "甲",
+    right: "乙",
+    steps: [a, { ...a, from: "right", cells: ["已收"], status: "已完成" }],
+  };
+  assert.deepEqual(sequenceFrom(JSON.stringify(model)), model);
+  assert.equal(sequenceFrom("<script>bad()</script>"), undefined);
+  for (const steps of [
+    [a],
+    Array(41).fill(a),
+    [a, { ...a, cells: [{}] }],
+    [a, { ...a, from: "elsewhere" }],
+  ]) {
+    assert.equal(sequenceFrom(JSON.stringify({ ...model, steps })), undefined);
+  }
+});
+
+test("生成计划书时章节标题能接住其下的列表，代码示例不生成任务", () => {
+  const t =
+    "# 复习\n## 基础\n- 预习\n### 数学\n- 函数 | 30 | -\n## 训练\n- 模拟\n~~~md\n## 忽略\n~~~";
+  const rows = readTaskDraft(t, false, true).rows;
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.level]),
+    [
+      ["基础", 0],
+      ["预习", 1],
+      ["数学", 1],
+      ["函数", 2],
+      ["训练", 0],
+      ["模拟", 1],
+    ],
+  );
+  assert.equal(rows[3].minutes, "30");
+});
+test("提问时直接要求记为错题，包含当次附件", () => {
+  const q = {
+    role: "user",
+    text: "请把这道错题整理成笔记",
+    imageAttached: true,
+  };
+  rememberPicture(q, "data:image/png;base64,YWJj");
+  const t = {
+    id: "test",
+    messages: [
+      q,
+      { role: "assistant", action: "note", text: "# 求解\n\n先审题" },
+    ],
+  };
+  const n = collectPages(t, "2027-03-01", 1);
+  assert(n.document.pages[0].picture);
+  assert.equal(n.document.pages[0].question, q.text);
+  assert.equal(n.source.messageIndex, 1);
 });

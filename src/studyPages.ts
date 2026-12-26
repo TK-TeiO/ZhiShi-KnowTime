@@ -1,0 +1,177 @@
+import type { Entry } from "./model";
+import type { Message, Thread } from "./conversations";
+
+export type StudyPage = {
+  question: string;
+  answer: string;
+  picture?: string;
+  missing?: boolean;
+};
+export type StudyDocument = {
+  version: 1;
+  title: string;
+  section: string;
+  pages: StudyPage[];
+};
+
+// 消息对象只在当前运行中持有原图。序列化对话、历史上下文和复盘资料时都不包含缓存。
+const pictures = new WeakMap<Message, string>();
+export function rememberPicture(message: Message, data: string) {
+  if (
+    message.imageAttached &&
+    /^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(data)
+  )
+    pictures.set(message, data);
+}
+export const pictureFor = (m: Message) => pictures.get(m);
+export function heading(text: string) {
+  return text
+    .match(/^\s*#\s+(.+)$/m)?.[1]
+    ?.replace(/\*\*/g, "")
+    .trim()
+    .slice(0, 120);
+}
+export function collectPages(
+  thread: Thread,
+  day: string,
+  summaryIndex?: number,
+  single = false,
+): Entry | undefined {
+  const summary =
+    summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
+  if (summary && summary.role !== "assistant") return;
+  const pages: StudyPage[] = [];
+  const end =
+    summaryIndex === undefined
+      ? thread.messages.length
+      : summaryIndex + (single ? 1 : 0);
+  let source: Entry["source"], question: Message | undefined;
+  for (let i = 0; i < end; i++) {
+    const message = thread.messages[i];
+    if (message.role === "user") {
+      question = message;
+      continue;
+    }
+    if (message.role !== "assistant") continue;
+    if (
+      (single && i !== summaryIndex) ||
+      (!single && message.action === "note")
+    ) {
+      question = undefined;
+      continue;
+    }
+    const picture = question && pictureFor(question);
+    pages.push({
+      question: question?.text || "回答 " + (i + 1),
+      answer: message.text,
+      ...(picture
+        ? { picture }
+        : question?.imageAttached
+          ? { missing: true }
+          : {}),
+    });
+    source = { threadId: thread.id, messageIndex: i, at: message.at };
+    question = undefined;
+  }
+  if (!single && summary && question?.imageAttached) {
+    const picture = pictureFor(question);
+    pages.push({
+      question: question.text,
+      answer: summary.text,
+      ...(picture ? { picture } : { missing: true }),
+    });
+    source = {
+      threadId: thread.id,
+      messageIndex: summaryIndex!,
+      at: summary.at,
+    };
+  }
+  if (!pages.length) return;
+  const first = pages[0];
+  const title =
+    heading(summary?.text || "") ||
+    thread.title ||
+    first.question.split("\n")[0].slice(0, 64);
+  const text =
+    summary?.text.replace(/^\s*#\s+[^\n]+\n+/, "").trim() ||
+    pages
+      .map((p, i) => i + 1 + ". " + p.question.split("\n")[0].slice(0, 90))
+      .join("\n");
+  return {
+    id: "",
+    day,
+    kind: "知识笔记",
+    text,
+    source,
+    ...(single ? { question: first.question } : {}),
+    document: {
+      version: 1,
+      title,
+      section: pages.some((p) => /错题|做错|错因|订正/.test(p.question))
+        ? "错题本"
+        : "学习笔记",
+      pages,
+    },
+  };
+}
+export function pageMatches(doc: StudyDocument | undefined, term: string) {
+  const match = (value: string) =>
+    value.replace(/\s+/g, " ").toLowerCase().includes(term);
+  return (
+    doc &&
+    (match(doc.title) ||
+      match(doc.section) ||
+      doc.pages.some((p) => match(p.question) || match(p.answer)))
+  );
+}
+
+type Step = {
+  label: string;
+  detail: string;
+  from?: "left" | "right";
+  lost?: boolean;
+  cells?: string[];
+  status?: string;
+};
+export type Sequence = {
+  title: string;
+  left?: string;
+  right?: string;
+  steps: Step[];
+};
+export function sequenceFrom(text: string): Sequence | undefined {
+  if (text.length > 36000) return;
+  try {
+    const value = JSON.parse(text);
+    const valid = (x: unknown, limit: number) =>
+      typeof x === "string" && !!x.trim() && x.length <= limit;
+    if (
+      !valid(value?.title, 120) ||
+      !Array.isArray(value.steps) ||
+      value.steps.length < 2 ||
+      value.steps.length > 40
+    )
+      return;
+    const pair = value.left !== undefined || value.right !== undefined;
+    if (pair && !(valid(value.left, 48) && valid(value.right, 48))) return;
+    for (const step of value.steps) {
+      if (!valid(step?.label, 100) || !valid(step.detail, 650)) return;
+      if (
+        pair ? !["left", "right"].includes(step.from) : step.from !== undefined
+      )
+        return;
+      if (
+        step.cells !== undefined &&
+        (!Array.isArray(step.cells) ||
+          step.cells.length > 8 ||
+          !step.cells.every((c: unknown) => valid(c, 48)))
+      )
+        return;
+      if (step.status !== undefined && !valid(step.status, 90)) return;
+      if (step.lost !== undefined && typeof step.lost !== "boolean") return;
+    }
+    return value;
+  } catch {
+    return;
+  }
+}

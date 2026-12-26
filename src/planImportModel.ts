@@ -57,8 +57,9 @@ function parseLine(line: string, level: number) {
   return { ...row, name: trimStyle(text) };
 }
 
-export function readTaskDraft(text: string, plain = false) {
+export function readTaskDraft(text: string, plain = false, sections = false) {
   const candidates: { indent: number; content: string; marked: boolean }[] = [];
+  let headingDepth = 0;
   let fence = "",
     ignored = 0;
   for (const original of text.split(/\r\n?|\n/)) {
@@ -73,6 +74,16 @@ export function readTaskDraft(text: string, plain = false) {
     if (block) {
       fence = block[0];
       ignored++;
+      continue;
+    }
+    const heading = sections && line.match(/^(#{2,6})\s+(.+)$/);
+    if (heading) {
+      headingDepth = heading[1].length - 1;
+      candidates.push({
+        indent: (headingDepth - 1) * 2,
+        content: heading[2],
+        marked: true,
+      });
       continue;
     }
     if (/^(?:#{1,6}(?:\s|$)|>|\||[-*_]{3,}$)/.test(line)) {
@@ -93,7 +104,7 @@ export function readTaskDraft(text: string, plain = false) {
     const numbered = marker?.[0].match(/^(\d+(?:\.\d+)*)/)?.[0];
     const depth = numbered ? numbered.split(".").length - 1 : 0;
     candidates.push({
-      indent: Math.max(indent, depth * 2),
+      indent: headingDepth * 2 + Math.max(indent, depth * 2),
       content,
       marked: !!marker,
     });

@@ -34,6 +34,7 @@ export type Active = {
   since: number;
 };
 export type Entry = {
+  document?: import("./studyPages").StudyDocument;
   id: string;
   day: string;
   kind: string;

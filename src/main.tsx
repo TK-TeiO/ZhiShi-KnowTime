@@ -22,6 +22,9 @@ import {
   PenLine,
   Sparkles,
 } from "lucide-react";
+import { StudyReader } from "./StudyReader";
+import { sampleSequence } from "./StudyContent";
+import { collectPages } from "./studyPages";
 import { Notebook } from "./Notebook";
 import { PlanImport } from "./PlanImport";
 import {
@@ -82,7 +85,12 @@ import { Appearance, theme, TimerControls } from "./Controls";
 import "./workspace.css";
 import "./companions.css";
 import { ReviewStats } from "./ReviewStats";
-import { LiveCompanion, LivePetButton, usePetSpeech, PetSpeech } from "./LiveCompanion";
+import {
+  LiveCompanion,
+  LivePetButton,
+  usePetSpeech,
+  PetSpeech,
+} from "./LiveCompanion";
 import { ask, inform, PromptHost } from "./PromptHost";
 
 const isPet = location.hash === "#pet";
@@ -189,7 +197,10 @@ function App({ initial }: { initial: Data }) {
     [notice, notify] = useState(""),
     [alertId, remind] = useState(""),
     lastSlot = useRef(""),
-    [importText, prepareImport] = useState<string>(),
+    [importText, prepareImport] = useState<{
+      text: string;
+      newBook?: boolean;
+    }>(),
     [origin, locate] = useState<Entry["source"]>(),
     [modal, show] = useState(""),
     [editing, edit] = useState<Item>(),
@@ -568,18 +579,25 @@ function App({ initial }: { initial: Data }) {
     );
     go(1);
   }
-  function addTasks(items: Item[], bookId: string) {
+  function addTasks(items: Item[], bookId: string, created?: Item) {
     const current = ref.current;
     if (!items.length) return;
-    const target = current.items.find((i) => i.id === bookId && !i.parent);
-    if (!target || !current.items.some((i) => i.id === items[0].parent)) {
+    const target =
+      created ?? current.items.find((i) => i.id === bookId && !i.parent);
+    if (
+      !target ||
+      (created
+        ? current.items.some(
+            (i) => i.id === bookId || (!i.parent && i.name === created.name),
+          )
+        : !current.items.some((i) => i.id === items[0].parent))
+    ) {
       inform("计划书已变更", "请重新选择导入位置。");
       return;
     }
     patch({
-      items: [...current.items, ...items],
-      book: bookId,
-      ...(!current.active ? { task: items[0].id } : {}),
+      items: [...current.items, ...(created ? [created] : []), ...items],
+      ...(!current.active ? { book: bookId, task: items[0].id } : {}),
     });
     prepareImport(undefined);
     expand(false);
@@ -621,7 +639,9 @@ function App({ initial }: { initial: Data }) {
     go(3);
     expand(false);
     requestAnimationFrame(() => {
-      document.getElementById("pet-service")?.scrollIntoView({ block: "center" });
+      document
+        .getElementById("pet-service")
+        ?.scrollIntoView({ block: "center" });
     });
   }
   const services = {
@@ -676,7 +696,9 @@ function App({ initial }: { initial: Data }) {
           service={liveService}
           configure={configurePet}
           onActive={setLiveActive}
-          wake={() => { if (!pet) void togglePet(true); }}
+          wake={() => {
+            if (!pet) void togglePet(true);
+          }}
         />
         <div className="todayStamp">
           <span>{fullDay(today)}</span>
@@ -951,10 +973,37 @@ function App({ initial }: { initial: Data }) {
               suggest={suggest}
               origin={origin}
               saveNote={(i) => {
-                const n = noteFromAnswer(d.chat, i, today);
+                const message = chats.current.messages[i];
+                const summary = message?.action === "note";
+                const richAnswer =
+                  chats.current.messages[i - 1]?.imageAttached ||
+                  message?.text.includes("zhishi-steps");
+                const n =
+                  (summary || richAnswer
+                    ? collectPages(chats.current, today, i, !summary)
+                    : undefined) ?? noteFromAnswer(d.chat, i, today);
                 if (n) journal(n);
               }}
-              importPlan={prepareImport}
+              importPlan={(text, newBook) => prepareImport({ text, newBook })}
+              collect={() => {
+                const n = collectPages(chats.current, today);
+                if (n) journal(n);
+              }}
+              example={() =>
+                journal({
+                  id: "",
+                  day: today,
+                  kind: "知识笔记",
+                  text: sampleSequence,
+                  question: "TCP 为什么会触发快速重传？",
+                  document: {
+                    version: 1,
+                    title: "TCP · 丢包与快速重传",
+                    section: "计算机网络",
+                    pages: [],
+                  },
+                })
+              }
             />
           )}
           {page === 2 && (
@@ -1052,7 +1101,12 @@ function App({ initial }: { initial: Data }) {
                 d={petConfig}
                 busy={liveActive}
                 patch={(fields: Partial<ServiceConfig>) => {
-                  patch({ petService: { ...(ref.current.petService ?? defaultService()), ...fields } });
+                  patch({
+                    petService: {
+                      ...(ref.current.petService ?? defaultService()),
+                      ...fields,
+                    },
+                  });
                 }}
                 token={petKey}
                 setToken={setPetKey}
@@ -1160,7 +1214,15 @@ function App({ initial }: { initial: Data }) {
           </form>
         </WindowCard>
       )}
-      {modal === "journal" && (
+      {modal === "journal" && note?.document?.version === 1 && (
+        <StudyReader
+          note={note}
+          close={() => show("")}
+          save={saveEntry}
+          remove={removeEntry}
+        />
+      )}
+      {modal === "journal" && !note?.document && (
         <JournalDialog
           note={note}
           day={day}
@@ -1174,7 +1236,8 @@ function App({ initial }: { initial: Data }) {
       {importText !== undefined && (
         <PlanImport
           d={d}
-          text={importText}
+          text={importText.text}
+          newBook={importText.newBook}
           close={() => prepareImport(undefined)}
           apply={addTasks}
         />
@@ -1299,17 +1362,19 @@ function Pet() {
             <X />
           </button>
         </header>
-        {speech ? <PetSpeech voice={speech} /> : (
-        <p>
-          {reply ||
-            (info.resting
-              ? "休息一下，让眼睛看看远处吧。"
-              : info.state === "继续"
-                ? "计时已暂停，准备好再继续吧。"
-                : info.state === "暂停"
-                  ? "你在专注「" + info.name + "」，我在旁边陪你。"
-                  : "挑件最小的事，先做五分钟吧。")}
-        </p>
+        {speech ? (
+          <PetSpeech voice={speech} />
+        ) : (
+          <p>
+            {reply ||
+              (info.resting
+                ? "休息一下，让眼睛看看远处吧。"
+                : info.state === "继续"
+                  ? "计时已暂停，准备好再继续吧。"
+                  : info.state === "暂停"
+                    ? "你在专注「" + info.name + "」，我在旁边陪你。"
+                    : "挑件最小的事，先做五分钟吧。")}
+          </p>
         )}
         <div className="row">
           <b>{info.time}</b>
@@ -1317,7 +1382,12 @@ function Pet() {
             {info.state}
           </button>
           <LivePetButton text="看屏幕" />
-          <button title="打开知识问答，使用知识问答服务" onClick={() => channel.postMessage("open")}>问答</button>
+          <button
+            title="打开知识问答，使用知识问答服务"
+            onClick={() => channel.postMessage("open")}
+          >
+            问答
+          </button>
         </div>
       </div>
       <button
@@ -1378,7 +1448,11 @@ function Pet() {
             );
         }}
       >
-        <Portrait look={look} happy={!!reply || speech?.stage === "reading"} pose={info.pose} />
+        <Portrait
+          look={look}
+          happy={!!reply || speech?.stage === "reading"}
+          pose={info.pose}
+        />
       </button>
     </div>
   );

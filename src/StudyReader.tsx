@@ -1,0 +1,278 @@
+import { useLayoutEffect, useRef, useState } from "react";
+import {
+  BookOpen,
+  Check,
+  Image,
+  NotebookPen,
+  PenLine,
+  Trash2,
+  X,
+} from "lucide-react";
+import { uid, type Entry } from "./model";
+import { StudyContent } from "./StudyContent";
+import { ask } from "./PromptHost";
+
+export function StudyReader({
+  note,
+  close,
+  save,
+  remove,
+}: {
+  note: Entry;
+  close: () => void;
+  save: (n: Entry) => void;
+  remove: (n: Entry) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const [doc, setDoc] = useState(note.document!);
+  const [text, setText] = useState(note.text);
+  const [question, setQuestion] = useState(note.question || "");
+  const [index, select] = useState(-1);
+  const [editing, edit] = useState(false);
+  const [hidden, hide] = useState<number[]>([]);
+  const [large, zoom] = useState(false);
+  const page = doc.pages[index];
+  const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
+  const missing = doc.pages.filter((p) => p.missing).length;
+  const invalid =
+    !doc.title.trim() ||
+    !doc.section.trim() ||
+    !text.trim() ||
+    doc.pages.some((p) => !p.question.trim() || !p.answer.trim());
+  const changed =
+    doc !== note.document ||
+    text !== note.text ||
+    question !== (note.question || "") ||
+    !!hidden.length;
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+    zoom(false);
+  }, [index]);
+  function update(value: string, name: "question" | "answer") {
+    setDoc({
+      ...doc,
+      pages: doc.pages.map((p, i) =>
+        i === index ? { ...p, [name]: value } : p,
+      ),
+    });
+  }
+  async function cancel() {
+    if (large) {
+      zoom(false);
+      return;
+    }
+    if (
+      changed &&
+      !(await ask({
+        title: "放弃本次编辑？",
+        message: "原笔记和问答不会改变。",
+        action: "放弃修改",
+        danger: true,
+      }))
+    )
+      return;
+    close();
+  }
+  function commit() {
+    if (invalid) return;
+    const pages = doc.pages.map((p, i) =>
+      hidden.includes(i) ? { question: p.question, answer: p.answer } : p,
+    );
+    save({
+      ...note,
+      id: note.id || uid(),
+      text: text.trim(),
+      question: question.trim() || undefined,
+      document: {
+        ...doc,
+        title: doc.title.trim(),
+        section: doc.section.trim(),
+        pages,
+      },
+    });
+  }
+  return (
+    <dialog
+      className="ks-reader"
+      aria-label="知时笔记"
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        void cancel();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") e.stopPropagation();
+      }}
+    >
+      <div className="ks-shell">
+        <div className="ks-top">
+          <NotebookPen />
+          <b>知时笔记</b>
+          <span className="ks-day">{note.day}</span>
+          <span className="spacer" />
+          <button onClick={() => edit(!editing)} aria-pressed={editing}>
+            {editing ? <BookOpen /> : <PenLine />}
+            {editing ? "阅读" : "编辑"}
+          </button>
+          <button onClick={cancel} title="关闭笔记" aria-label="关闭笔记">
+            <X />
+          </button>
+        </div>
+        <div className="ks-layout">
+          <nav aria-label="笔记目录">
+            <label>
+              分区
+              <input
+                value={doc.section}
+                maxLength={36}
+                onChange={(e) => setDoc({ ...doc, section: e.target.value })}
+              />
+            </label>
+            <button
+              aria-current={index === -1 ? "page" : undefined}
+              onClick={() => select(-1)}
+            >
+              <BookOpen />
+              核心笔记
+            </button>
+            {doc.pages.length > 0 && (
+              <small>原始问答 · {doc.pages.length}</small>
+            )}
+            {doc.pages.map((p, i) => (
+              <button
+                key={i}
+                aria-current={index === i ? "page" : undefined}
+                title={p.question.slice(0, 160)}
+                onClick={() => select(i)}
+              >
+                <small>{String(i + 1).padStart(2, "0")}</small>
+                <span>{p.question}</span>
+                {p.picture && !hidden.includes(i) && <Image />}
+              </button>
+            ))}
+          </nav>
+          <div className="ks-paper" ref={body}>
+            {page ? (
+              <>
+                <small>
+                  问答 {index + 1} / {doc.pages.length}
+                </small>
+                {editing ? (
+                  <textarea
+                    className="ks-question"
+                    aria-label="原题"
+                    value={page.question}
+                    onChange={(e) => update(e.target.value, "question")}
+                  />
+                ) : (
+                  <h2>{page.question}</h2>
+                )}
+                {page.picture && (
+                  <>
+                    <label className="ks-picture">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.includes(index)}
+                        onChange={(e) =>
+                          hide(
+                            e.target.checked
+                              ? hidden.filter((i) => i !== index)
+                              : [...hidden, index],
+                          )
+                        }
+                      />
+                      保留这张原图
+                    </label>
+                    {!hidden.includes(index) && (
+                      <button
+                        className={large ? "ks-image large" : "ks-image"}
+                        title={large ? "缩小" : "查看原图"}
+                        onClick={() => zoom(!large)}
+                      >
+                        <img src={page.picture} alt="题目截图" />
+                      </button>
+                    )}
+                  </>
+                )}
+                {page.missing && (
+                  <p className="ks-muted">这次提问附过图片，原图已不可用。</p>
+                )}
+                {editing ? (
+                  <textarea
+                    aria-label="解答"
+                    value={page.answer}
+                    onChange={(e) => update(e.target.value, "answer")}
+                  />
+                ) : (
+                  <div className="nb-markdown">
+                    <StudyContent key={index} text={page.answer} />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <input
+                  className="ks-title"
+                  aria-label="笔记标题"
+                  value={doc.title}
+                  maxLength={120}
+                  placeholder="填写标题"
+                  onChange={(e) => setDoc({ ...doc, title: e.target.value })}
+                />
+                {editing ? (
+                  <>
+                    <input
+                      aria-label="自测问题"
+                      placeholder="可选，填一个自测问题"
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                    />
+                    <textarea
+                      aria-label="核心笔记正文"
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                    />
+                  </>
+                ) : (
+                  <div className="nb-markdown">
+                    <StudyContent text={text} />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <div className="ks-foot">
+          {note.id && (
+            <button
+              title="删除笔记"
+              aria-label="删除笔记"
+              onClick={() => remove(note)}
+            >
+              <Trash2 />
+            </button>
+          )}
+          <small role="status">
+            {invalid
+              ? "请补全分区、标题和正文"
+              : (included.length
+                  ? included.length + " 张截图将写入本机笔记和导出文件"
+                  : "仅在本机保存") +
+                (missing ? " · " + missing + " 张原图不可用" : "")}
+          </small>
+          <span className="spacer" />
+          <button className="primary" disabled={invalid} onClick={commit}>
+            <Check />
+            {note.id ? "保存修改" : "保存笔记"}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
