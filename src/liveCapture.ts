@@ -163,7 +163,8 @@ export class CaptureSession {
       ...audioTracks,
       ...(this.microphone?.getAudioTracks() ?? []),
     ];
-    let audio: MediaStreamTrack[] = [];
+    // 混音轨一创建就归本次会话管理，语音初始化未完成时关闭也能释放。
+    const output = (this.output = new MediaStream(track ? [track] : []));
     if (sources.length) {
       this.audio = [
         audioTracks.length ? "共享声音" : "",
@@ -175,6 +176,7 @@ export class CaptureSession {
       await ctx.resume();
       if (this.closed) return;
       const mix = ctx.createMediaStreamDestination();
+      for (const t of mix.stream.getAudioTracks()) output.addTrack(t);
       const analyser = (this.analyser = ctx.createAnalyser());
       analyser.fftSize = this.levels.length;
       for (const t of sources) {
@@ -186,7 +188,6 @@ export class CaptureSession {
       }
       // 不接扬声器，避免麦克风回放。只把混音结果接到本地视频编码器。
       analyser.connect(mix);
-      audio = mix.stream.getAudioTracks();
       this.voice = new VoiceLoop(
         ctx,
         this.service,
@@ -205,7 +206,6 @@ export class CaptureSession {
       );
       if (this.closed) return;
     }
-    this.output = new MediaStream(track ? [track, ...audio] : audio);
     if (!this.voiceOnly) {
       this.video.srcObject = this.output;
       this.video.muted = true;
