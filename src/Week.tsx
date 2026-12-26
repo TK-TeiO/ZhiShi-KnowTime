@@ -133,12 +133,15 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         { ...s, id: s.id || uid() },
       ],
     });
-    const column = axisDay(s.day, s.start);
-    if (!days.includes(column)) setAnchor(column);
     if (editing) {
+      const startDay = axisDay(s.day, s.start);
+      // 周一顶部可能是周日一项安排的后半段，保存后保留当前可见的片段。
+      const column =
+        !days.includes(startDay) && visiblePart(s, first) ? first : startDay;
+      if (!days.includes(column)) setAnchor(column);
       requestAnimationFrame(() => {
         const v = drag.viewport.current;
-        const y = at(onAxis(s, column).start);
+        const y = at(Math.max(START, onAxis(s, column).start));
         if (v && (y < v.scrollTop || y + 100 > v.scrollTop + v.clientHeight))
           v.scrollTop = Math.max(0, y - v.clientHeight / 3);
       });
@@ -466,7 +469,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         <small>
           {compare
             ? "左侧计划可以调整，右侧实际计时只读。按计划专注包含相应时段内本任务及子任务的计时。"
-            : "拖中间移动计划，拖上下边缘调整起止。点击可精确编辑，按 Esc 取消拖动。每天 04:00 至次日 04:00。"}
+            : "横拖换日期，纵拖改时间，拖上下边缘调整起止。点击可精确编辑，按 Esc 取消拖动。每天 04:00 至次日 04:00。"}
         </small>
       </div>
       {preview && (
@@ -484,6 +487,9 @@ export function Week({ d, patch, now, all, startTask }: Props) {
             {monthDay(preview.slot.day)}　{range(preview.slot)} ·{" "}
             {brief((preview.slot.end - preview.slot.start) * 60000)}
           </div>
+          {preview.dateOnly && !preview.blocked && (
+            <small>仅换日期 · 起止时刻不变</small>
+          )}
           {preview.blocked && <strong>时间冲突，松开将取消</strong>}
         </div>
       )}

@@ -16,7 +16,13 @@ import {
 } from "./weekAxis";
 
 type Drag = Gesture & { id: number; x: number; y: number; moving: boolean };
-type Preview = { slot: Slot; x: number; y: number; blocked: boolean };
+type Preview = {
+  dateOnly: boolean;
+  slot: Slot;
+  x: number;
+  y: number;
+  blocked: boolean;
+};
 
 export function useScheduleDrag(
   step: Step,
@@ -133,7 +139,13 @@ export function useScheduleDrag(
       step,
       slots,
     );
-    return { slot, x, y, blocked: conflict(slot, slots) };
+    const dateOnly =
+      g.kind === "move" &&
+      g.slot !== undefined &&
+      slot.day !== g.slot.day &&
+      slot.start === g.slot.start &&
+      slot.end === g.slot.end;
+    return { slot, x, y, dateOnly, blocked: conflict(slot, slots) };
   }
   function move(e: ReactPointerEvent<HTMLElement>) {
     const g = active.current;
@@ -148,7 +160,7 @@ export function useScheduleDrag(
     if (!g || g.id !== e.pointerId) return;
     const hit = g.moving ? target(g, e.clientX, e.clientY, false) : null;
     cancel();
-    if (!hit) return;
+    if (!hit || hit.slot === g.slot) return;
     if (hit.blocked) {
       setMessage("与已有安排重叠，本次拖动未保存。");
       return;

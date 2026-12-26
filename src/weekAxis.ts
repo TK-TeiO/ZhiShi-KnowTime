@@ -23,12 +23,10 @@ const clamp = (n: number, min: number, max: number) =>
   Math.max(min, Math.min(max, n));
 // 日历上的分钟只表示钟面位置。实际计时仍由 slotTime 使用本地时区处理。
 const dayNumber = (day: string) => Date.parse(day + "T00:00:00Z") / 86400000;
-const nextDay = (day: string) =>
-  new Date((dayNumber(day) + 1) * 86400000).toISOString().slice(0, 10);
+const shiftDay = (day: string, days: number) =>
+  new Date((dayNumber(day) + days) * 86400000).toISOString().slice(0, 10);
 export function axisDay(day: string, minute: number) {
-  return minute < START
-    ? new Date((dayNumber(day) - 1) * 86400000).toISOString().slice(0, 10)
-    : day;
+  return minute < START ? shiftDay(day, -1) : day;
 }
 export function onAxis(s: Slot, column: string) {
   const offset = (dayNumber(s.day) - dayNumber(column)) * 1440;
@@ -51,7 +49,7 @@ function normalize(
   const offset = start >= 1440 ? 1440 : 0;
   return {
     ...slot,
-    day: offset ? nextDay(column) : column,
+    day: offset ? shiftDay(column, 1) : column,
     start: start - offset,
     end: end - offset,
   };
@@ -103,6 +101,11 @@ export function place(
   const { start, end } = onAxis(s, g.originDay);
   const delta = minute - g.origin;
   if (g.kind === "move") {
+    // 横拖只平移自然日。被抓住的可能是跨 04:00 安排的任一片段。
+    if (Math.abs(delta) < step / 2) {
+      const days = dayNumber(column) - dayNumber(g.originDay);
+      return days ? { ...s, day: shiftDay(s.day, days) } : s;
+    }
     const duration = end - start;
     const at = clamp(snap(start + delta), START, FINISH - duration);
     return normalize(s, column, at, at + duration);

@@ -1125,3 +1125,62 @@ test("提问时直接要求记为错题，包含当次附件", () => {
   assert.equal(n.document.pages[0].question, q.text);
   assert.equal(n.source.messageIndex, 1);
 });
+
+test("横向换日保留非整格的精确分钟，四档刻度均容忍小幅纵向抖动", () => {
+  const day = "2028-02-28";
+  const slot = Object.freeze({ id: "p", task: "a", day, start: 557, end: 597 });
+  const g = { task: "a", kind: "move", slot, originDay: day, origin: 570 };
+  for (const step of [5, 15, 30, 60]) {
+    for (const delta of [0, -step * 0.3, step * 0.3]) {
+      const copy = place(g, "2028-02-29", 570 + delta, step, [slot]);
+      assert.deepEqual(copy, { ...slot, day: "2028-02-29" });
+      assert.equal(
+        conflict(copy, [{ ...copy, id: "other", start: 596, end: 630 }]),
+        true,
+      );
+      assert.equal(
+        conflict(copy, [{ ...copy, id: "other", start: 597, end: 630 }]),
+        false,
+      );
+    }
+  }
+  assert.deepEqual(place(g, day, 570, 60, [slot]), slot);
+  assert.deepEqual(place(g, "2028-03-01", 631, 60, [slot]), {
+    ...slot,
+    day: "2028-03-01",
+    start: 600,
+    end: 640,
+  });
+});
+test("跨凌晨四点从前半段或后半段横拖得到同一安排，跨年和深夜起始均按日期平移", () => {
+  const prev = "2026-12-31",
+    day = "2027-01-01",
+    next = "2027-01-02";
+  const s = { id: "e", task: "a", day, start: 210, end: 270 };
+  for (const step of [5, 15, 30, 60]) {
+    for (const slot of [
+      s,
+      { ...s, day: prev, start: 1365, end: 1710 },
+      { ...s, day: prev, start: 1438, end: 2878 },
+    ]) {
+      const moved = { ...slot, day: slot.day === prev ? day : next };
+      for (const [originDay, to] of [
+        [prev, day],
+        [day, next],
+      ]) {
+        const part = visiblePart(slot, originDay);
+        const origin = (part.start + part.end) / 2;
+        const g = { task: slot.task, kind: "move", originDay, origin, slot };
+        const value = place(g, to, origin, step, [slot]);
+        assert.deepEqual(value, moved);
+        assert.deepEqual(visiblePart(value, to), part);
+        assert.deepEqual(
+          place({ ...g, slot: value, originDay: to }, originDay, origin, step, [
+            value,
+          ]),
+          slot,
+        );
+      }
+    }
+  }
+});
