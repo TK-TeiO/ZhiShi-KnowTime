@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod codex_reply;
 mod deepseek;
 mod storage;
 #[cfg(windows)]
@@ -260,19 +261,7 @@ async fn run_codex(prompt: &str, image: &str) -> R<String> {
     let mut input = process.stdin.take().ok_or("无法连接 Codex")?;
     input.write_all(prompt.as_bytes()).await.map_err(err)?;
     drop(input);
-    let result = tokio::time::timeout(Duration::from_secs(150), process.wait_with_output())
-        .await
-        .map_err(|_| "回答超时，请稍后再试")?
-        .map_err(err)?;
-    if !result.status.success() {
-        return Err(cli_error(
-            &result.stderr,
-            &result.stdout,
-            result.status.code(),
-        ));
-    }
-    std::fs::read_to_string(out)
-        .map_err(|_| "Codex 已退出，但未能读取回答文件，请检查临时目录权限。".into())
+    codex_reply::receive(process, dir, &out).await
 }
 fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
     // Only interpret failure events. A user question or normal reply can contain any of these keywords.
