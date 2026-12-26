@@ -120,7 +120,12 @@ export function useScheduleDrag(
         const rect = el.getBoundingClientRect();
         return x >= rect.left && x < rect.right;
       }) as HTMLElement | undefined;
-    if (!col && !fixed) return null;
+    if (
+      !fixed &&
+      (!col ||
+        x >= col.querySelector(".wk-plan")!.getBoundingClientRect().right)
+    )
+      return null;
     const slot = place(
       g,
       fixed ? g.originDay : col!.dataset.day!,

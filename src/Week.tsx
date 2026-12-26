@@ -14,11 +14,10 @@ import {
   Play,
   Trash2,
   X,
-  Timer,
+  Columns2,
 } from "lucide-react";
 import {
   brief,
-  clock,
   date,
   pad,
   shift,
@@ -27,7 +26,8 @@ import {
   type Item,
   type Log,
 } from "./model";
-import { conflict, scheduledMs, slotTime, type Slot } from "./schedule";
+import { ActualLane, CompareBar } from "./ActualLane";
+import { conflict, compareWeek, slotTime, type Slot } from "./schedule";
 import {
   START,
   FINISH,
@@ -78,9 +78,13 @@ export function Week({ d, patch, now, all, startTask }: Props) {
   const minute = local.getHours() * 60 + local.getMinutes();
   const today = axisDay(date(local), minute);
   const [anchor, setAnchor] = useState("");
-  const [closed, setClosed] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const [detail, inspect] = useState("");
+  const [planClosed, closePlan] = useState(false);
+  const [compareClosed, closeCompare] = useState(true);
+  const closed = compare ? compareClosed : planClosed;
+  const setClosed = compare ? closeCompare : closePlan;
   const [selected, select] = useState("");
-  const [actual, setActual] = useState(true);
   const [editing, edit] = useState<Slot | null>(null);
   const tasks = useMemo(() => choices(d.items), [d.items]);
   const name = (id: string) =>
@@ -111,21 +115,10 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       Math.max(left, slotTime(s.day, s.start)),
     0,
   );
-  const weekLogs = useMemo(
-    () => all.filter((l) => l.start < right && l.end > left),
-    [all, left, right],
+  const comparison = useMemo(
+    () => (compare ? compareWeek(planned, d.items, all, left, right) : null),
+    [compare, planned, d.items, all, left, right],
   );
-  const live =
-    d.active?.since && d.active.phase !== "rest" ? d.active.task : "";
-  const matching = useMemo(() => {
-    const ids = new Set<string>();
-    let id = live;
-    while (id && !ids.has(id)) {
-      ids.add(id);
-      id = d.items.find((i) => i.id === id)?.parent || "";
-    }
-    return ids;
-  }, [live, d.items]);
   function save(s: Slot) {
     if (conflict(s, slots)) return;
     patch({
@@ -164,10 +157,6 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       v.scrollTop = target;
     });
   }
-  const matched = useMemo(
-    () => new Map(planned.map((s) => [s.id, scheduledMs(s, d.items, all)])),
-    [planned, d.items, all],
-  );
   function card(s: Slot, day: string, ghost = false) {
     const part = visiblePart(s, day);
     if (!part) return null;
@@ -183,24 +172,22 @@ export function Week({ d, patch, now, all, startTask }: Props) {
           {height >= 26 && title}
         </div>
       );
-    const ms = matched.get(s.id) ?? 0;
     const from = slotTime(s.day, s.start),
       to = slotTime(s.day, s.end);
     const current = now >= from && now < to;
-    const state =
-      ms >= to - from
-        ? "已达成"
-        : current && matching.has(s.task)
-          ? "计时中"
-          : current
-            ? "到点了"
-            : now < from
-              ? "待开始"
-              : ms
-                ? "部分完成"
-                : "未计时";
+    const duration = brief(to - from);
+    const matched = comparison?.matched.get(s.id) ?? 0;
+    const plannedInWeek = Math.max(
+      1,
+      Math.min(right, to) - Math.max(left, from),
+    );
     const desc =
-      title + " · " + range(s) + " · " + state + " · 匹配 " + brief(ms);
+      title +
+      " · " +
+      range(s) +
+      " · 计划 " +
+      duration +
+      (comparison ? " · 按计划专注 " + brief(matched) : "");
     const grip = (edge: "start" | "end") => (
       <span
         className={"wk-resize wk-" + edge + "-edge"}
@@ -215,7 +202,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         className={
           "wk-card" +
           (current ? " wk-now" : "") +
-          (ms ? " wk-hit" : "") +
+          (height < 70 ? " wk-short" : "") +
           (height < 39 ? " wk-small" : "") +
           (height < 24 ? " wk-tiny" : "") +
           (height < 15 ? " wk-sliver" : "") +
@@ -238,15 +225,16 @@ export function Week({ d, patch, now, all, startTask }: Props) {
             {!part.tail && " ↘"}
           </b>
           {height >= 39 && (
-            <span>
-              {time(s.start)}–{time(s.end)}
+            <span className="wk-range">
+              {time(s.start)}–<wbr />
+              {time(s.end)}
             </span>
           )}
-          {height >= 62 && (
-            <small>
-              {state}
-              {ms > 0 && <span>{brief(ms)}</span>}
-            </small>
+          {height >= 62 && <small className="wk-duration">{duration}</small>}
+          {compare && height >= 39 && (
+            <span className="wk-compact-duration">
+              {Math.round((to - from) / 60000)}分钟
+            </span>
           )}
         </button>
         <button
@@ -257,11 +245,11 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         >
           <Play />
         </button>
-        {height >= 39 && ms > 0 && (
+        {comparison && height >= 39 && matched > 0 && (
           <span
             className="wk-progress"
             style={{
-              width: Math.min(100, (ms / Math.max(1, to - from)) * 100) + "%",
+              width: Math.min(100, (matched / plannedInWeek) * 100) + "%",
             }}
           />
         )}
@@ -270,45 +258,13 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       </div>
     );
   }
-  function traces(day: string) {
-    if (!actual) return null;
-    const a = slotTime(day, START),
-      b = slotTime(day, FINISH);
-    const pos = (t: number) => {
-      if (t === b) return at(FINISH);
-      const local = new Date(t);
-      const m =
-        local.getHours() * 60 + local.getMinutes() + local.getSeconds() / 60;
-      return at(m < START ? m + 1440 : m);
-    };
-    return weekLogs
-      .filter((l) => l.start < b && l.end > a)
-      .map((l) => {
-        const start = Math.max(a, l.start),
-          end = Math.min(b, l.end);
-        const top = pos(start),
-          height = Math.max(4, pos(end) - top);
-        return (
-          <div
-            key={l.task + "-" + l.start}
-            className="wk-trace"
-            style={{ top: Math.min(top, at(FINISH) - 4), height }}
-            title={
-              (l.title || name(l.task)) +
-              " · " +
-              clock(start) +
-              "–" +
-              clock(end) +
-              " · " +
-              brief(end - start)
-            }
-          />
-        );
-      });
-  }
   return (
     <div
-      className={"wk" + (preview ? " wk-dragging" : "")}
+      className={
+        "wk" +
+        (compare ? " wk-comparing" : "") +
+        (preview ? " wk-dragging" : "")
+      }
       {...drag.handlers}
       style={
         { "--hour": hour + "px", "--tick": px(step) + "px" } as CSSProperties
@@ -357,14 +313,22 @@ export function Week({ d, patch, now, all, startTask }: Props) {
           ))}
         </div>
         <button
-          aria-pressed={actual}
-          onClick={() => setActual(!actual)}
-          title="右侧细条表示实际计时"
+          className="wk-toggle"
+          aria-pressed={compare}
+          onClick={() => {
+            inspect("");
+            setCompare(!compare);
+          }}
+          title={
+            compare ? "关闭对照，只显示计划" : "按时间并排对照计划和实际记录"
+          }
         >
-          <Timer />
-          实际计时
+          <Columns2 /> {compare ? "仅看计划" : "对照实际"}
         </button>
       </div>
+      {comparison && (
+        <CompareBar comparison={comparison} planned={full} detail={detail} />
+      )}
       <div className="wk-body">
         {!closed && (
           <section className="wk-tasks">
@@ -408,8 +372,16 @@ export function Week({ d, patch, now, all, startTask }: Props) {
                 className={"wk-head" + (day === today ? " wk-current" : "")}
                 title={day + " 04:00 至 " + shift(day, 1) + " 04:00"}
               >
-                周{"一二三四五六日"[i]}
-                <b>{Number(day.slice(8))}</b>
+                <span className="wk-weekday">
+                  周{"一二三四五六日"[i]}
+                  <b>{Number(day.slice(8))}</b>
+                </span>
+                {compare && (
+                  <div className="wk-subhead">
+                    <span>计划</span>
+                    <span>实际</span>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -434,42 +406,52 @@ export function Week({ d, patch, now, all, startTask }: Props) {
                 data-day={day}
                 key={day}
               >
-                <button
-                  className="wk-add"
-                  aria-label={day + " 添加安排"}
-                  onPointerDown={(e) =>
-                    drag.begin(e, "draw", selected || d.task, day)
-                  }
-                  onClick={(e) =>
-                    edit(
-                      newSlot(
-                        day,
-                        e.detail ? drag.minute(e.clientY) : 540,
-                        selected || d.task,
-                        step,
-                        slots,
-                      ),
-                    )
-                  }
-                  onPointerMove={(e) => {
-                    const m = Math.min(
-                      FINISH - step,
-                      Math.max(
-                        START,
-                        Math.floor(drag.minute(e.clientY) / step) * step,
-                      ),
-                    );
-                    e.currentTarget.style.setProperty("--pos", at(m) + "px");
-                    e.currentTarget.dataset.time =
-                      (m >= 1440 ? "次日 " : "") + time(m);
-                  }}
-                />
-                {planned.map((s) => card(s, day))}
-                {traces(day)}
+                <div className="wk-plan">
+                  <button
+                    className="wk-add"
+                    aria-label={day + " 添加安排"}
+                    onPointerDown={(e) =>
+                      drag.begin(e, "draw", selected || d.task, day)
+                    }
+                    onClick={(e) =>
+                      edit(
+                        newSlot(
+                          day,
+                          e.detail ? drag.minute(e.clientY) : 540,
+                          selected || d.task,
+                          step,
+                          slots,
+                        ),
+                      )
+                    }
+                    onPointerMove={(e) => {
+                      const m = Math.min(
+                        FINISH - step,
+                        Math.max(
+                          START,
+                          Math.floor(drag.minute(e.clientY) / step) * step,
+                        ),
+                      );
+                      e.currentTarget.style.setProperty("--pos", at(m) + "px");
+                      e.currentTarget.dataset.time =
+                        (m >= 1440 ? "次日 " : "") + time(m);
+                    }}
+                  />
+                  {planned.map((s) => card(s, day))}
+                  {preview && card(preview.slot, day, true)}
+                </div>
+                {comparison && (
+                  <ActualLane
+                    day={day}
+                    parts={comparison.parts}
+                    hour={hour}
+                    name={name}
+                    inspect={inspect}
+                  />
+                )}
                 {day === today && (
                   <div className="wk-nowline" style={{ top: nowY }} />
                 )}
-                {preview && card(preview.slot, day, true)}
               </div>
             ))}
           </div>
@@ -477,8 +459,9 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       </div>
       <div className="wk-help">
         <small>
-          拖动任务改期，拖动上下边缘调整起止时间。点击可精确编辑，按 Esc
-          取消拖动。每天 04:00 至次日 04:00。
+          {compare
+            ? "左侧计划可以调整，右侧实际计时只读。按计划专注包含相应时段内本任务及子任务的计时。"
+            : "拖中间移动计划，拖上下边缘调整起止。点击可精确编辑，按 Esc 取消拖动。每天 04:00 至次日 04:00。"}
         </small>
       </div>
       {preview && (

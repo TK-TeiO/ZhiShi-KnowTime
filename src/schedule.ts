@@ -64,9 +64,7 @@ export function logsForDay(logs: Log[], day: string): Log[] {
   return result;
 }
 
-export function scheduledMs(slot: Slot, items: Item[], logs: Log[]): number {
-  const start = slotTime(slot.day, slot.start);
-  const end = slotTime(slot.day, slot.end);
+function family(root: string, items: Item[]) {
   const children = new Map<string, string[]>();
   for (const item of items) {
     const list = children.get(item.parent);
@@ -74,13 +72,17 @@ export function scheduledMs(slot: Slot, items: Item[], logs: Log[]): number {
     else children.set(item.parent, [item.id]);
   }
   // Set 迭代包含新加入的后代，重复节点不会被反复访问。
-  const tasks = new Set([slot.task]);
+  const tasks = new Set([root]);
   for (const task of tasks) {
     for (const child of children.get(task) ?? []) tasks.add(child);
   }
-  const segments = logs
-    .filter((log) => log.end > start && log.start < end && tasks.has(log.task))
-    .sort((a, b) => a.start - b.start);
+  return tasks;
+}
+function coveredMs(
+  start: number,
+  end: number,
+  segments: { start: number; end: number }[],
+) {
   // 父任务和子任务的记录可能重叠，每一毫秒只计算一次。
   let cursor = start;
   let total = 0;
@@ -90,4 +92,83 @@ export function scheduledMs(slot: Slot, items: Item[], logs: Log[]): number {
     cursor = Math.max(cursor, right);
   }
   return total;
+}
+
+export function scheduledMs(slot: Slot, items: Item[], logs: Log[]): number {
+  const start = slotTime(slot.day, slot.start);
+  const end = slotTime(slot.day, slot.end);
+  const tasks = family(slot.task, items);
+  const segments = logs
+    .filter((log) => log.end > start && log.start < end && tasks.has(log.task))
+    .sort((a, b) => a.start - b.start);
+  return coveredMs(start, end, segments);
+}
+
+type ActualPart = {
+  log: Log;
+  start: number;
+  end: number;
+  slot?: Slot;
+  kind: "match" | "other" | "extra";
+};
+
+// 一条计时可以同时跨过多个计划边界。只拆分用于对照的显示区间，不改变计时原件。
+export function compareWeek(
+  slots: Slot[],
+  items: Item[],
+  logs: Log[],
+  left: number,
+  right: number,
+) {
+  const windows = slots
+    .map((slot) => ({
+      slot,
+      start: Math.max(left, slotTime(slot.day, slot.start)),
+      end: Math.min(right, slotTime(slot.day, slot.end)),
+      tasks: family(slot.task, items),
+    }))
+    .filter((w) => w.start < w.end)
+    .sort((a, b) => a.start - b.start);
+  const parts: ActualPart[] = [];
+  const hits = new Map<string, ActualPart[]>();
+  for (const log of logs) {
+    let at = Math.max(left, log.start);
+    const until = Math.min(right, log.end);
+    if (at >= until) continue;
+    for (const w of windows) {
+      if (w.end <= at) continue;
+      if (w.start >= until) break;
+      if (w.start > at)
+        parts.push({ log, start: at, end: w.start, kind: "extra" });
+      const part: ActualPart = {
+        log,
+        slot: w.slot,
+        start: Math.max(at, w.start),
+        end: Math.min(until, w.end),
+        kind: w.tasks.has(log.task) ? "match" : "other",
+      };
+      parts.push(part);
+      if (part.kind === "match") {
+        const group = hits.get(w.slot.id) ?? [];
+        group.push(part);
+        hits.set(w.slot.id, group);
+      }
+      at = part.end;
+      if (at >= until) break;
+    }
+    if (at < until) parts.push({ log, start: at, end: until, kind: "extra" });
+  }
+  const matched = new Map<string, number>();
+  let total = 0;
+  for (const { slot, start, end } of windows) {
+    const group = hits.get(slot.id) ?? [];
+    const ms = coveredMs(
+      start,
+      end,
+      group.sort((a, b) => a.start - b.start),
+    );
+    matched.set(slot.id, ms);
+    total += ms;
+  }
+  return { parts, matched, total };
 }

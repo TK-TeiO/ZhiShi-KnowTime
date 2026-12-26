@@ -7,6 +7,7 @@ import {
   Timer,
 } from "lucide-react";
 import { brief, clock, pad, shift, type Log } from "./model";
+import { arrange } from "./intervalLayout";
 import "./focus-week.css";
 
 type Props = {
@@ -82,36 +83,6 @@ function bandsFor(blocks: Block[], full: boolean) {
     else bands.push({ from: h, to: h + 1, visible });
   }
   return bands;
-}
-
-// 点击范围至少 16px，实际色条仍沿用原始起止位置。点击范围重合时并排分栏。
-function arrange(blocks: Block[], from: number, to: number) {
-  const height = (to - from) * HOUR;
-  const result = blocks
-    .filter((b) => b.start >= from && b.start < to)
-    .map((b) => {
-      const y = (b.start - from) * HOUR;
-      const size = (b.end - b.start) * HOUR;
-      const hit = Math.max(16, size);
-      const top = Math.max(0, Math.min(height - hit, y - (hit - size) / 2));
-      return { b, top, hit, size, offset: y - top, lane: 0, count: 1 };
-    })
-    .sort((a, b) => a.top - b.top);
-  let first = 0;
-  let edges: number[] = [];
-  function finish(last: number) {
-    for (let i = first; i < last; i++) result[i].count = edges.length;
-    edges = [];
-    first = last;
-  }
-  result.forEach((box, i) => {
-    if (edges.every((edge) => edge <= box.top + 1e-6)) finish(i);
-    const open = edges.findIndex((edge) => edge <= box.top + 1e-6);
-    box.lane = open === -1 ? edges.length : open;
-    edges[box.lane] = box.top + box.hit;
-  });
-  finish(result.length);
-  return result;
 }
 
 export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
@@ -243,7 +214,7 @@ export function FocusWeek({ day, today, all, onDay, colorFor }: Props) {
                       }
                       style={{ backgroundSize: "100% " + HOUR + "px" }}
                     >
-                      {arrange(d.blocks, from, to).map(
+                      {arrange(d.blocks, from, to, HOUR).map(
                         ({ b, top, hit, size, offset, lane, count }, i) => {
                           const label =
                             b.title + " · " + b.when + " · " + b.duration;

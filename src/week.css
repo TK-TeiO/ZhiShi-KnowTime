@@ -120,6 +120,7 @@
   user-select: none;
 }
 .wk-calendar {
+  overflow-anchor: none;
   --axis: 70px;
   position: relative;
   isolation: isolate;
@@ -265,7 +266,7 @@
 .wk-ghost {
   position: absolute;
   left: 3px;
-  right: 10px;
+  right: 3px;
   z-index: 2;
   border-radius: 7px;
   background: var(--mint);
@@ -273,9 +274,7 @@
     inset 0 0 0 1px var(--wk-rule),
     inset 3px 0 var(--green);
 }
-.wk-card.wk-hit {
-  background: color-mix(in srgb, var(--green) 17%, white);
-}
+
 .wk-card.wk-now {
   outline: 1px solid var(--green);
 }
@@ -466,15 +465,247 @@
   left: auto !important;
   right: 0;
 }
-.wk-trace {
+.wk-weekday {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.wk-plan {
   position: absolute;
-  right: 2px;
-  width: 5px;
-  border-radius: 5px;
+  inset: 0;
+}
+.wk-bar .wk-toggle {
+  border: 1px solid var(--wk-rule);
+  background: white;
+  color: var(--green);
+  font-weight: 600;
+}
+.wk-bar .wk-toggle[aria-pressed="true"] {
   background: var(--green);
-  opacity: 0.8;
+  color: white;
+  border-color: var(--green);
+}
+.wk-comparing {
+  --calendar-height: max(304px, calc(100dvh - 249px));
+}
+.wk-comparing .wk-bar {
+  margin-bottom: 4px;
+}
+.wk-summary,
+.wk-keys,
+.wk-keys span,
+.wk-ratio {
+  display: flex;
+  align-items: center;
+}
+.wk-summary {
+  height: 50px;
+  gap: 18px;
+  font-size: 12px;
+  padding: 0 3px 4px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.wk-keys {
+  gap: 14px;
+  flex: none;
+}
+.wk-keys span {
+  gap: 5px;
+  color: var(--ink);
+}
+.wk-keys i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--record);
+}
+.wk-match {
+  --record: #2769aa;
+}
+.wk-other {
+  --record: #a65b19;
+}
+.wk-extra {
+  --record: #76619e;
+}
+.wk-inspect {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wk-ratio {
+  gap: 5px;
+}
+.wk-ratio b {
+  font-weight: 650;
+  color: var(--ink);
+}
+.wk-ratio strong {
+  background: #e0edfa;
+  color: #1a5588;
+  padding: 2px 8px;
+  border-radius: 7px;
+  margin-left: 3px;
+}
+.wk-comparing .wk-heads,
+.wk-comparing .wk-tracks {
+  min-width: 994px;
+}
+.wk-comparing .wk-heads {
+  height: 65px;
+}
+.wk-comparing .wk-head {
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+}
+.wk-subhead {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+}
+.wk-subhead span {
+  color: var(--green);
+  line-height: 21px;
+}
+.wk-subhead span + span {
+  color: #2769aa;
+  border-left: 1px solid var(--edge);
+}
+.wk-comparing .wk-plan {
+  right: 50%;
+}
+.wk-comparing .wk-column,
+.wk-comparing .wk-head:not(:first-child) {
+  border-left-color: var(--wk-rule);
+}
+.wk-comparing .wk-edit {
+  padding-inline: 5px 2px;
+}
+.wk-comparing .wk-edit b {
+  font-size: 12px;
+  padding-right: 14px;
+}
+.wk-comparing .wk-edit span,
+.wk-comparing .wk-edit small {
+  font-size: 10.5px;
+}
+.wk-comparing .wk-start {
+  width: 15px;
+  height: 15px;
+  right: 2px;
+}
+.wk-comparing .wk-tiny .wk-start {
+  width: 12px;
+  height: 12px;
+}
+.wk-comparing .wk-card .wk-start {
+  opacity: 0;
+  pointer-events: none;
+}
+.wk-comparing .wk-card .wk-edit b {
+  padding-right: 0;
+}
+.wk-comparing .wk-card:is(:hover, :focus-within) .wk-edit b {
+  padding-right: 14px;
+}
+.wk-comparing .wk-card:is(:hover, :focus-within) .wk-start {
+  opacity: 1;
+  pointer-events: auto;
+}
+.wk-comparing .wk-progress {
+  background: #2769aa;
+  opacity: 0.85;
+  bottom: 0;
+}
+.wk-actual {
+  position: absolute;
+  inset: 0 0 0 50%;
+  background: rgb(55 117 187 / 3.4%);
+  border-left: 1px dashed #ccdbeb;
+}
+.wk-record {
+  position: absolute;
+  outline-offset: -1px;
+  cursor: help;
   z-index: 2;
 }
+.wk-paint {
+  position: absolute;
+  inset-inline: 2px;
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 4px 1px 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--record) 11%, white);
+  color: color-mix(in srgb, var(--record) 85%, black);
+  font-size: 10.5px;
+  line-height: 1.25;
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--record) 32%, white),
+    inset 3px 0 0 var(--record);
+}
+.wk-paint > * {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-paint b {
+  font-size: 12px;
+}
+.wk-paint small {
+  font-size: 11px;
+  color: inherit;
+  font-weight: 600;
+  margin-top: auto;
+  padding-bottom: 3px;
+}
+.wk-paint.wk-brief {
+  padding-block: 0;
+  justify-content: center;
+}
+.wk-paint.wk-mark {
+  background: var(--record);
+  padding: 0;
+  border-radius: 3px;
+  min-width: 2px;
+  box-shadow: none;
+}
+.wk-record:is(:hover, :focus-visible) .wk-paint {
+  outline: 1px solid var(--record);
+  outline-offset: -1px;
+}
+@container (max-width: 1035px) {
+  .wk-comparing .wk-heads,
+  .wk-comparing .wk-tracks {
+    min-width: 832px;
+  }
+  .wk-summary {
+    gap: 12px;
+  }
+  .wk-keys {
+    gap: 8px;
+  }
+  .wk-comparing .wk-edit span,
+  .wk-paint {
+    font-size: 10px;
+  }
+  .wk-paint {
+    padding-inline: 5px 2px;
+  }
+}
+
 .wk-nowline {
   position: absolute;
   left: 0;
@@ -587,6 +818,46 @@
   gap: 6px;
   font-size: 13px;
   cursor: pointer;
+}
+
+.wk-compact-duration {
+  display: none;
+}
+@container (max-width: 1000px) {
+  .wk-comparing .wk-edit > .wk-duration,
+  .wk-comparing .wk-paint > .wk-duration,
+  .wk-comparing .wk-short .wk-range {
+    display: none;
+  }
+  .wk-comparing .wk-edit > .wk-compact-duration,
+  .wk-comparing .wk-paint > .wk-compact-duration {
+    display: block;
+    white-space: nowrap;
+    color: inherit;
+  }
+  .wk-comparing .wk-range {
+    white-space: normal;
+    word-break: keep-all;
+    line-height: 1.16;
+  }
+
+  .wk-comparing .wk-edit span,
+  .wk-comparing .wk-paint {
+    font-size: 10px;
+    letter-spacing: -0.15px;
+  }
+  .wk-comparing .wk-edit b,
+  .wk-comparing .wk-paint b {
+    font-size: 11px;
+    letter-spacing: -0.2px;
+  }
+  .wk-comparing .wk-card {
+    left: 1.5px;
+    right: 1.5px;
+  }
+  .wk-comparing .wk-paint {
+    inset-inline: 1.5px;
+  }
 }
 @container (max-width: 905px) {
   .wk-body {

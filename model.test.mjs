@@ -5,6 +5,7 @@ import {
   newSlot,
   place,
 } from "./src/weekAxis.ts";
+import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
@@ -54,6 +55,7 @@ import {
   deadline,
 } from "./src/model.ts";
 import {
+  compareWeek,
   agendaForDay,
   calendarSlice,
   conflict,
@@ -401,4 +403,82 @@ test("跨 04:00 的旧记录分列显示，调整一端不会截断另一列的�
     place({ ...g, originDay: day, origin: 270, kind: "end" }, day, 300, 5, []),
     { ...slot, end: 300 },
   );
+});
+
+test("周历对照将跨计划的计时分段，区分子任务、其他任务和计划外", () => {
+  const day = "2027-06-07",
+    at = (m) => slotTime(day, m);
+  const items = [
+    { id: "a", parent: "" },
+    { id: "b", parent: "a" },
+    { id: "c", parent: "b" },
+    { id: "d", parent: "" },
+  ];
+  const math = { id: "m", day, start: 540, end: 600, task: "a" };
+  const reading = { id: "r", day, start: 600, end: 615, task: "d" };
+  const log = Object.freeze({
+    id: "t",
+    task: "c",
+    start: at(530),
+    end: at(620),
+  });
+  const { parts, matched, total } = compareWeek(
+    [reading, math],
+    items,
+    [log],
+    at(240),
+    at(1680),
+  );
+  assert.deepEqual(
+    parts.map((p) => [p.kind, p.start, p.end, p.slot?.id]),
+    [
+      ["extra", at(530), at(540), undefined],
+      ["match", at(540), at(600), "m"],
+      ["other", at(600), at(615), "r"],
+      ["extra", at(615), at(620), undefined],
+    ],
+  );
+  assert.equal(total, 3600000);
+  assert.equal(matched.get("m"), scheduledMs(math, items, [log]));
+  assert.equal(matched.get("r"), 0);
+  assert.ok(parts.every((p) => p.log === log));
+});
+test("对照只汇总可见周内的匹配计时，重叠计时不重复累加", () => {
+  const day = "2027-06-07",
+    at = (m) => slotTime(day, m);
+  const slot = { id: "m", day, start: 220, end: 300, task: "a" };
+  const logs = [
+    [250, 270],
+    [205, 255],
+    [300, 330],
+    [210, 215],
+  ].map(([start, end], i) => ({
+    id: String(i),
+    task: "a",
+    start: at(start),
+    end: at(end),
+  }));
+  const result = compareWeek([slot], [], logs, at(240), at(1680));
+  assert.equal(result.total, 30 * 60000);
+  assert.equal(result.parts.length, 3);
+  assert.ok(result.parts.every((p) => p.start >= at(240)));
+  assert.equal(compareWeek([], [], logs, at(240), at(1680)).total, 0);
+  assert.equal(compareWeek([slot], [], [], at(240), at(1680)).parts.length, 0);
+});
+test("相邻几秒的实际计时分别占用可见区域，长计时恢复整栏", () => {
+  const blocks = [
+    { start: 3, end: 3 + 16 / 3600 },
+    { start: 3 + 16 / 3600, end: 3 + 20 / 3600 },
+    { start: 6, end: 7 },
+  ];
+  const boxes = arrange(blocks, 0, 24, 80);
+  assert.deepEqual(
+    boxes.map((b) => [b.count, b.lane]),
+    [
+      [2, 0],
+      [2, 1],
+      [1, 0],
+    ],
+  );
+  assert.equal(boxes[2].size, 80);
 });
