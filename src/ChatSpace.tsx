@@ -217,7 +217,7 @@ export function ChatSpace({
     view(focus);
     const root = document.querySelector("#msg-" + focus + " :is(.me,.answer)");
     const el = history.current;
-    if (!root || !el || !window.CSS?.highlights) return;
+    if (!root || !el || !window.CSS?.highlights) return save();
     const needle = term.trim().toLowerCase();
     if (!needle) return;
     const marks = new Highlight();
@@ -243,6 +243,7 @@ export function ChatSpace({
       }
     }
     CSS.highlights.set("chat-match", marks);
+    save();
     return () => {
       CSS.highlights.delete("chat-match");
     };

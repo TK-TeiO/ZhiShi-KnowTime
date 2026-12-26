@@ -3,6 +3,7 @@ import type { Message } from "./conversations";
 export type ReadPosition = {
   count: number;
   top: number;
+  anchor?: { index: number; block?: number; offset: number };
   atEnd: boolean;
   unseen: boolean;
 };

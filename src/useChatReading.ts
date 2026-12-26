@@ -2,6 +2,61 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 import type { Thread } from "./conversations";
 import { readingTarget, type ReadPosition } from "./chatReading";
 
+// Messages and Markdown blocks are in reading order. Record only their
+// indices and viewport offset so switching threads retains no DOM or text.
+function firstBelow(nodes: HTMLCollection, y: number) {
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (nodes[mid].getBoundingClientRect().bottom <= y) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function anchorAt(el: HTMLElement) {
+  const rows = el.querySelector(".chat-feed")?.children;
+  if (!rows?.length) return;
+  const top = el.getBoundingClientRect().top;
+  const index = firstBelow(rows, top + 32);
+  const turn = rows[index]?.querySelector(".chat-turn");
+  if (!turn) return;
+  const offset = turn.getBoundingClientRect().top - top;
+  const blocks = turn.querySelector(".answer, .me")?.children;
+  // Keep headings at the top on explicit history jumps. Inside a long
+  // answer, pin the paragraph near the middle where search places its hit.
+  if (!blocks?.length || (offset >= -4 && !turn.classList.contains("hit")))
+    return { index, offset };
+  const block = firstBelow(blocks, top + el.clientHeight / 2 + 2);
+  const node = blocks[block];
+  if (!node) return { index, offset };
+  return { index, block, offset: node.getBoundingClientRect().top - top };
+}
+
+function restore(el: HTMLElement, saved: ReadPosition, searching: boolean) {
+  if (saved.atEnd && !searching) {
+    el.scrollTop = el.scrollHeight;
+    return;
+  }
+  const anchor = saved.anchor;
+  if (anchor) {
+    const turn = el.querySelector("#msg-" + anchor.index);
+    const node =
+      anchor.block === undefined
+        ? turn
+        : turn?.querySelector(".answer, .me")?.children[anchor.block];
+    if (node) {
+      const offset =
+        node.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      if (Math.abs(offset - anchor.offset) > 0.5)
+        el.scrollTop += offset - anchor.offset;
+      return;
+    }
+  }
+  el.scrollTop = saved.top;
+}
+
 export function useChatReading(
   history: RefObject<HTMLDivElement | null>,
   positions: Map<string, ReadPosition>,
@@ -26,7 +81,13 @@ export function useChatReading(
       !atEnd &&
       answer.getBoundingClientRect().top >=
         el.getBoundingClientRect().bottom - 26;
-    positions.set(id, { top: el.scrollTop, count, atEnd, unseen });
+    positions.set(id, {
+      top: el.scrollTop,
+      anchor: atEnd && !searching ? undefined : anchorAt(el),
+      count,
+      atEnd,
+      unseen,
+    });
     setAway(gap > 45);
     setUnseen(unseen);
   }
@@ -59,7 +120,7 @@ export function useChatReading(
     const previous = positions.get(id);
     const target = readingTarget(previous, count, last?.role);
     if (target === "restore" || target === "notify") {
-      el.scrollTop = previous?.top ?? 0;
+      if (previous) restore(el, previous, searching);
       save(target === "notify" || previous?.unseen);
     } else if (target === "answer") jumpTo(count - 1);
     else bottom();
@@ -71,10 +132,13 @@ export function useChatReading(
     // 输入框、侧栏或窗口变化时，只有本来就在末尾的读者才保持贴底。
     const observer = new ResizeObserver(() => {
       const saved = positions.get(id);
-      if (saved?.atEnd && !searching) el.scrollTop = el.scrollHeight;
+      if (saved) restore(el, saved, searching);
       save();
     });
     observer.observe(el);
+    // The transcript can grow without resizing its scroll container.
+    const feed = el.querySelector(".chat-feed");
+    if (feed) observer.observe(feed);
     return () => observer.disconnect();
   }, [id, count, searching]);
 
