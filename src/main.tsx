@@ -22,8 +22,23 @@ import {
   PenLine,
   Sparkles,
 } from "lucide-react";
-import Markdown from "react-markdown";
-import gfm from "remark-gfm";
+import { Notebook } from "./Notebook";
+import { PlanImport } from "./PlanImport";
+import {
+  StudySettings,
+  CheckIn,
+  TodayGoal,
+  JournalDialog,
+  studySummary,
+} from "./StudyTools";
+import {
+  noteFromAnswer,
+  noteOrigin,
+  sharedNotes,
+  shouldCheckIn,
+  type StudyPrefs,
+} from "./learning";
+import type { Range } from "./review";
 import {
   blank,
   call,
@@ -60,7 +75,7 @@ import { Week } from "./Week";
 import { PlanBoard } from "./PlanBoard";
 import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
-import { Appearance, theme, Dictation, TimerControls } from "./Controls";
+import { Appearance, theme, TimerControls } from "./Controls";
 import "./workspace.css";
 import "./companions.css";
 import { ReviewStats } from "./ReviewStats";
@@ -77,7 +92,6 @@ const icons = [
   Settings,
   CalendarDays,
 ];
-const kinds = ["每日总结", "每周总结", "随手记", "知识笔记"];
 const fullDay = (d: string) =>
   new Date(d + "T12:00:00").toLocaleDateString("zh-CN", {
     year: "numeric",
@@ -173,7 +187,8 @@ function App({ initial }: { initial: Data }) {
     [notice, notify] = useState(""),
     [alertId, remind] = useState(""),
     lastSlot = useRef(""),
-    noteArea = useRef<HTMLTextAreaElement>(null),
+    [importText, prepareImport] = useState<string>(),
+    [origin, locate] = useState<Entry["source"]>(),
     [modal, show] = useState(""),
     [editing, edit] = useState<Item>(),
     [parent, under] = useState(""),
@@ -249,15 +264,62 @@ function App({ initial }: { initial: Data }) {
     find(id)?.parent
       ? trail(find(id).parent) + " / " + find(id).name
       : find(id)?.name || "历史任务";
-  const days = Array.from({ length: 7 }, (_, i) => shift(day, i - 6)),
+  const days = Array.from({ length: 7 }, (_, i) =>
+      shift(chats.draft.shareUntil || day, i - 6),
+    ),
     dailyLogs = days.map(forDay),
     values = dailyLogs.map(sum);
   const [mode, pick] = useState(0);
+  useEffect(() => {
+    if (page !== 1) locate(undefined);
+  }, [page]);
+  function updateStudy(change: StudyPrefs) {
+    patch({ study: { ...ref.current.study, ...change } });
+  }
+  function openSource(n: Entry) {
+    const source = noteOrigin(ref.current.chat, n);
+    if (!source) return inform("原回答已移除", "这篇笔记仍可查看和编辑。");
+    chats.open(source.threadId);
+    locate(source);
+    expand(false);
+    go(1);
+  }
+  function writeToday() {
+    view(today);
+    journal();
+  }
+  function saveEntry(n: Entry) {
+    patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
+    view(n.day);
+    pick(n.kind === "知识笔记" ? 2 : 0);
+    show("");
+    go(2);
+    requestAnimationFrame(() =>
+      document
+        .getElementById("dailyDetails")
+        ?.scrollIntoView({ block: "start" }),
+    );
+  }
+  async function removeEntry(n: Entry) {
+    if (
+      await ask({
+        title: "删除这篇记录？",
+        subject: n.kind,
+        detail: n.day,
+        message: "删除后无法恢复这篇记录，专注计时和原对话会保留。",
+        action: "删除记录",
+        danger: true,
+      })
+    ) {
+      patch({ notes: ref.current.notes.filter((y) => y.id !== n.id) });
+      show("");
+    }
+  }
   updateStatus = report;
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 500);
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         show("");
         expand(false);
       }
@@ -499,7 +561,7 @@ function App({ initial }: { initial: Data }) {
       "请复盘截至 " +
         day +
         " 的最近七天，对照周历安排与时段内实际计时，结合计划和总结，找出一个进展和一个阻碍，再给出明天最小的行动。不要将未记录当作没努力。",
-      true,
+      day,
     );
     go(1);
   }
@@ -507,54 +569,34 @@ function App({ initial }: { initial: Data }) {
     chats.seed(
       "在「" +
         book.name +
-        "」内为我制定一个可执行的分层学习计划。每行一项，子任务每层缩进两个空格，不要添加其他解释。我的目标是：",
+        "」内为我制定一个可执行的分层学习计划。只输出 Markdown 任务列表，每行以 - 开头，子任务每层缩进两个空格。每行格式为 - 任务名 | 45分钟 | YYYY-MM-DD。时长和截止日期未知时用 - 占位，不要编造日期，不加表格、代码块或说明。我的目标是：",
     );
     go(1);
   }
-  async function importPlan(text: string) {
-    const lines = text
-      .split("\n")
-      .filter((l) => l.trim())
-      .slice(0, 60);
-    if (
-      !lines.length ||
-      !(await ask({
-        title: "将回答转为任务？",
-        icon: BookOpen,
-        subject: book.name,
-        detail: lines.slice(0, 8).join("\n"),
-        message:
-          "将前 " +
-          lines.length +
-          " 行加入这份计划书，原有任务会保留。" +
-          (lines.length > 8 ? "上方预览前 8 行。" : ""),
-        action: "添加任务",
-      }))
-    )
+  function addTasks(items: Item[], bookId: string) {
+    const current = ref.current;
+    if (!items.length) return;
+    const target = current.items.find((i) => i.id === bookId && !i.parent);
+    if (!target || !current.items.some((i) => i.id === items[0].parent)) {
+      inform("计划书已变更", "请重新选择导入位置。");
       return;
-    const stack = [book.id];
-    const items: Item[] = [];
-    for (const l of lines) {
-      let level = Math.min(stack.length - 1, Math.floor(l.search(/\S/) / 2));
-      let id = uid();
-      items.push({
-        id,
-        name:
-          l
-            .trim()
-            .replace(/^[-*#\d.、]+\s+/, "")
-            .slice(0, 120) || "新任务",
-        parent: stack[level],
-        target: 0,
-        due: "",
-        done: false,
-      });
-      stack.splice(level + 1, Infinity, id);
     }
-    patch({ items: [...ref.current.items, ...items] });
+    patch({
+      items: [...current.items, ...items],
+      book: bookId,
+      ...(!current.active ? { task: items[0].id } : {}),
+    });
+    prepareImport(undefined);
+    expand(false);
     go(0);
+    notify("已将 " + items.length + " 项任务添加到「" + target.name + "」");
   }
-  const reference = chats.draft.share
+  function rangeReview(range: Range) {
+    chats.seed(studySummary(d, all, range, now, true));
+    expand(false);
+    go(1);
+  }
+  const reference = chats.draft.shareUntil
     ? JSON.stringify({
         计划: d.items,
         周历: days.flatMap((date, i) =>
@@ -572,7 +614,7 @@ function App({ initial }: { initial: Data }) {
           秒: Math.round(values[i] / 1000),
           内容: dailyLogs[i].map((x) => x.title),
         })),
-        总结: d.notes.filter((n) => days.includes(n.day)),
+        总结: sharedNotes(d.notes, days),
       })
     : "";
   const services = {
@@ -709,6 +751,14 @@ function App({ initial }: { initial: Data }) {
               <button onClick={() => remind("")}>忽略</button>
             </div>
           )}
+          {!notice && !upcoming && !modal && shouldCheckIn(d, today, now) && (
+            <CheckIn
+              total={sum(forDay(today))}
+              write={writeToday}
+              pause={() => updateStudy({ later: Date.now() + 15 * 60000 })}
+              skip={() => updateStudy({ skipped: today, later: undefined })}
+            />
+          )}
           {page === 4 && (
             <Week d={d} patch={patch} now={now} all={all} startTask={begin} />
           )}
@@ -779,12 +829,7 @@ function App({ initial }: { initial: Data }) {
                       <Clock3 />
                       今天的足迹
                     </h2>
-                    <button
-                      onClick={() => {
-                        view(today);
-                        journal();
-                      }}
-                    >
+                    <button onClick={writeToday}>
                       <PenLine />
                       写总结
                     </button>
@@ -803,6 +848,12 @@ function App({ initial }: { initial: Data }) {
                       <b>{d.notes.filter((n) => n.day === today).length}</b>
                     </div>
                   </div>
+                  {!!d.study?.minutes && (
+                    <TodayGoal
+                      minutes={d.study.minutes}
+                      ms={sum(forDay(today))}
+                    />
+                  )}
                   {!recent.length ? (
                     <p className="empty">
                       {a
@@ -890,16 +941,21 @@ function App({ initial }: { initial: Data }) {
               screen={screen}
               review={review}
               suggest={suggest}
-              saveNote={(text) => {
-                view(today);
-                journal({ day: today, id: "", text, kind: "知识笔记" });
+              origin={origin}
+              saveNote={(i) => {
+                const n = noteFromAnswer(d.chat, i, today);
+                if (n) journal(n);
               }}
-              importPlan={importPlan}
+              importPlan={prepareImport}
             />
           )}
           {page === 2 && (
             <div className="review rv-page">
               <ReviewStats
+                schedule={d.schedule ?? []}
+                now={now}
+                busy={busy}
+                onRangeReview={rangeReview}
                 today={today}
                 day={day}
                 all={all}
@@ -909,7 +965,7 @@ function App({ initial }: { initial: Data }) {
               />
               <section className="rv-details" id="dailyDetails">
                 <header>
-                  <h2>当日明细 · {brief(values[6])}</h2>
+                  <h2>当日明细 · {brief(sum(forDay(day)))}</h2>
                   <div className="rv-daybar">
                     <button
                       aria-label="前一天"
@@ -957,60 +1013,23 @@ function App({ initial }: { initial: Data }) {
                       {brief(l.end - l.start)}
                     </div>
                   ))}
-                <div className="row tabs">
-                  {["当天", "全部记录", "知识笔记"].map((k, i) => (
-                    <button
-                      className={mode === i ? "on" : ""}
-                      key={k}
-                      onClick={() => pick(i)}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                </div>
-                {d.notes
-                  .filter((n) =>
-                    mode === 0
-                      ? n.day === day
-                      : mode === 1 || n.kind === "知识笔记",
-                  )
-                  .map((n) => (
-                    <article key={n.id}>
-                      <header>
-                        <small>
-                          {n.day}　{n.kind}
-                        </small>
-                        <button onClick={() => journal(n)}>
-                          <PenLine />
-                          编辑
-                        </button>
-                      </header>
-                      <Markdown
-                        remarkPlugins={[gfm]}
-                        components={{
-                          img: () => null,
-                          a: ({ children }) => <span>{children}</span>,
-                        }}
-                      >
-                        {n.text}
-                      </Markdown>
-                    </article>
-                  ))}
-                {!d.notes.some((n) =>
-                  mode === 0
-                    ? n.day === day
-                    : mode === 1 || n.kind === "知识笔记",
-                ) && (
-                  <p className="empty">
-                    还没有记录。写下今天完成的事，或一个没想通的问题。
-                  </p>
-                )}
+                <Notebook
+                  notes={d.notes}
+                  day={day}
+                  key={day + ":" + (d.notes[0]?.id ?? "")}
+                  mode={mode}
+                  pick={pick}
+                  journal={journal}
+                  onSource={openSource}
+                  canOpen={(n) => !!noteOrigin(d.chat, n)}
+                />
               </section>
             </div>
           )}
           {page === 3 && (
             <div className="review">
               <Appearance d={d} patch={patch} />
+              <StudySettings prefs={d.study} update={updateStudy} />
               {withPet && (
                 <CompanionSettings
                   d={d}
@@ -1124,78 +1143,23 @@ function App({ initial }: { initial: Data }) {
         </WindowCard>
       )}
       {modal === "journal" && (
-        <WindowCard title="总结与笔记" close={() => show("")}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const f = new FormData(e.currentTarget),
-                text = String(f.get("note")).trim();
-              if (!text) return;
-              const n = {
-                id: note?.id || uid(),
-                day: String(f.get("day")),
-                kind: String(f.get("kind")),
-                text,
-              };
-              patch({ notes: [n, ...d.notes.filter((y) => y.id !== n.id)] });
-              view(n.day);
-              pick(0);
-              show("");
-              go(2);
-            }}
-          >
-            <div className="row">
-              <select defaultValue={note?.kind} name="kind">
-                {kinds.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
-              <input
-                required
-                type="date"
-                name="day"
-                defaultValue={note?.day || day}
-                max={today}
-              />
-            </div>
-            <textarea
-              ref={noteArea}
-              name="note"
-              required
-              autoFocus
-              defaultValue={note?.text}
-              placeholder="完成了什么？遇到了什么困难？下一步准备怎么做？"
-            />
-            <Dictation target={noteArea} />
-            <footer>
-              {note?.id && (
-                <button
-                  className="danger"
-                  type="button"
-                  onClick={async () => {
-                    if (
-                      await ask({
-                        title: "删除这篇记录？",
-                        subject: note.kind,
-                        detail: note.day,
-                        message: "删除后无法恢复这篇记录，专注计时会保留。",
-                        action: "删除记录",
-                        danger: true,
-                      })
-                    ) {
-                      patch({ notes: d.notes.filter((y) => y.id !== note.id) });
-                      show("");
-                    }
-                  }}
-                >
-                  删除
-                </button>
-              )}
-              <div className="spacer" />
-              <button className="primary">保存记录</button>
-            </footer>
-          </form>
-        </WindowCard>
+        <JournalDialog
+          note={note}
+          day={day}
+          today={today}
+          close={() => show("")}
+          save={saveEntry}
+          remove={removeEntry}
+          summary={(range) => studySummary(d, all, range, now, false)}
+        />
+      )}
+      {importText !== undefined && (
+        <PlanImport
+          d={d}
+          text={importText}
+          close={() => prepareImport(undefined)}
+          apply={addTasks}
+        />
       )}
     </div>
   );

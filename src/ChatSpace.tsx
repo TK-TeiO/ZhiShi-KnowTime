@@ -86,7 +86,8 @@ type Props = {
   services: ReactNode;
   screenshot: (f?: File) => void;
   screen: () => void;
-  saveNote: (text: string) => void;
+  saveNote: (messageIndex: number) => void;
+  origin?: { threadId: string; messageIndex: number };
   importPlan: (text: string) => void;
   suggest: () => void;
   review: () => void;
@@ -103,12 +104,14 @@ export function ChatSpace({
   screenshot,
   screen,
   saveNote,
+  origin,
   importPlan,
   suggest,
   review,
 }: Props) {
   const { current, draft, edit, waiting, busy } = chats;
-  const { q, share, image, error, includeHistory } = draft;
+  const { q, shareUntil, image, error, includeHistory } = draft;
+  const share = !!shareUntil;
   const { messages } = current;
   const folder = chats.book.folders.find((f) => f.id === current.folder);
   const input = useRef<HTMLTextAreaElement>(null),
@@ -116,7 +119,7 @@ export function ChatSpace({
   const [finding, find] = useState(false),
     [term, search] = useState(""),
     [cursor, setCursor] = useState(0);
-  const [away, setAway] = useState(false);
+  const [away, setAway] = useState(!!origin);
   const searchBox = useRef<HTMLInputElement>(null);
   const [jump, setJump] = useState(0);
   const hits = useMemo(() => matchingMessages(current, term), [current, term]);
@@ -211,6 +214,30 @@ export function ChatSpace({
     observer.observe(el);
     return () => observer.disconnect();
   }, [away, focus]);
+  useLayoutEffect(() => {
+    if (!origin || origin.threadId !== current.id) return;
+    const el = document.getElementById("msg-" + origin.messageIndex);
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      const scroller = history.current;
+      if (!scroller) return;
+      el.scrollIntoView({
+        block: el.offsetHeight > scroller.clientHeight ? "start" : "center",
+      });
+      setAway(
+        scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 90,
+      );
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+        el.animate(
+          [
+            { backgroundColor: "var(--mint)" },
+            { backgroundColor: "transparent" },
+          ],
+          { duration: 1900 },
+        );
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [origin]);
   const priorPending = useRef("");
   useLayoutEffect(() => {
     if (
@@ -312,7 +339,7 @@ export function ChatSpace({
                   <>
                     <button
                       title="存为笔记"
-                      onClick={() => actions.current.saveNote(m.text)}
+                      onClick={() => actions.current.saveNote(i)}
                     >
                       <NotebookPen />
                       <span>存为笔记</span>
@@ -614,7 +641,9 @@ export function ChatSpace({
                       type="checkbox"
                       checked={share}
                       disabled={waiting}
-                      onChange={(e) => edit({ share: e.target.checked })}
+                      onChange={(e) =>
+                        edit({ shareUntil: e.target.checked ? days[6] : "" })
+                      }
                     />
                     附上计划、周历与七日记录
                   </label>

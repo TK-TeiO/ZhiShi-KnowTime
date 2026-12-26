@@ -1,4 +1,13 @@
-import { useState, memo } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  memo,
+} from "react";
+import type { Slot } from "./schedule";
+import { PlanReportCard } from "./PlanReportCard";
 import {
   ChartColumn,
   ChartPie,
@@ -221,12 +230,27 @@ function Breakdown({
 type Props = {
   today: string;
   day: string;
+  schedule: Slot[];
+  now: number;
+  busy: boolean;
+  onRangeReview: (range: Range) => void;
   all: Log[];
   notes: Entry[];
   items: Item[];
   onDay: (day: string, scroll?: boolean) => void;
 };
-function ReviewStatsContent({ today, day, all, notes, items, onDay }: Props) {
+function ReviewStatsContent({
+  today,
+  day,
+  all,
+  notes,
+  items,
+  onDay,
+  schedule,
+  now,
+  busy,
+  onRangeReview,
+}: Props) {
   const [mode, change] = useState<Period>("week");
   const [custom, setCustom] = useState<Range>(() => periodRange("week", today));
   const range = mode === "custom" ? custom : periodRange(mode, today);
@@ -368,6 +392,19 @@ function ReviewStatsContent({ today, day, all, notes, items, onDay }: Props) {
           />
         </div>
       )}
+      {stats && (
+        <PlanReportCard
+          key={"plan" + display(range)}
+          range={range}
+          schedule={schedule}
+          items={items}
+          all={all}
+          now={now}
+          busy={busy}
+          onRangeReview={onRangeReview}
+          onDay={onDay}
+        />
+      )}
       <FocusWeek
         today={today}
         day={day}
@@ -379,4 +416,19 @@ function ReviewStatsContent({ today, day, all, notes, items, onDay }: Props) {
   );
 }
 
-export const ReviewStats = memo(ReviewStatsContent);
+const StatsPanel = memo(ReviewStatsContent);
+const emptySchedule: Slot[] = [];
+export function ReviewStats({ schedule, now, onRangeReview, ...rest }: Props) {
+  const slots = schedule.length ? schedule : emptySchedule;
+  // 没有新计时时按分钟推进，避免主窗口每次刷新都重建统计和周历。
+  const minute = Math.floor(now / 60000);
+  const stamp = useMemo(() => now, [minute, rest.all, slots]);
+  const review = useRef(onRangeReview);
+  useLayoutEffect(() => {
+    review.current = onRangeReview;
+  }, [onRangeReview]);
+  const start = useCallback((range: Range) => review.current(range), []);
+  return (
+    <StatsPanel {...rest} schedule={slots} now={stamp} onRangeReview={start} />
+  );
+}

@@ -17,14 +17,14 @@ import {
 type Draft = {
   q: string;
   image: string;
-  share: boolean;
+  shareUntil: string;
   error: string;
   includeHistory: boolean;
 };
 const empty: Draft = {
   q: "",
   image: "",
-  share: false,
+  shareUntil: "",
   error: "",
   includeHistory: true,
 };
@@ -78,7 +78,7 @@ export function useChats(
         t.folder === folder &&
         !drafts[t.id]?.q &&
         !drafts[t.id]?.image &&
-        !drafts[t.id]?.share,
+        !drafts[t.id]?.shareUntil,
     );
     if (unused) {
       forget(unused.id);
@@ -89,12 +89,16 @@ export function useChats(
     changeBook((b) => addChat(b, created));
     return created.id;
   }
-  function seed(q: string, share = false) {
+  function seed(q: string, shareUntil = "") {
     const id =
-      current.messages.length || current.archived || draft.q || draft.image
+      current.messages.length ||
+      current.archived ||
+      draft.q ||
+      draft.image ||
+      draft.shareUntil
         ? start()
         : current.id;
-    edit({ ...empty, q, share }, id);
+    edit({ ...empty, q, shareUntil }, id);
   }
   function remove(id: string) {
     if (id === pendingId) return;

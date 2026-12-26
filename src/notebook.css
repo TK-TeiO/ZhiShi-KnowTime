@@ -1,0 +1,362 @@
+/* 当天记录与问答笔记 */
+.nb-book {
+  border-top: 1px solid var(--edge);
+  margin-top: 18px;
+  padding-top: 17px;
+  container-type: inline-size;
+}
+.nb-toolbar,
+.nb-tabs,
+.nb-search,
+.nb-meta,
+.nb-bar,
+.nb-controls,
+.nb-controls > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.nb-toolbar,
+.nb-meta,
+.nb-controls {
+  flex-wrap: wrap;
+}
+.nb-toolbar,
+.nb-meta,
+.nb-expand,
+.nb-snippet {
+  font-size: 13px;
+}
+.nb-tabs,
+.nb-search,
+.nb-toolbar select {
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  min-height: 37px;
+}
+.nb-tabs {
+  gap: 3px;
+  padding: 3px;
+  margin-right: auto;
+}
+.nb-tabs button {
+  transition: none;
+  padding: 4px 13px;
+  color: var(--muted);
+  border-radius: 8px;
+}
+.nb-tabs [aria-pressed="true"] {
+  background: var(--green);
+  color: white;
+  font-weight: 600;
+}
+.nb-search {
+  gap: 6px;
+  color: var(--muted);
+  flex: 0 1 230px;
+  padding: 0 11px;
+  background: white;
+}
+.nb-search input[type="search"] {
+  border: 0;
+  outline: none;
+  padding: 6px 0;
+  border-radius: 0;
+  color: var(--ink);
+}
+.nb-search:focus-within {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px var(--mint);
+}
+.nb-toolbar select {
+  width: auto;
+  padding: 6px 8px;
+  background: white;
+}
+.nb-start,
+.nb-again {
+  background: var(--mint);
+  color: var(--green);
+  font-weight: 600;
+}
+.nb-start {
+  min-height: 37px;
+  padding: 6px 12px;
+}
+.nb-start span {
+  background: var(--surface);
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.nb-start:hover,
+.nb-again:hover {
+  background: color-mix(in srgb, var(--green) 20%, white);
+}
+.nb-count,
+.nb-empty,
+.nb-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+.nb-count {
+  margin-top: 13px;
+}
+.nb-empty {
+  text-align: center;
+  font-size: 13px;
+  padding: 25px 0 12px;
+}
+.nb-empty button {
+  color: var(--green);
+}
+.nb-book .nb-item {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  margin-top: 10px;
+  padding: 13px 17px 15px;
+}
+.nb-meta {
+  gap: 8px;
+}
+.nb-meta button {
+  font-size: 13px;
+  color: var(--green);
+  padding: 4px 7px;
+}
+.nb-kind {
+  font-weight: 600;
+  background: var(--soft);
+  color: var(--green);
+  padding: 2px 8px;
+  border-radius: 7px;
+}
+.nb-expand,
+.nb-snippet {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 5px 0;
+  text-align: left;
+  gap: 12px;
+}
+.nb-expand {
+  font-size: 15px;
+  font-weight: 600;
+  margin-top: 5px;
+  align-items: baseline;
+}
+.nb-expand span {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.nb-expand[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.nb-snippet {
+  padding: 1px 0;
+  color: var(--muted);
+}
+.nb-snippet span,
+.nb-expand[aria-expanded="false"] span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nb-snippet b {
+  font-size: 12px;
+  font-weight: 500;
+  flex: none;
+  color: var(--green);
+}
+.nb-expand:hover,
+.nb-snippet:hover {
+  background: transparent;
+  color: var(--green);
+}
+.nb-book mark {
+  background: #ffe7aa;
+  color: #433017;
+}
+.nb-book svg,
+.nb-controls svg {
+  width: 15px;
+  height: 15px;
+}
+.nb-markdown {
+  color: var(--ink);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.nb-item .nb-markdown {
+  margin-top: 9px;
+}
+.nb-markdown p,
+.nb-markdown :is(h1, h2, h3) {
+  color: inherit;
+  display: block;
+  margin: 8px 0;
+}
+.nb-markdown :is(h1, h2, h3) {
+  font-size: 1.08em;
+  letter-spacing: 0;
+}
+.nb-markdown pre {
+  max-width: 100%;
+  overflow: auto;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+.nb-markdown table {
+  display: block;
+  overflow: auto;
+  max-width: 100%;
+  border-collapse: collapse;
+}
+.nb-markdown :is(th, td) {
+  border: 1px solid var(--edge);
+  padding: 6px 10px;
+}
+.nb-markdown :is(ol, ul) {
+  padding-left: 22px;
+}
+.nb-markdown :first-child {
+  margin-top: 0;
+}
+.nb-markdown :last-child {
+  margin-bottom: 0;
+}
+@container (max-width:780px) {
+  .nb-tabs {
+    flex: none;
+  }
+  .nb-search {
+    flex: 1 1 180px;
+  }
+  .nb-toolbar {
+    gap: 7px;
+  }
+  .nb-tabs button {
+    padding-inline: 9px;
+  }
+}
+@container (max-width:685px) {
+  .nb-search {
+    order: 4;
+    flex: 1 1 65%;
+  }
+  .nb-toolbar select {
+    order: 5;
+  }
+}
+@container (max-width:420px) {
+  .nb-book .nb-item {
+    padding: 10px;
+  }
+  .nb-toolbar select {
+    max-width: 107px;
+  }
+  .nb-meta {
+    gap: 4px;
+  }
+  .nb-start {
+    margin-left: auto;
+  }
+}
+
+/* 自测不保存，答案在揭晓后才渲染。 */
+.nb-quiz {
+  width: min(620px, 92vw);
+  padding: 0;
+  border-radius: 21px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  box-shadow: 0 20px 80px #0d242c2b;
+  overflow: hidden;
+}
+.nb-quiz::backdrop {
+  background: #10242c66;
+  backdrop-filter: blur(7px);
+}
+.nb-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 85dvh;
+}
+.nb-bar,
+.nb-controls {
+  padding: 15px 23px;
+  flex: none;
+}
+.nb-bar h2 {
+  margin-right: auto;
+  font-size: 16px;
+  flex: 1;
+}
+.nb-bar button {
+  padding: 7px;
+  color: var(--muted);
+}
+.nb-quiz progress {
+  width: 100%;
+  height: 3px;
+  border: 0;
+  background: var(--edge);
+  flex: none;
+}
+.nb-quiz progress::-webkit-progress-bar {
+  background: var(--edge);
+}
+.nb-quiz progress::-webkit-progress-value {
+  background: var(--green);
+}
+.nb-scroll {
+  padding: 28px;
+  min-height: min(215px, 38vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.nb-scroll h3 {
+  color: var(--ink);
+  font-size: 19px;
+  line-height: 1.65;
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.nb-scroll p {
+  font-size: 14px;
+}
+.nb-answer {
+  padding-top: 15px;
+  margin-top: 18px;
+  border-top: 1px solid var(--edge);
+  outline: none;
+}
+.nb-finished {
+  text-align: center;
+}
+.nb-finished svg {
+  height: 47px;
+  width: 47px;
+  color: var(--green);
+  border-radius: 50%;
+  background: var(--mint);
+  padding: 9px;
+}
+.nb-controls {
+  justify-content: space-between;
+  background: var(--soft);
+  border-top: 1px solid var(--edge);
+}
+.nb-controls > div {
+  margin-left: auto;
+}
+.nb-controls button {
+  padding: 9px 16px;
+}

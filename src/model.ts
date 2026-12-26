@@ -1,3 +1,4 @@
+import type { StudyPrefs } from "./learning";
 import type { ChatBook } from "./conversations";
 import type { Slot } from "./schedule";
 import type { Step } from "./weekAxis";
@@ -31,7 +32,14 @@ export type Active = {
   parts: number[][];
   since: number;
 };
-export type Entry = { id: string; day: string; kind: string; text: string };
+export type Entry = {
+  id: string;
+  day: string;
+  kind: string;
+  text: string;
+  question?: string;
+  source?: { threadId: string; messageIndex: number; at?: number };
+};
 export type Data = {
   items: Item[];
   book: string;
@@ -40,6 +48,7 @@ export type Data = {
   active: Active | null;
   notes: Entry[];
   chat: ChatBook;
+  study?: StudyPrefs;
   schedule?: Slot[];
   scheduleStep?: Step;
   mode?: TimerMode;

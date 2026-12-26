@@ -654,3 +654,278 @@ test("分支、置顶、归档、删除文件夹和迟到的答复不会覆盖�
   assert.equal(activeChat(book).messages.length, 0);
   assert(book.threads.some((t) => t.archived && t.id === branch.id));
 });
+
+import {
+  changeLevel,
+  importItems,
+  importLimit,
+  readTaskDraft,
+  removeRow,
+  rowError,
+} from "./src/planImportModel.ts";
+
+test("导入任务识别缩进、编号、时间与日期，仅取列表，跳过代码段和说明", () => {
+  const { rows, ignored } = readTaskDraft(
+    "下面是安排：\n1. **第一章**\n1.1 复习 | 45分钟 | 2028-2-29\n1.2 练习 | 1小时15分 | -\n    - [ ] 纠错 | - | 2028/03/01\n~~~txt\n- 代码示例\n~~~\n2. 第二章\n后续建议。",
+  );
+  assert.equal(ignored, 5);
+  assert.deepEqual(
+    rows.map((x) => x.level),
+    [0, 1, 1, 2, 0],
+  );
+  const list = importItems(rows, "book");
+  assert.deepEqual(
+    list.map((x) => x.name),
+    ["第一章", "复习", "练习", "纠错", "第二章"],
+  );
+  assert.equal(list[1].target, 45);
+  assert.equal(list[1].due, "2028-02-29");
+  assert.equal(list[2].target, 75);
+  assert.equal(list[3].due, "2028-03-01");
+  assert.deepEqual(
+    list.map((x) => x.parent),
+    ["book", list[0].id, list[0].id, list[2].id, "book"],
+  );
+  assert.equal(new Set(list.map((x) => x.id)).size, 5);
+});
+
+test("提级、缩进和删除父项时保留原有子树，其他同级任务不会被错误移入", () => {
+  const { rows } = readTaskDraft("第一章\n  阅读\n    例题\n  复习\n第二章");
+  const raised = changeLevel(rows, 1, -1);
+  assert.deepEqual(
+    raised.map((x) => x.name),
+    ["第一章", "复习", "阅读", "例题", "第二章"],
+  );
+  assert.deepEqual(
+    raised.map((x) => x.level),
+    [0, 1, 0, 1, 0],
+  );
+  assert.deepEqual(
+    changeLevel(raised, 2, 1).map((x) => x.level),
+    [0, 1, 1, 2, 0],
+  );
+  assert.deepEqual(
+    removeRow(rows, 1).map((x) => x.level),
+    [0, 1, 1, 0],
+  );
+  assert.equal(changeLevel(rows, 0, 1), rows);
+  assert.equal(changeLevel(rows, 1, 1), rows);
+});
+
+test("任务导入不静默截断，阻止无效日期、空名称和过大时长", () => {
+  const text = Array.from(
+    { length: importLimit + 1 },
+    (_, i) => "- 任务" + i,
+  ).join("\n");
+  assert.equal(readTaskDraft(text).count, importLimit + 1);
+  assert.equal(readTaskDraft(text).rows.length, 0);
+  const { rows } = readTaskDraft(
+    "- 阅读 | 30 | 2027-02-29\n- 练习 | 99999999分钟\n-  | 10分钟 | -",
+  );
+  assert(rows.every((r) => !!rowError(r)));
+  assert.throws(() => importItems(rows, "book"));
+  assert.equal(readTaskDraft("这里只是说明。").rows.length, 0);
+  assert.equal(readTaskDraft("这里只是说明。", true).rows.length, 1);
+});
+
+import { planReport } from "./src/planReport.ts";
+
+test("计划执行按子任务和原任务匹配，重叠时优先匹配，其他任务和计划外也不重复", () => {
+  const day = "2026-05-02",
+    at = (m) => slotTime(day, m);
+  const logs = [
+    [45, 100, "b"],
+    [55, 110, "b"],
+    [75, 94, "c"],
+    [85, 105, "a"],
+    [130, 145, "c"],
+    [135, 140, "b"],
+  ].map(([s, e, task], i) => ({
+    id: "l" + i,
+    start: at(s),
+    end: at(e),
+    task,
+    title: task,
+  }));
+  const report = planReport(
+    [{ id: "x", day, start: 60, end: 120, task: "a" }],
+    [
+      { id: "c", parent: "d" },
+      { id: "d", parent: "a" },
+    ],
+    logs,
+    { from: day, to: day },
+    at(180),
+  );
+  assert.equal(report.slotCount, 1);
+  assert.equal(report.missedCount, 0);
+  assert.deepEqual(
+    [
+      report.plannedMs,
+      report.elapsedMs,
+      report.matchedMs,
+      report.otherMs,
+      report.gapMs,
+      report.extraMs,
+    ].map((ms) => ms / 60000),
+    [60, 60, 30, 20, 10, 30],
+  );
+  assert.equal(
+    report.rows.reduce((a, r) => a + r.end - r.start, 0),
+    90 * 60000,
+  );
+});
+
+test("计划执行只计算已过部分，进行中或尚未开始的安排不会算漏做", () => {
+  const day = "2026-05-02",
+    at = (m) => slotTime(day, m),
+    range = { from: day, to: day };
+  const slots = [60, 120, 180].map((start) => ({
+    id: "p" + start,
+    task: "a",
+    day,
+    start,
+    end: start + 60,
+  }));
+  const wrong = [
+    { id: "l", task: "b", title: "另一任务", start: at(60), end: at(140) },
+  ];
+  const r = planReport(slots, [], wrong, range, at(150));
+  assert.deepEqual(
+    [
+      r.slotCount,
+      r.missedCount,
+      r.plannedMs / 60000,
+      r.elapsedMs / 60000,
+      r.otherMs / 60000,
+      r.gapMs / 60000,
+    ],
+    [3, 1, 180, 90, 80, 10],
+  );
+  assert(r.rows.every((row) => row.end <= at(150)));
+  assert.deepEqual(
+    r.rows.map((x) => x.missed),
+    [true, false, false],
+  );
+  assert.equal(planReport(slots, [], [], range, at(55)).rows.length, 0);
+});
+
+test("计划执行跨午夜只计所选区间，已结束整项的匹配检查包含另一日", () => {
+  const yesterday = "2026-05-01",
+    day = "2026-05-02",
+    at = (m) => slotTime(day, m);
+  const slots = [
+    { id: "p", day: yesterday, start: 1410, end: 1470, task: "a" },
+  ];
+  const logs = [
+    {
+      id: "x",
+      task: "a",
+      title: "复习",
+      start: slotTime(yesterday, 1425),
+      end: at(0),
+    },
+  ];
+  const r = planReport(slots, [], logs, { from: day, to: day }, at(60));
+  assert.equal(r.missedCount, 0);
+  assert.equal(r.gapMs, 30 * 60000);
+  assert.equal(r.matchedMs, 0);
+  assert.equal(r.rows[0].day, day);
+  const before = planReport(
+    slots,
+    [],
+    [],
+    { from: yesterday, to: yesterday },
+    at(20),
+  );
+  assert.equal(before.missedCount, 0);
+  const all = planReport(slots, [], [], { from: yesterday, to: day }, at(60));
+  assert.equal(all.missedCount, 1);
+  assert.deepEqual(
+    all.rows.map((r) => r.day),
+    [yesterday, day],
+  );
+  assert.equal(all.plannedMs, 60 * 60000);
+});
+
+test("无计划的长区间仅统计实际的计划外时间，跨日按自然日显示", () => {
+  const day = "2026-05-02";
+  const r = planReport(
+    [],
+    [],
+    [
+      {
+        id: "z",
+        task: "a",
+        title: "阅读",
+        start: slotTime(day, 1430),
+        end: slotTime(day, 1455),
+      },
+    ],
+    { from: "0001-01-01", to: "9999-12-31" },
+    slotTime(day, 1600),
+  );
+  assert.equal(r.extraMs, 25 * 60000);
+  assert.equal(r.elapsedMs, 0);
+  assert.deepEqual(
+    r.rows.map((row) => row.day),
+    [day, "2026-05-03"],
+  );
+});
+
+import {
+  progress,
+  shouldCheckIn,
+  noteOrigin,
+  noteFromAnswer,
+  sharedNotes,
+} from "./src/learning.ts";
+
+test("小数与章节号留在任务名中，带空格的层次编号可导入", () => {
+  const draft = readTaskDraft("1.5小时 整理资料\n2.3节微分");
+  assert.deepEqual(
+    draft.rows.map((r) => r.name),
+    ["1.5小时 整理资料", "2.3节微分"],
+  );
+});
+test("自测保留原问题，原对话清空、重用或删除不能跳到无关回答，分享不含内部引用", () => {
+  const day = "2026-04-17",
+    messages = [
+      { role: "user", text: "问题" },
+      { role: "assistant", text: "解答", at: 12 },
+    ];
+  const chat = { selected: "a", threads: [{ id: "a", messages }] };
+  const card = noteFromAnswer(chat, 1, day);
+  assert.equal(noteFromAnswer(chat, 0, day), undefined);
+  assert.equal(card.question, "问题");
+  assert.equal(noteOrigin(chat, card), card.source);
+  messages[1] = { role: "assistant", text: "新解答", at: 99 };
+  assert.equal(noteOrigin(chat, card), undefined);
+  assert.equal(noteOrigin({ threads: [] }, card), undefined);
+  assert.deepEqual(
+    sharedNotes([card, { day: "2026-04-01", text: "另一天" }], [day]),
+    [{ day, kind: "知识笔记", question: "问题", text: "解答" }],
+  );
+});
+test("专注目标不提前完成，达成后进度封顶", () => {
+  assert.deepEqual(progress(0, 0), { percent: 0, remaining: 0 });
+  assert.deepEqual(progress(59999, 1), { percent: 99, remaining: 1 });
+  assert.deepEqual(progress(130000, 2), { percent: 100, remaining: 0 });
+});
+test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与已有的每日总结", () => {
+  const day = "2026-04-17",
+    later = +new Date(day + "T19:00:00"),
+    study = { at: "19:00" };
+  const check = (s, updates = {}, time = later) =>
+    shouldCheckIn({ study: s, notes: [], ...updates }, day, time);
+  assert(!check(undefined));
+  assert(!check(study, {}, later - 1));
+  assert(check(study));
+  assert(!check(study, { active: {} }));
+  assert(!check({ ...study, later: later + 1 }));
+  assert(check({ ...study, later }));
+  assert(!check({ ...study, skipped: day }));
+  assert(check({ ...study, skipped: "2026-04-16" }));
+  assert(check(study, { notes: [{ day, kind: "每周总结" }] }));
+  assert(!check(study, { notes: [{ day, kind: "每日总结" }] }));
+});
