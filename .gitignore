@@ -36,3 +36,4 @@ auth.json
 .idea/
 Thumbs.db
 .DS_Store
+*.dpapi

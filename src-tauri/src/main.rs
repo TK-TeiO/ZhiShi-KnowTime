@@ -1,4 +1,6 @@
 #![windows_subsystem = "windows"]
+mod deepseek;
+mod storage;
 use base64::Engine;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -20,11 +22,7 @@ fn data_dir() -> std::io::Result<PathBuf> {
     let exe = env::current_exe()?;
     Ok(exe.with_file_name("知时数据"))
 }
-fn db(_app: &tauri::AppHandle) -> R<Connection> {
-    let dir = data_dir().map_err(err)?;
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    open(&dir.join("zhishi.sqlite3"))
-}
+pub static STORAGE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
     if !body.is_object() {
         return Err("无效数据".into());
@@ -41,12 +39,16 @@ fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
     Ok(revision + 1)
 }
 #[tauri::command]
-fn save(app: tauri::AppHandle, revision: i64, body: Value) -> R<i64> {
-    save_to(&db(&app)?, revision, body)
+fn save(revision: i64, body: Value) -> R<i64> {
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock()?;
+    save_to(&storage::db()?, revision, body)
 }
 #[tauri::command]
-fn load(app: tauri::AppHandle) -> R<Value> {
-    let (rev, s): (i64, String) = db(&app)?
+fn load() -> R<Value> {
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock()?;
+    let (rev, s): (i64, String) = storage::db()?
         .query_row("SELECT revision,body FROM journal WHERE id=1", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
@@ -118,8 +120,19 @@ async fn ask(
     if !image.is_empty() && !image.starts_with("data:image/png;base64,") {
         return Err("请选择 PNG 图片或粘贴截图".into());
     }
-    if provider == "api" {
-        let url = reqwest::Url::parse(&endpoint).map_err(|_| "请检查 API 地址")?;
+    if provider == "api" || provider == "deepseek" {
+        let official = provider == "deepseek";
+        // Never use an address supplied by the webview with a stored credential.
+        let (endpoint, model, auth) = if official {
+            (deepseek::ENDPOINT, deepseek::MODEL, deepseek::auth()?)
+        } else {
+            (
+                endpoint.as_str(),
+                model.as_str(),
+                zeroize::Zeroizing::new(key),
+            )
+        };
+        let url = reqwest::Url::parse(endpoint).map_err(|_| "请检查 API 地址")?;
         if url.scheme() != "https"
             && !(url.scheme() == "http"
                 && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
@@ -139,14 +152,17 @@ async fn ask(
         let mut r = client.post(url).json(
             &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":false}),
         );
-        if !key.is_empty() {
-            r = r.bearer_auth(key);
+        if !auth.is_empty() {
+            r = r.bearer_auth(auth.as_str());
         }
         let resp = r
             .send()
             .await
             .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
         if !resp.status().is_success() {
+            if official {
+                return Err(deepseek::http_error(resp.status().as_u16()));
+            }
             return Err(format!(
                 "API 返回 {}，请检查地址、密钥与模型。",
                 resp.status()
@@ -157,6 +173,9 @@ async fn ask(
             .as_str()
             .map(str::to_owned)
             .ok_or("请使用兼容 Chat Completions 的接口".into());
+    }
+    if provider != "codex" {
+        return Err("未知的问答服务，请重新选择。".into());
     }
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
     let dir = tempfile::tempdir_in(data_dir().map_err(err)?).map_err(err)?;
@@ -205,12 +224,35 @@ async fn ask(
         .map_err(|_| "回答超时，请稍后再试")?
         .map_err(err)?;
     if !result.status.success() {
-        return Err(
-            "Codex CLI 未完成回答。请在终端运行 codex login status 检查登录，并检查网络和额度。"
-                .into(),
-        );
+        return Err(cli_error(&result.stderr, result.status.code()));
     }
     std::fs::read_to_string(out).map_err(err)
+}
+fn cli_error(stderr: &[u8], code: Option<i32>) -> String {
+    // CLI diagnostics may include user text. Only expose known categories.
+    let diagnostic = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+    let msg = if diagnostic.contains("usage_limit_reached")
+        || diagnostic.contains("usage limit")
+        || diagnostic.contains("quota exceeded")
+    {
+        "当前账号用量已达上限，请检查用量或切换问答服务。"
+    } else if diagnostic.contains("unauthorized")
+        || diagnostic.contains("not logged in")
+        || diagnostic.contains("token expired")
+    {
+        "登录验证未通过，请在终端检查 codex login status。"
+    } else if diagnostic.contains("unexpected argument") || diagnostic.contains("unknown feature") {
+        "本机版本不支持当前启动参数，请检查 CLI 版本。"
+    } else if diagnostic.contains("error sending request")
+        || diagnostic.contains("connection refused")
+    {
+        "连接失败，请检查网络。"
+    } else if diagnostic.contains("rate limit") || diagnostic.contains("too many requests") {
+        "请求过于频繁，请稍后再试。"
+    } else {
+        "本次请求失败，请检查 CLI 登录、网络和用量，或在设置中选择其他服务。"
+    };
+    format!("Codex CLI（退出码 {}）{msg}", code.unwrap_or(-1))
 }
 fn main() {
     tauri::Builder::default()
@@ -219,7 +261,14 @@ fn main() {
             load,
             companion,
             ask,
-            codex_found
+            codex_found,
+            deepseek::deepseek_status,
+            deepseek::verify_deepseek,
+            deepseek::remove_deepseek,
+            storage::storage_info,
+            storage::open_storage,
+            storage::choose_storage,
+            storage::change_storage
         ])
         .setup(|app| {
             let dir = data_dir()?;

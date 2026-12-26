@@ -982,3 +982,86 @@ article th {
 .chat {
   overflow: auto;
 }
+.review .configLine,
+.review .keyForm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.configLine code {
+  color: var(--muted);
+  font-size: 13px;
+}
+.configLine b {
+  color: var(--green);
+  background: #eaf4ed;
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 13px;
+}
+.review label.secretInput {
+  position: relative;
+  margin: 0;
+  flex: 1;
+  min-width: 210px;
+}
+.review .secretInput input {
+  padding-left: 36px;
+  margin: 0;
+}
+.secretInput svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 12px;
+  color: var(--muted);
+}
+.review .keyForm {
+  margin: 14px 0 9px;
+}
+.review .storagePath {
+  margin: 14px 0;
+  background: #f6f8f5;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.storagePath code {
+  display: block;
+  white-space: pre-wrap;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  user-select: text;
+}
+.storagePrefs h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.storagePrefs .secondary {
+  background: var(--mint);
+  color: var(--green);
+}
+.storagePrefs .row {
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.review .settingError,
+.review .settingOk {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review .settingError {
+  background: #fff1e9;
+  color: #a3371e;
+}
+.review .settingOk {
+  background: var(--mint);
+  color: var(--green);
+}

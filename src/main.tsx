@@ -13,7 +13,6 @@ import {
   Circle,
   CheckCircle2,
   Clock3,
-  Download,
   FileText,
   Hourglass,
   MessageCircle,
@@ -53,6 +52,7 @@ import {
 import type { Data, Item, Entry, Message } from "./model";
 import { Hills } from "./Art";
 import { Deepseek } from "./Deepseek";
+import { DeepseekSettings, StorageSettings } from "./SettingsPanels";
 import "./style.css";
 
 const withPet = import.meta.env.MODE !== "lite";
@@ -121,6 +121,12 @@ function WindowCard({
       </section>
     </div>
   );
+}
+async function readyForMigration() {
+  await queue;
+  if (blocked || pending)
+    throw Error("仍有记录未保存，请确认保存状态再更改位置。");
+  return revision;
 }
 function download(data: Data) {
   const a = document.createElement("a");
@@ -509,7 +515,7 @@ function App({ initial }: { initial: Data }) {
         provider: d.provider,
         model: d.model,
         endpoint: d.endpoint,
-        key: apiKey,
+        key: d.provider === "api" ? apiKey : "",
         prompt,
         image,
       });
@@ -806,7 +812,11 @@ function App({ initial }: { initial: Data }) {
                 学习伙伴
               </h2>
               <button onClick={() => go(3)}>
-                {d.provider === "api" ? d.model : "Codex CLI"}
+                {d.provider === "deepseek"
+                  ? "DeepSeek · Flash"
+                  : d.provider === "api"
+                    ? d.model
+                    : "Codex CLI"}
                 <Settings />
               </button>
               <button
@@ -1074,18 +1084,23 @@ function App({ initial }: { initial: Data }) {
               <h2>问答服务</h2>
               <p>由你选择回答问题的助手。计时和记录可以离线使用。</p>
               <div className="row tabs">
-                {["codex", "api"].map((p, i) => (
+                {["codex", "deepseek", "api"].map((p, i) => (
                   <button
                     key={p}
                     className={d.provider === p ? "on" : ""}
                     disabled={busy}
-                    onClick={() => patch({ provider: p })}
+                    onClick={() => {
+                      fail("");
+                      patch({ provider: p });
+                    }}
                   >
-                    {i ? "自定义 API" : "本机 Codex"}
+                    {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
                   </button>
                 ))}
               </div>
-              {d.provider === "codex" ? (
+              {d.provider === "deepseek" ? (
+                <DeepseekSettings busy={busy} />
+              ) : d.provider === "codex" ? (
                 <p>
                   {found
                     ? "已找到 Codex CLI。"
@@ -1128,6 +1143,10 @@ function App({ initial }: { initial: Data }) {
                 </>
               )}
             </section>
+            <StorageSettings
+              ready={readyForMigration}
+              download={() => download(d)}
+            />
             {withPet && (
               <section>
                 <h2>桌面伙伴 · deepseek1号机</h2>
@@ -1151,19 +1170,6 @@ function App({ initial }: { initial: Data }) {
                 </button>
               </section>
             )}
-            <section>
-              <h2>本地记录</h2>
-              <p>
-                {native
-                  ? "记录保存在程序旁的「知时数据」文件夹中，移动程序时请一并保留。"
-                  : "当前为预览环境，记录保存在此浏览器中。"}
-                导出包含任务、计时、手记和问答，不包含 API 密钥。
-              </p>
-              <button onClick={() => download(d)}>
-                <Download />
-                导出 JSON 备份
-              </button>
-            </section>
           </div>
         )}
       </main>
