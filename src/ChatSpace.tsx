@@ -24,6 +24,7 @@ import {
   Search,
   Sparkles,
   SquarePen,
+  Square,
   X,
   ListPlus,
   MessagesSquare,
@@ -33,12 +34,46 @@ import { StudyContent as MessageBody } from "./StudyContent";
 import { pictureFor } from "./studyPages";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
 import { buildPrompt, matchingMessages } from "./conversations";
-import type { Chats } from "./useChats";
+import type { Chats, Pending } from "./useChats";
 import { brief, clock, date } from "./model";
 import { inform } from "./PromptHost";
 import { QuestionMap } from "./QuestionMap";
 import { useChatReading } from "./useChatReading";
 import "./chat.css";
+
+const stageLabels = {
+  starting: "正在启动",
+  waiting: "正在等待回答",
+  reconnecting: "正在重新连接",
+  finishing: "正在核对回答",
+};
+function ReplyStatus({ request }: { request: Pending }) {
+  const elapsed = Math.max(
+    0,
+    Math.floor((Date.now() - request.started) / 1000),
+  );
+  const label = request.stopping
+    ? "正在停止"
+    : request.stage
+      ? stageLabels[request.stage]
+      : request.requestId !== undefined
+        ? "正在准备"
+        : "正在回答";
+  return (
+    <div className="chat-wait">
+      <span role="status">
+        <Sparkles />
+        <span className="chat-model" title={request.label}>
+          {request.label}
+        </span>
+        {label}…
+      </span>
+      <time title="已等待时间">
+        {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+      </time>
+    </div>
+  );
+}
 
 function CopyMessage({ text }: { text: string }) {
   const [done, set] = useState(false);
@@ -244,7 +279,11 @@ export function ChatSpace({
       return;
     }
     const answer = messages[request.index];
-    if (!answer || waiting) return;
+    if (waiting) return;
+    if (!answer) {
+      actionRequest.current = undefined;
+      return;
+    }
     actionRequest.current = undefined;
     // 用户等候时可能已翻到别处，保留回答下方的手动入口。
     if (answer.role !== "assistant" || away || finding) return;
@@ -551,15 +590,7 @@ export function ChatSpace({
             ) : (
               <div className="chat-feed">
                 {transcript}
-                {waiting && (
-                  <div className="chat-wait" role="status">
-                    <Sparkles />
-                    <span className="chat-model" title={answering}>
-                      {answering}
-                    </span>
-                    正在回答…
-                  </div>
-                )}
+                {answering && <ReplyStatus request={answering} />}
               </div>
             )}
           </div>
@@ -717,23 +748,43 @@ export function ChatSpace({
                     附上计划、周历与七日记录
                   </label>
                   <div className="spacer" />
-                  <button
-                    className="primary chat-send"
-                    aria-keyshortcuts="Enter"
-                    title="发送 (Enter)"
-                    aria-label="发送"
-                    disabled={
-                      waiting || !q.trim() || plan.tooLarge || noNoteContext
-                    }
-                    onClick={send}
-                  >
-                    <ArrowUp />
-                  </button>
+                  {answering?.requestId !== undefined ? (
+                    <button
+                      type="button"
+                      className="primary chat-stop"
+                      title="停止本次回答，保留问题和附件"
+                      aria-label="停止本次回答"
+                      disabled={answering.stopping}
+                      onClick={chats.stop}
+                    >
+                      <Square fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      className="primary chat-send"
+                      aria-keyshortcuts="Enter"
+                      title="发送 (Enter)"
+                      aria-label="发送"
+                      disabled={
+                        waiting || !q.trim() || plan.tooLarge || noNoteContext
+                      }
+                      onClick={send}
+                    >
+                      <ArrowUp />
+                    </button>
+                  )}
                 </div>
               </div>
               <div className="context-line">
                 {waiting ? (
-                  <span role="status">切换模型仅对下一条提问生效</span>
+                  <span role="status">
+                    {answering?.stopFailed
+                      ? "暂未停止，请再点一次停止按钮"
+                      : answering?.requestId !== undefined &&
+                          Date.now() - answering.started >= 30000
+                        ? "可切到其他对话继续使用 · 最长等待 15 分钟"
+                        : "切换模型仅对下一条提问生效"}
+                  </span>
                 ) : plan.tooLarge ? (
                   <span className="thread-error">
                     本次问题或资料过长，请精简文字或取消附加资料。

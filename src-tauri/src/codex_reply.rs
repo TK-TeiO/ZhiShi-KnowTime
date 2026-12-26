@@ -1,16 +1,91 @@
-//! Know when a single ephemeral Codex turn is safe to display, separately from process shutdown.
+//! A single Codex turn owns its process, pipes, cancellation and temporary files.
 use super::{cli_error, err, R};
+use futures_util::future::{try_join4, AbortHandle, AbortRegistration, Abortable};
 use serde_json::Value;
-use std::{path::Path, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        LazyLock, Mutex,
+    },
+    time::Duration,
+};
 use tokio::{
-    io::{AsyncBufReadExt, BufReader},
-    process::Child,
-    time::{timeout_at, Instant},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdout},
+    sync::oneshot,
 };
 
-const TIMEOUT: &str = "回答超时，请稍后再试";
 const NO_FILE: &str = "Codex 已退出，但未能读取回答文件，请检查临时目录权限。";
+const CHAT_LIMIT: Duration = Duration::from_secs(15 * 60);
+const SHORT_LIMIT: Duration = Duration::from_secs(150);
+const CANCELLED: &str = "codex_cancelled";
 
+// Only channel ids and stop handles live here. Each chat gets a new channel.
+static ACTIVE: LazyLock<Mutex<HashMap<u32, AbortHandle>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn stop(id: u32) -> bool {
+    let Ok(active) = ACTIVE.lock() else {
+        return false;
+    };
+    let Some(handle) = active.get(&id) else {
+        return false;
+    };
+    handle.abort();
+    true
+}
+
+pub(super) struct Request {
+    id: Option<u32>,
+    limit: Duration,
+    progress: Box<dyn Fn(&'static str) + Send + Sync>,
+    cancel: Option<AbortRegistration>,
+}
+
+impl Request {
+    pub(super) fn short() -> Self {
+        Self {
+            id: None,
+            limit: SHORT_LIMIT,
+            progress: Box::new(|_| {}),
+            cancel: None,
+        }
+    }
+
+    pub(super) fn chat(
+        id: u32,
+        progress: impl Fn(&'static str) + Send + Sync + 'static,
+    ) -> R<Self> {
+        let (handle, cancel) = AbortHandle::new_pair();
+        {
+            let mut active = ACTIVE.lock().map_err(|_| "无法登记问答请求")?;
+            if active.contains_key(&id) {
+                return Err("请求已在进行中".into());
+            }
+            active.insert(id, handle);
+        }
+        let request = Self {
+            id: Some(id),
+            limit: CHAT_LIMIT,
+            progress: Box::new(progress),
+            cancel: Some(cancel),
+        };
+        (request.progress)("starting");
+        Ok(request)
+    }
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        if let Some(id) = self.id {
+            if let Ok(mut active) = ACTIVE.lock() {
+                active.remove(&id);
+            }
+        }
+    }
+}
 #[derive(Default)]
 struct Turn {
     answer: Option<String>,
@@ -21,10 +96,13 @@ struct Turn {
 impl Turn {
     // The CLI can emit intermediate messages. Only the last message of a
     // successful turn is a candidate, and the -o file must independently agree.
-    fn event(&mut self, line: &[u8]) -> Option<String> {
+    fn event(&mut self, line: &[u8], notify: &dyn Fn(&'static str)) -> Option<String> {
         let event = serde_json::from_slice::<Value>(line).ok()?;
         match event["type"].as_str()? {
-            "turn.started" => self.answer = None,
+            "turn.started" => {
+                self.answer = None;
+                notify("waiting");
+            }
             "item.completed" if event["item"]["type"] == "agent_message" => {
                 let item = &event["item"];
                 self.answer = item["text"]
@@ -36,11 +114,19 @@ impl Turn {
             "turn.failed" | "error" => {
                 self.answer = None;
                 self.failed |= event["type"] == "turn.failed";
+                if !self.failed
+                    && event["message"]
+                        .as_str()
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("reconnect"))
+                {
+                    notify("reconnecting");
+                }
                 self.errors.extend_from_slice(line);
                 self.errors.push(b'\n');
             }
             "turn.completed" if !event["error"].is_null() => self.failed = true,
             "turn.completed" if !self.failed => {
+                notify("finishing");
                 return self.answer.take();
             }
             _ => {}
@@ -49,79 +135,114 @@ impl Turn {
     }
 }
 
-pub(super) async fn receive(mut child: Child, dir: tempfile::TempDir, out: &Path) -> R<String> {
-    let deadline = Instant::now() + Duration::from_secs(150);
-    let stdout = child.stdout.take().ok_or("无法读取 Codex 输出")?;
+type Reply = Option<oneshot::Sender<R<String>>>;
+
+async fn read_events(
+    stdout: ChildStdout,
+    out: &Path,
+    request: &Request,
+    exited: &AtomicBool,
+    reply: &mut Reply,
+) -> std::io::Result<Turn> {
     let mut stream = BufReader::new(stdout);
-    // wait_with_output still drains stderr concurrently. Both readers and the
-    // background cleanup share one deadline, including when a pipe stays open.
-    let exit = tokio::spawn(timeout_at(deadline, child.wait_with_output()));
     let mut turn = Turn::default();
     let mut line = Vec::new();
     loop {
         line.clear();
-        if timeout_at(deadline, stream.read_until(b'\n', &mut line))
-            .await
-            .map_err(|_| TIMEOUT)?
-            .map_err(err)?
-            == 0
-        {
+        if stream.read_until(b'\n', &mut line).await? == 0 {
             break;
         }
-        let Some(expected) = turn.event(&line) else {
+        let Some(expected) = turn.event(&line, &*request.progress) else {
             continue;
         };
-        // The CLI can create an empty output file before the turn, then write
-        // the answer a few milliseconds after emitting turn.completed.
+        // The output file may be empty for a few milliseconds after turn.completed.
         for ms in [0, 10, 20, 40, 80] {
-            if exit.is_finished() {
+            if exited.load(Ordering::Acquire) {
                 break;
             }
             if ms > 0 {
-                timeout_at(deadline, tokio::time::sleep(Duration::from_millis(ms)))
-                    .await
-                    .map_err(|_| TIMEOUT)?;
+                tokio::time::sleep(Duration::from_millis(ms)).await;
             }
             if !std::fs::read_to_string(out).is_ok_and(|s| s == expected) {
                 continue;
             }
-            if exit.is_finished() {
+            if exited.load(Ordering::Acquire) {
                 break;
             }
-            // No other process needs the screenshot after the turn. Windows
-            // may still hold the working directory open until the CLI exits.
-            let _ = std::fs::remove_file(dir.path().join("clip.png"));
+            let _ = std::fs::remove_file(out.with_file_name("clip.png"));
             let _ = std::fs::remove_file(out);
-            tokio::spawn(async move {
-                let _ = timeout_at(
-                    deadline,
-                    tokio::io::copy(&mut stream, &mut tokio::io::sink()),
-                )
-                .await;
-                let _ = exit.await;
-                drop(dir);
-            });
-            return Ok(expected);
+            if let Some(tx) = reply.take() {
+                let _ = tx.send(Ok(expected));
+            }
+            tokio::io::copy(&mut stream, &mut tokio::io::sink()).await?;
+            return Ok(turn);
         }
     }
-
-    // Older CLI or a different output format: retain the original exit and
-    // final-file checks, never guess at an answer from incomplete events.
-    let result = exit
-        .await
-        .map_err(err)?
-        .map_err(|_| TIMEOUT)?
-        .map_err(err)?;
-    if !result.status.success() || turn.failed {
-        return Err(cli_error(
-            &result.stderr,
-            &turn.errors,
-            result.status.code(),
-        ));
-    }
-    std::fs::read_to_string(out).map_err(|_| NO_FILE.into())
+    Ok(turn)
 }
 
+pub(super) async fn receive(
+    mut child: Child,
+    dir: tempfile::TempDir,
+    prompt: String,
+    mut request: Request,
+) -> R<String> {
+    let stdout = child.stdout.take().ok_or("无法读取 Codex 输出")?;
+    let mut stderr = child.stderr.take().ok_or("无法读取 Codex 状态")?;
+    let mut stdin = child.stdin.take().ok_or("无法连接 Codex")?;
+    let out = dir.path().join("answer.txt");
+    let (tx, rx) = oneshot::channel();
+    // Keep one owner of the child through cancellation, timeout and cleanup.
+    // The response can reach the UI before process shutdown, but never twice.
+    tokio::spawn(async move {
+        let mut reply = Some(tx);
+        let mut errors = Vec::new();
+        let exited = AtomicBool::new(false);
+        let cancel = request
+            .cancel
+            .take()
+            .unwrap_or_else(|| AbortHandle::new_pair().1);
+        let operation = try_join4(
+            async {
+                let result = child.wait().await;
+                exited.store(true, Ordering::Release);
+                result
+            },
+            async move { stdin.write_all(prompt.as_bytes()).await },
+            stderr.read_to_end(&mut errors),
+            read_events(stdout, &out, &request, &exited, &mut reply),
+        );
+        let outcome = tokio::time::timeout(request.limit, Abortable::new(operation, cancel)).await;
+        let result = match outcome {
+            Err(_) if request.id.is_some() => {
+                Err("知时已等待 15 分钟，仍未收到完整回答。问题已保留，可重试或切换服务。".into())
+            }
+            Err(_) => Err("回答超时，请稍后再试".into()),
+            Ok(Err(_)) => Err(CANCELLED.into()),
+            Ok(Ok(Err(e))) => Err(err(e)),
+            Ok(Ok(Ok((status, _, _, turn)))) => {
+                if reply.is_none() {
+                    return;
+                }
+                if !status.success() || turn.failed {
+                    Err(cli_error(&errors, &turn.errors, status.code()))
+                } else {
+                    std::fs::read_to_string(out).map_err(|_| NO_FILE.into())
+                }
+            }
+        };
+        if !exited.load(Ordering::Acquire) {
+            let _ = child.kill().await;
+        }
+        drop(child);
+        drop(request);
+        drop(dir);
+        if let Some(tx) = reply {
+            let _ = tx.send(result);
+        }
+    });
+    rx.await.map_err(|_| "未能读取 Codex 回答")?
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,10 +263,10 @@ mod tests {
             br#"{"type":"item.completed","item":{"type":"agent_message","text":"earlier"}}"#,
             ANSWER,
         ] {
-            assert_eq!(turn.event(line), None);
+            assert_eq!(turn.event(line, &|_| {}), None);
         }
-        assert_eq!(turn.event(COMPLETE).as_deref(), Some("hello"));
-        assert_eq!(turn.event(COMPLETE), None);
+        assert_eq!(turn.event(COMPLETE, &|_| {}).as_deref(), Some("hello"));
+        assert_eq!(turn.event(COMPLETE, &|_| {}), None);
     }
 
     #[test]
@@ -157,10 +278,23 @@ mod tests {
             br#"{"type":"turn.completed","error":{"message":"error"}}"#,
         ] {
             let mut turn = Turn::default();
-            turn.event(ANSWER);
-            assert_eq!(turn.event(line), None);
-            assert_eq!(turn.event(COMPLETE), None);
+            turn.event(ANSWER, &|_| {});
+            assert_eq!(turn.event(line, &|_| {}), None);
+            assert_eq!(turn.event(COMPLETE, &|_| {}), None);
         }
+    }
+
+    #[test]
+    fn stop_is_scoped_to_one_request() {
+        let one = Request::chat(71, |_| {}).unwrap();
+        let other = Request::chat(72, |_| {}).unwrap();
+        assert!(Request::chat(71, |_| {}).is_err());
+        assert!(stop(71));
+        assert!(one.cancel.as_ref().unwrap().handle().is_aborted());
+        assert!(!other.cancel.as_ref().unwrap().handle().is_aborted());
+        drop(one);
+        assert!(!stop(71));
+        assert_eq!(Request::short().limit, Duration::from_secs(150));
     }
 
     // Use the test binary itself as a CLI with a controlled shutdown. The
@@ -168,6 +302,13 @@ mod tests {
     fn reply_fixture(mode: &std::ffi::OsStr) {
         use std::io::{self, Write};
         assert_eq!(std::fs::read("clip.png").unwrap(), b"mock");
+        if mode == "cancel" || mode == "timeout" {
+            std::fs::write("answer.txt", "incomplete").unwrap();
+            println!("\n{{\"type\":\"turn.started\"}}");
+            io::stdout().flush().unwrap();
+            std::thread::sleep(Duration::from_secs(8));
+            return;
+        }
         if mode == "failed" {
             std::fs::write("answer.txt", "partial").unwrap();
             io::stderr().write_all(&vec![b'x'; 128 * 1024]).unwrap();
@@ -210,6 +351,8 @@ mod tests {
         }
         tauri::async_runtime::block_on(async {
             for (mode, expected) in [
+                ("cancel", ""),
+                ("timeout", ""),
                 ("failed", ""),
                 ("legacy", "legacy reply"),
                 ("mismatch", "different final reply"),
@@ -226,14 +369,28 @@ mod tests {
                     ])
                     .env("ZHISHI_TEST_REPLY", mode)
                     .current_dir(&path)
-                    .kill_on_drop(true)
+                    .kill_on_drop(true).stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())
                     .stderr(std::process::Stdio::piped())
                     .spawn()
                     .unwrap();
                 let out = path.join("answer.txt");
-                let result = receive(child, dir, &out).await;
-                if mode == "failed" {
+                let mut request = Request::chat(91, move |phase| {
+                    if mode == "cancel" && phase == "waiting" {
+                        assert!(stop(91));
+                    }
+                })
+                .unwrap();
+                assert!(request.limit > Duration::from_secs(150));
+                if mode == "timeout" {
+                    request.limit = Duration::from_millis(250);
+                }
+                let result = receive(child, dir, "test".into(), request).await;
+                if mode == "cancel" {
+                    assert_eq!(result.unwrap_err(), CANCELLED);
+                } else if mode == "timeout" {
+                    assert!(result.unwrap_err().contains("15 分钟"));
+                } else if mode == "failed" {
                     assert!(result.unwrap_err().contains("用量"));
                 } else {
                     assert_eq!(result.unwrap(), expected);
@@ -249,6 +406,7 @@ mod tests {
                     }
                 }
                 assert!(!path.exists());
+                assert!(!stop(91));
             }
         });
     }

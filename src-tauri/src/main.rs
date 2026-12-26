@@ -9,7 +9,7 @@ use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{env, path::PathBuf, time::Duration};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::process::Command;
 
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
@@ -129,14 +129,26 @@ async fn codex_status() -> &'static str {
 
 #[tauri::command]
 async fn test_codex() -> R<()> {
-    let reply = run_codex("请仅回复 OK，不要使用工具。", "").await?;
+    let reply = run_codex(
+        "请仅回复 OK，不要使用工具。".into(),
+        "",
+        codex_reply::Request::short(),
+    )
+    .await?;
     if reply.trim().is_empty() {
         return Err("连接成功但未收到回答，请再试一次。".into());
     }
     Ok(())
 }
 #[tauri::command]
+fn stop_codex(request_id: u32) -> bool {
+    codex_reply::stop(request_id)
+}
+
+#[tauri::command]
 async fn ask(
+    webview: tauri::Webview,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -154,6 +166,31 @@ async fn ask(
     if !image.is_empty() && !image.starts_with("data:image/png;base64,") {
         return Err("请选择 PNG 图片或粘贴截图".into());
     }
+    if provider == "codex" {
+        let request = if scope == "chat" {
+            let channel = progress
+                .ok_or("缺少问答通道，请重启知时。")?
+                .channel_on::<_, &'static str>(webview);
+            codex_reply::Request::chat(channel.id(), move |stage| {
+                let _ = channel.send(stage);
+            })?
+        } else {
+            codex_reply::Request::short()
+        };
+        return run_codex(prompt, &image, request).await;
+    }
+    ask_api(scope, provider, endpoint, model, key, prompt, image).await
+}
+
+async fn ask_api(
+    scope: String,
+    provider: String,
+    endpoint: String,
+    model: String,
+    key: String,
+    prompt: String,
+    image: String,
+) -> R<String> {
     if provider == "api" || provider == "deepseek" {
         let official = provider == "deepseek";
         // Never use an address supplied by the webview with a stored credential.
@@ -208,13 +245,10 @@ async fn ask(
             .map(str::to_owned)
             .ok_or("请使用兼容 Chat Completions 的接口".into());
     }
-    if provider != "codex" {
-        return Err("未知的问答服务，请重新选择。".into());
-    }
-    run_codex(&prompt, &image).await
+    Err("未知的问答服务，请重新选择。".into())
 }
 
-async fn run_codex(prompt: &str, image: &str) -> R<String> {
+async fn run_codex(prompt: String, image: &str, request: codex_reply::Request) -> R<String> {
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
     let dir = tempfile::Builder::new()
         .prefix("zhishi-qa-")
@@ -251,17 +285,14 @@ async fn run_codex(prompt: &str, image: &str) -> R<String> {
     }
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
-    let mut process = cmd
+    let process = cmd
         .args(["--", "-"])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(err)?;
-    let mut input = process.stdin.take().ok_or("无法连接 Codex")?;
-    input.write_all(prompt.as_bytes()).await.map_err(err)?;
-    drop(input);
-    codex_reply::receive(process, dir, &out).await
+    codex_reply::receive(process, dir, prompt, request).await
 }
 fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
     // Only interpret failure events. A user question or normal reply can contain any of these keywords.
@@ -436,6 +467,7 @@ fn main() {
             load,
             companion,
             ask,
+            stop_codex,
             voice_input,
             voice_output,
             codex_status,
@@ -546,7 +578,7 @@ mod tests {
             let reply = json!({"choices":[{"message":{"content":"测试回答"}}]}).to_string();
             write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",reply.len(),reply).unwrap();
         });
-        let result = tauri::async_runtime::block_on(ask(
+        let result = tauri::async_runtime::block_on(ask_api(
             "pet".into(),
             "api".into(),
             url,

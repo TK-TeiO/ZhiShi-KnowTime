@@ -473,7 +473,7 @@ export function ChatLibrary({ chats, today, choose, start }: LibraryProps) {
             className="thread-dot"
             role="status"
             aria-label="正在回答"
-            title={chats.pending.get(t.id) + " 正在回答"}
+            title={chats.pending.get(t.id)?.label + " 正在回答"}
           />
         ) : draft?.error ? (
           <small className="thread-error">失败</small>

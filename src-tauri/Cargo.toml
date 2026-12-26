@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.7.6"
+version="0.7.7"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -9,7 +9,8 @@ tauri={version="2",features=[]}
 serde_json="1"
 rusqlite={version="0.32", features=["bundled","backup"]}
 reqwest={version="0.12",default-features=false,features=["json","rustls-tls"]}
-tokio={version="1",features=["time","process","io-util"]}
+tokio={version="1",features=["time","process","io-util","sync"]}
+futures-util={version="0.3",default-features=false,features=["alloc"]}
 base64="0.22"
 tempfile="3"
 zeroize="1.9"

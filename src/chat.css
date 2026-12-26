@@ -470,6 +470,18 @@ main.chat-main {
   font-weight: 600;
   margin-bottom: 6px;
 }
+.chat-wait > [role="status"] {
+  display: inline-flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+.chat-wait time {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
 .chat-wait {
   height: 35px;
   animation: chat-pulse 1.3s ease-in-out infinite alternate;
@@ -791,12 +803,17 @@ main.chat-main {
 .chat-share input {
   margin: 0;
 }
+.chat-bottom .chat-stop,
 .chat-bottom .chat-send {
   border-radius: 50%;
   width: 36px;
   height: 36px;
   flex: none;
   padding: 0;
+}
+.chat-stop svg {
+  width: 14px;
+  height: 14px;
 }
 .chat-send svg {
   height: 20px;

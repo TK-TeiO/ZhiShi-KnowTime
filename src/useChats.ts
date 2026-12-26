@@ -7,7 +7,8 @@ import {
   threadService,
   type ServiceConfig,
 } from "./serviceConfig";
-import { call, type Data } from "./model";
+import { Channel } from "@tauri-apps/api/core";
+import { call, native, type Data } from "./model";
 import {
   activeChat,
   addChat,
@@ -21,6 +22,16 @@ import {
   type Thread,
   type Message,
 } from "./conversations";
+
+type Stage = "starting" | "waiting" | "reconnecting" | "finishing";
+export type Pending = {
+  label: string;
+  started: number;
+  requestId?: number;
+  stage?: Stage;
+  stopping?: boolean;
+  stopFailed?: boolean;
+};
 
 type Draft = {
   q: string;
@@ -49,17 +60,38 @@ export function useChats(
   const reading = useRef(new Map<string, ReadPosition>());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // 同步占用会话，拦下同一次渲染里的双击。React 只读取不可变的快照。
-  const active = useRef(new Map<string, string>());
-  const [pending, setPending] = useState<ReadonlyMap<string, string>>(
+  const active = useRef(new Map<string, Pending>());
+  const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(
     () => new Map(),
   );
   const draft = drafts[current.id] ?? empty;
   const waiting = pending.has(current.id);
   const service = threadService(d, current);
-  function mark(id: string, label?: string) {
-    if (label === undefined) active.current.delete(id);
-    else active.current.set(id, label);
+  function mark(id: string, request?: Pending) {
+    if (!request) active.current.delete(id);
+    else active.current.set(id, request);
     setPending(new Map(active.current));
+  }
+  function updateRequest(
+    id: string,
+    requestId: number,
+    change: Partial<Pending>,
+  ) {
+    const request = active.current.get(id);
+    if (request && request.requestId === requestId)
+      mark(id, { ...request, ...change });
+  }
+  async function stop() {
+    const id = current.id,
+      request = active.current.get(id);
+    if (!request || request.requestId === undefined || request.stopping) return;
+    const requestId = request.requestId;
+    updateRequest(id, requestId, { stopping: true, stopFailed: false });
+    const accepted = await call<boolean>("stop_codex", { requestId }).catch(
+      () => false,
+    );
+    if (!accepted)
+      updateRequest(id, requestId, { stopping: false, stopFailed: true });
   }
   function edit(change: Partial<Draft>, id = current.id) {
     setDrafts((all) => ({
@@ -180,7 +212,15 @@ export function useChats(
     const messages = [...before, question];
     const route = serviceArgs("chat", service, token);
     const serviceLabel = serviceName(service.provider, service);
-    mark(id, serviceLabel);
+    const progress =
+      native && service.provider === "codex" ? new Channel<Stage>() : undefined;
+    if (progress)
+      progress.onmessage = (stage) => updateRequest(id, progress.id, { stage });
+    mark(id, {
+      label: serviceLabel,
+      started: question.at!,
+      requestId: progress?.id,
+    });
     changeThread(id, {
       messages,
       updated: question.at,
@@ -191,6 +231,7 @@ export function useChats(
     try {
       const text = await call<string>("ask", {
         ...route,
+        ...(progress ? { progress } : {}),
         prompt: plan.prompt,
         image: draft.image,
       });
@@ -213,7 +254,16 @@ export function useChats(
       });
     } catch (e) {
       changeThread(id, { messages: before, updated });
-      edit({ ...draft, error: serviceLabel + " · " + String(e) }, id);
+      edit(
+        {
+          ...draft,
+          error:
+            String(e) === "codex_cancelled"
+              ? ""
+              : serviceLabel + " · " + String(e),
+        },
+        id,
+      );
     } finally {
       mark(id);
     }
@@ -224,6 +274,7 @@ export function useChats(
     reading: reading.current,
     pending,
     waiting,
+    stop,
     service,
     configure,
     configureDefaults,
