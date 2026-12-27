@@ -3141,3 +3141,20 @@ test("在独立虚拟机内执行样例并步进，来宾环境没有浏览器�
     assert.match(run("__step({time:100})"),/1 \/ 21 次比较/);
   }finally{vm.dispose()}
 });
+import { fittedSize, anchoredViewport } from "./src/programFit.ts";
+test("演示按横纵最紧的边界等比例缩放，小内容不拉伸", () => {
+  assert.deepEqual(fittedSize(820, 1200, 820, 600), { scale: 0.5, height: 600 });
+  assert.deepEqual(fittedSize(1100, 701, 550, 500), { scale: 0.5, height: 351 });
+  assert.deepEqual(fittedSize(570, 250, 800, 720), { scale: 1, height: 250 });
+  for (const [w,h,x,y] of [[743,1041,615,237],[1990,2700,1280,640],[788,950,809,519]]) {
+    const fit=fittedSize(w,h,x,y);
+    assert(fit.height<=y && fit.scale*w<=x+0.01 && fit.height>=h*fit.scale);
+  }
+});
+test("演示的视口尺寸绑定到阅读区，避免随文档高度循环增长", () => {
+  const text=anchoredViewport("main{min-height:100dvh;width:80vw;padding:1em} .x{height:calc(50vh - 5px)}");
+  assert(text.includes("100 * var(--zs-vh)"));
+  assert(text.includes("80 * var(--zs-vw)"));
+  assert(text.includes("50 * var(--zs-vh)"));
+  assert.equal(anchoredViewport(".row100vh{color:#123}"),".row100vh{color:#123}");
+});

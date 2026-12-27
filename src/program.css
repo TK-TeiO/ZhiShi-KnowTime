@@ -14,10 +14,53 @@
   position: relative;
   min-width: 0;
 }
-.program-card iframe {
+
+.si-expanded:has(.program-card) {
+  width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+}
+.si-body:has(> .program-card) > .si-head {
+  padding: 7px 14px;
+  flex-wrap: nowrap;
+}
+.si-body:has(> .program-card) > .si-head > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.program-stage {
+  height: 120px;
+  overflow: clip;
+  position: relative;
+}
+.program-stage iframe {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform-origin: top left;
+  transform: scale(var(--fit, 1)) translateX(-50%);
+  max-width: none;
+  max-height: none;
+
   display: block;
   width: 100%;
   border: 0;
+}
+
+.program-card[data-original="true"] .program-stage {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.program-card[data-original="true"] .program-stage iframe {
+  position: static;
+  transform: none;
+}
+@container (max-width: 480px) {
+  .si-body .program-actions > span {
+    display: none;
+  }
 }
 .program-message {
   color: var(--muted);
@@ -30,8 +73,8 @@
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding-top: 10px;
-  margin-top: 6px;
+  padding: 4px 10px;
+  margin-top: 0;
   border-top: 1px solid var(--edge);
   color: var(--muted);
   font-size: 12px;
@@ -52,6 +95,11 @@
   color: inherit;
   font-size: inherit;
   border-radius: 8px;
+}
+.si-body .program-actions .program-scale {
+  background: var(--soft);
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
 }
 .program-actions button:hover {
   background: var(--mint);

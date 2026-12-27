@@ -749,6 +749,14 @@ main.chat-main {
   background: var(--surface, white);
   box-shadow: 0 2px 8px #15233814;
 }
+.chat-reading:has(.program-stage) .to-bottom:not(.new-reply) {
+  left:auto;
+  right:12px;
+  transform:none;
+}
+.chat-reading:has(.to-bottom) .program-inline .program-actions {
+  padding-right: 42px;
+}
 .chat-space .zero {
   min-height: 100%;
   padding: 18px 0;

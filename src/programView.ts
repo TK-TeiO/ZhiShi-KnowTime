@@ -1,3 +1,5 @@
+import { anchoredViewport } from "./programFit";
+
 // The worker is untrusted. Only a bounded, inert subset is mirrored into a
 // scriptless document. Never attach model markup to the application DOM.
 const words = (s: string) => new Set(s.split(/\s+/));
@@ -112,11 +114,12 @@ function attributes(e: Element, attrs: [string, string][]) {
     if (key === "type" && !inputTypes.has(val)) continue;
     if (e.localName === "canvas" && (key === "width" || key === "height"))
       val = String(Math.max(1, Math.min(2048, Math.floor(Number(val) || 1))));
-    keys.set(key, val);
+    keys.set(key, key === "style" ? anchoredViewport(val) : val);
   }
   if (e.localName === "input") keys.set("autocomplete", "off");
   for (const a of Array.from(e.attributes))
-    if (!keys.has(a.name)) e.removeAttribute(a.name);
+    if (a.name !== "zs-space" && a.name !== "zs-unfold" && !keys.has(a.name))
+      e.removeAttribute(a.name);
   for (const [k, v] of keys) if (e.getAttribute(k) !== v) e.setAttribute(k, v);
   if (e.localName === "input") {
     const el = e as HTMLInputElement;
@@ -173,7 +176,7 @@ export function mirror(doc: Document, css: HTMLStyleElement) {
     }
     if (typeof model.style !== "string" || model.style.length > 60000)
       throw Error("style");
-    const style = local(model.style) ? model.style : "";
+    const style = local(model.style) ? anchoredViewport(model.style) : "";
     if (css.textContent !== style) css.textContent = style;
     attributes(doc.body, model.body ?? []);
     children(doc.body, model.tree, 0);

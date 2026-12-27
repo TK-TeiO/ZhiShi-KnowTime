@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, Code2, Square, ShieldCheck } from "lucide-react";
 import { mirror } from "./programView";
+import { fitProgram } from "./programFit";
 import "./program.css";
 
 // This document is constant. Even CSS and attributes pass through the
@@ -12,8 +13,11 @@ function connect(
   frame: HTMLIFrameElement,
   html: string,
   state: (s: string) => void,
+  onScale: (percent: number) => void,
+  onModeChange: () => void,
 ) {
   const doc = frame.contentDocument!;
+  const fit = fitProgram(frame, onScale, onModeChange);
   const view = mirror(doc, doc.querySelectorAll("style")[1]);
   const theme =
     getComputedStyle(frame).colorScheme === "dark" ? "dark" : "light";
@@ -37,9 +41,11 @@ function connect(
     life.abort();
     scroll.disconnect();
     resize.disconnect();
+    fit.dispose();
   }
   function failed() {
     finish();
+    onScale(100);
     state("error");
   }
   function schedule(ms = 0) {
@@ -68,14 +74,7 @@ function connect(
           try {
             const wake = view.render(data);
             state("ready");
-            const height = Math.max(
-              92,
-              Math.min(
-                680,
-                Math.ceil(doc.body.getBoundingClientRect().height) + 4,
-              ),
-            );
-            if (frame.height !== String(height)) frame.height = String(height);
+            fit.rendered();
             if (!last) last = performance.now();
             if (events.length || measure) schedule();
             else if (wake >= 0) schedule(Math.max(24, wake));
@@ -135,6 +134,7 @@ function connect(
       checked:
         el.type === "radio" || el.type === "checkbox" ? el.checked : undefined,
     });
+    if (ev.type === "click" || ev.type === "keyup") fit.interact();
     if (ev.type === "pointerdown") measure = true;
     schedule();
   }
@@ -161,7 +161,15 @@ function connect(
   resize.observe(frame);
   return finish;
 }
-function Preview({ html }: { html: string }) {
+function Preview({
+  html,
+  onScale,
+  onModeChange,
+}: {
+  html: string;
+  onScale: (percent: number) => void;
+  onModeChange: () => void;
+}) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [status, set] = useState("loading");
   const dispose = useRef<() => void>(() => {});
@@ -180,22 +188,30 @@ function Preview({ html }: { html: string }) {
         </div>
       )}
       {status !== "error" && (
-        <iframe
-          title="交互演示"
-          ref={frame}
-          sandbox="allow-same-origin"
-          referrerPolicy="no-referrer"
-          srcDoc={shell}
-          height="120"
-          onLoad={() => {
-            dispose.current();
-            try {
-              dispose.current = connect(frame.current!, html, set);
-            } catch {
-              set("error");
-            }
-          }}
-        />
+        <div className="program-stage">
+          <iframe
+            title="交互演示"
+            ref={frame}
+            sandbox="allow-same-origin"
+            referrerPolicy="no-referrer"
+            srcDoc={shell}
+            height="120"
+            onLoad={() => {
+              dispose.current();
+              try {
+                dispose.current = connect(
+                  frame.current!,
+                  html,
+                  set,
+                  onScale,
+                  onModeChange,
+                );
+              } catch {
+                set("error");
+              }
+            }}
+          />
+        </div>
       )}
     </>
   );
@@ -203,10 +219,17 @@ function Preview({ html }: { html: string }) {
 export function ProgramCard({ html }: { html: string }) {
   const [generation, restart] = useState(1);
   const [code, toggle] = useState(false);
+  const [scale, setScale] = useState(100);
+  const [original, setOriginal] = useState(false);
   return (
-    <div className="program-card">
+    <div className="program-card" data-original={original && scale < 100}>
       {generation !== 0 ? (
-        <Preview key={generation} html={html} />
+        <Preview
+          key={generation}
+          html={html}
+          onScale={setScale}
+          onModeChange={() => setOriginal(false)}
+        />
       ) : (
         <div className="program-message">演示已停止</div>
       )}
@@ -215,6 +238,16 @@ export function ProgramCard({ html }: { html: string }) {
           <ShieldCheck />
           本机隔离运行
         </span>
+        {generation !== 0 && scale < 100 && (
+          <button
+            type="button"
+            className="program-scale"
+            title={original ? "缩放到一屏内" : "按原始大小查看，允许滚动"}
+            onClick={() => setOriginal(!original)}
+          >
+            {original ? "适应窗口" : scale + "% · 原大"}
+          </button>
+        )}
         {generation !== 0 && (
           <button type="button" onClick={() => restart(0)}>
             <Square />
