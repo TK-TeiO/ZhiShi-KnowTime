@@ -29,8 +29,11 @@ import {
   ListPlus,
   MessagesSquare,
   CalendarDays,
+  ShieldOff,
+  Shield,
 } from "lucide-react";
 import { StudyContent as MessageBody } from "./StudyContent";
+import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
 import { buildPrompt } from "./conversations";
@@ -139,7 +142,8 @@ export function ChatSpace({
   suggest,
   review,
 }: Props) {
-  const { current, draft, edit, waiting } = chats;
+  const { current, draft, edit, waiting, profile } = chats;
+  const paused = profile?.enabled && profile.paused(current.id);
   const answering = chats.pending.get(current.id);
   const { q, shareUntil, image, error, includeHistory } = draft;
   const addingImage = !!draft.imageRequest;
@@ -150,7 +154,15 @@ export function ChatSpace({
     history = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
   const {
-    finding, term, startFind, searchFor, move, count, cursor, focus, matches,
+    finding,
+    term,
+    startFind,
+    searchFor,
+    move,
+    count,
+    cursor,
+    focus,
+    matches,
   } = useChatFind(history, current);
   const { away, unseen, bottom, jumpTo, save } = useChatReading(
     history,
@@ -277,7 +289,8 @@ export function ChatSpace({
   }, [q, current.id, editable]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.isComposing || document.querySelector("dialog[open],.shade")) return;
+      if (e.isComposing || document.querySelector("dialog[open],.shade"))
+        return;
       if (e.ctrlKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         startFind();
@@ -369,6 +382,12 @@ export function ChatSpace({
                 ) : null}
                 <MessageBody text={m.text} />
               </div>
+              {!mine && m.knowledge && (
+                <AnswerTags
+                  knowledge={m.knowledge}
+                  onSave={(value) => chats.editKnowledge(i, m, value)}
+                />
+              )}
               <div className="message-actions">
                 {mine && (
                   <button
@@ -447,6 +466,23 @@ export function ChatSpace({
           {folder && <span className="chat-crumb">{folder.name} /</span>}
           <ThreadActions asTitle thread={current} chats={chats} />
           <div className="spacer" />
+          {profile?.enabled && (
+            <button
+              className="chat-private"
+              aria-pressed={paused}
+              aria-label="本对话不计入特征"
+              title={
+                paused
+                  ? "本对话已暂停记录特征，点击恢复"
+                  : "本对话会记录已授权的特征，点击暂停"
+              }
+              onClick={() => profile.toggle(current.id)}
+            >
+              {paused ? <ShieldOff /> : <Shield />}
+              <span>本对话不计入特征</span>
+              <i aria-hidden="true" />
+            </button>
+          )}
           {messages.some((m) => m.role === "assistant") && (
             <button
               className="ks-collect"
@@ -476,7 +512,11 @@ export function ChatSpace({
                 }}
               />
               <small role="status" aria-live="polite" aria-atomic="true">
-                {count ? `${cursor + 1} / ${count}` : term.trim() ? "无结果" : "0 / 0"}
+                {count
+                  ? `${cursor + 1} / ${count}`
+                  : term.trim()
+                    ? "无结果"
+                    : "0 / 0"}
               </small>
               <button
                 title="上一条匹配"
@@ -653,8 +693,30 @@ export function ChatSpace({
                         ? "继续追问…"
                         : "输入问题，Enter 发送，Shift + Enter 换行"
                   }
-                  onChange={(e) => edit({ q: e.target.value, error: "" })}
-                  onPaste={(e) => screenshot(e.clipboardData.files[0])}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    const type = (e.nativeEvent as InputEvent).inputType;
+                    edit({
+                      q: value,
+                      error: "",
+                      ...(!value
+                        ? { externalText: false }
+                        : /insertFromPaste|insertFromDrop|historyUndo|historyRedo/.test(
+                              type,
+                            )
+                          ? { externalText: true }
+                          : {}),
+                    });
+                  }}
+                  onPaste={(e) => {
+                    if (e.clipboardData.getData("text/plain"))
+                      edit({ externalText: true });
+                    screenshot(e.clipboardData.files[0]);
+                  }}
+                  onDrop={(e) => {
+                    if (e.dataTransfer.getData("text/plain"))
+                      edit({ externalText: true });
+                  }}
                   onKeyDown={(e) => {
                     if (
                       e.key === "Enter" &&
@@ -779,6 +841,9 @@ export function ChatSpace({
                                 omitted +
                                 " 条"
                               : "带上当前会话 " + plan.count + " 条历史"}
+                      {profile?.enabled && draft.skipProfile && !paused && (
+                        <span> · 本次不计入特征</span>
+                      )}
                       <ChevronDown />
                     </button>
                     {noNoteContext ? (
@@ -829,6 +894,20 @@ export function ChatSpace({
                     >
                       仅本次问题<span>不附带之前的问答</span>
                     </button>
+                    {profile?.enabled && !paused && (
+                      <button
+                        aria-label="本次不计入特征"
+                        aria-pressed={draft.skipProfile}
+                        onClick={() => {
+                          edit({ skipProfile: !draft.skipProfile });
+                          toggleScope(false);
+                          focusInput();
+                        }}
+                      >
+                        本次不计入特征
+                        <span>仅跳过本轮记录，发送范围不变</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

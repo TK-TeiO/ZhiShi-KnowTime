@@ -1,0 +1,130 @@
+.answer-tags {
+  margin-block: 9px 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.answer-tag-row,
+.answer-tag-title,
+.answer-tag-input,
+.answer-tag-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.answer-tag-row button,
+.answer-tag {
+  padding: 3px 7px;
+  font-size: 12px;
+  gap: 3px;
+}
+.answer-tags .answer-tag {
+  background: var(--mint);
+  color: var(--green);
+  border-radius: 7px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.answer-tag-row > span.answer-tag {
+  display: inline-block;
+  line-height: 1.6;
+}
+.answer-tag-row svg,
+.answer-tag-input svg,
+.chat-head .chat-private svg {
+  height: 15px;
+  width: 15px;
+  flex: none;
+}
+.answer-tags ul {
+  color: var(--ink);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.answer-tags .answer-tag-editor {
+  padding: 18px 22px;
+  width: min(480px, 90vw);
+  max-height: 88dvh;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.answer-tag-editor::backdrop {
+  background: #17251f40;
+}
+.answer-tag-title {
+  justify-content: space-between;
+  font-size: 16px;
+  margin-bottom: 12px;
+}
+.answer-tag-input {
+  margin-block: 9px 16px;
+}
+.answer-tag-input input {
+  flex: 1;
+}
+.answer-tag-editor textarea {
+  display: block;
+  margin: 4px 0 14px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.answer-tag-editor [role="alert"] {
+  color: #9f4216;
+  margin-bottom: 8px;
+}
+.answer-tag-actions {
+  justify-content: end;
+}
+.answer-tag-actions small {
+  flex: 1;
+  color: var(--muted);
+}
+.chat-head .chat-private {
+  font-size: 12px;
+  flex: none;
+  color: var(--muted);
+  padding: 6px;
+}
+.chat-head .chat-private[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--green);
+}
+.chat-private i {
+  width: 24px;
+  height: 14px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--edge);
+}
+.chat-private i::before {
+  display: block;
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.chat-private[aria-pressed="true"] i {
+  background: var(--green);
+}
+.chat-private[aria-pressed="true"] i::before {
+  transform: translateX(10px);
+  background: white;
+}
+.chat-head:has(.chat-search) .chat-private i,
+.chat-head:has(.chat-search) .chat-private span {
+  display: none;
+}
+@container chat (max-width: 780px) {
+  .chat-head .chat-private i,
+  .chat-head .chat-private span {
+    display: none;
+  }
+}
+@container chat (max-width: 560px) {
+  .chat-head:has(.chat-search) .chat-private {
+    display: none;
+  }
+}

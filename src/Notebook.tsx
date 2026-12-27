@@ -6,7 +6,8 @@ import {
   sectionPath,
   type NoteBranch,
 } from "./noteTree";
-import { matchingNotePages } from "./studyPages";
+import { noteMatches, parseNoteQuery } from "./noteSearch";
+import { NoteFilters, NoteChips, ListPreview } from "./NoteFilters";
 import {
   Book,
   Check,
@@ -88,6 +89,7 @@ export const Snippet = memo(function Snippet({
 });
 
 function NoteItem({
+  filterTag,
   note,
   needle,
   journal,
@@ -96,6 +98,7 @@ function NoteItem({
 }: Pick<Props, "journal" | "onSource" | "canOpen"> & {
   note: Entry;
   needle: string;
+  filterTag: (term: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const question = note.question?.trim();
@@ -135,6 +138,8 @@ function NoteItem({
           </small>
         </button>
       )}
+      {doc && needle && <ListPreview note={note} term={needle} onlyPage/>}
+      {doc && <NoteChips note={note} term={needle} search={filterTag} />}
       {!doc && long && (
         <button
           className="nb-expand"
@@ -435,6 +440,7 @@ export function Notebook({
   const [quiz, start] = useState<Entry[] | null>(null);
   const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
   const type = mode === 2 ? knowledge : kind;
+  const query = useMemo(() => parseNoteQuery(needle), [needle]);
   const [section, group] = useState<string | null>(null);
   const [directory, showDirectory] = useState(true);
   const tree = useMemo(() => buildNoteTree(notes), [notes]);
@@ -461,10 +467,8 @@ export function Notebook({
   );
   const matches = useMemo(
     () =>
-      needle
-        ? range.filter((n) => !matchingNotePages(n, needle).next().done)
-        : range,
-    [range, needle],
+      needle ? range.filter((n) => !noteMatches(n, query).next().done) : range,
+    [range, needle, query],
   );
   const cards = useMemo(
     () =>
@@ -507,7 +511,7 @@ export function Notebook({
           <input
             type="search"
             aria-label="搜索笔记"
-            placeholder="搜索问题、正文或日期"
+            placeholder="搜索问题、正文、日期或 #标签"
             value={term}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
@@ -539,6 +543,9 @@ export function Notebook({
           </button>
         )}
       </div>
+      {type === knowledge && (
+        <NoteFilters term={term} notes={range} search={search} />
+      )}
       <div className={hasTree && directory ? "nb-library" : undefined}>
         {hasTree && (
           <NoteDirectory
@@ -574,6 +581,7 @@ export function Notebook({
           {matches.length ? (
             matches.map((note) => (
               <NoteItem
+                filterTag={search}
                 key={note.id}
                 note={note}
                 needle={needle}

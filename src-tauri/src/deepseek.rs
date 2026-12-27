@@ -24,60 +24,11 @@ fn key_file(scope: &str) -> R<PathBuf> {
     Ok(data_dir().map_err(err)?.join(key_name(scope)?))
 }
 
-#[cfg(windows)]
 fn crypt(bytes: &[u8], protect: bool) -> R<Vec<u8>> {
-    use windows::Win32::{
-        Foundation::{LocalFree, HLOCAL},
-        Security::Cryptography::{
-            CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
-        },
-    };
-    use zeroize::Zeroize;
     if bytes.is_empty() || bytes.len() > 65536 {
         return Err("无效的本地密钥文件，请重新设置。".into());
     }
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: bytes.len() as u32,
-        pbData: bytes.as_ptr() as *mut u8,
-    };
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    // DPAPI owns the output until LocalFree. No machine-wide scope or interactive UI.
-    unsafe {
-        if protect {
-            CryptProtectData(
-                &input,
-                windows::core::PCWSTR::null(),
-                None,
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        } else {
-            CryptUnprotectData(
-                &input,
-                None,
-                None,
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut out,
-            )
-        }
-        .map_err(|_| "Windows 无法保护或读取这份密钥，请用当前用户重新验证并保存。")?;
-        if out.pbData.is_null() {
-            return Err("Windows 未返回密钥数据。".into());
-        }
-        let view = std::slice::from_raw_parts_mut(out.pbData, out.cbData as usize);
-        let value = view.to_vec();
-        view.zeroize();
-        let _ = LocalFree(Some(HLOCAL(out.pbData.cast())));
-        Ok(value)
-    }
-}
-#[cfg(not(windows))]
-fn crypt(_: &[u8], _: bool) -> R<Vec<u8>> {
-    Err("加密保存仅支持 Windows 桌面版。".into())
+    super::local_protection::protect(bytes, protect)
 }
 
 fn store_key(path: &Path, key: &str) -> R<()> {

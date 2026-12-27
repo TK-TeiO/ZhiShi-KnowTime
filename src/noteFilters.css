@@ -1,0 +1,130 @@
+.nt-filter,
+.nt-head,
+.nt-tags,
+.nt-filter button,
+.nt-row button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nt-filter {
+  margin: 4px 0 14px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.nt-filter .nt-head {
+  flex: none;
+  flex-wrap: wrap;
+}
+.nt-filter .nt-head button,
+.nt-filter .nt-tags button,
+.nt-row button {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 4px 8px;
+  line-height: 1.5;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.nt-head svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.nt-head .nt-toggle[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+.nt-filter .nt-head .nt-mode,
+.nt-filter .nt-head button:hover,
+.nt-filter .nt-head button[aria-expanded="true"] {
+  color: var(--green);
+  background: var(--mint);
+}
+.nt-tags {
+  flex-wrap: wrap;
+  max-height: 126px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-width: 0;
+  padding: 3px;
+  flex: 1 1 230px;
+}
+.nt-tags button {
+  max-width: 100%;
+  background: var(--soft);
+  color: var(--ink);
+  justify-content: flex-start;
+  gap: 5px;
+}
+.nt-tags button span,
+.nt-preview {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-tags button small {
+  font-size: 11px;
+  opacity: 0.8;
+  color: inherit;
+}
+.nt-tags button:hover {
+  color: var(--green);
+  background: var(--mint);
+}
+.nt-tags button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+.nt-filter[data-compact="true"] {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.nt-filter[data-compact="true"] .nt-tags {
+  max-height: min(16dvh, 134px);
+  flex-basis: auto;
+}
+.nt-filter[data-compact="true"] .nt-head {
+  gap: 2px;
+}
+.nt-filter[data-compact="true"] .nt-head button {
+  padding: 3px 5px;
+  gap: 3px;
+}
+.nt-filter[data-compact="true"] .nt-tags button {
+  font-size: 12px;
+}
+.kn-list .kn-list-head {
+  min-width: 0;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.kn-list .kn-row .nt-preview,
+.nb-list .nt-preview {
+  font-size: 12px;
+  color: var(--green);
+  line-height: 1.6;
+  max-width: 100%;
+}
+.nb-item .nt-row {
+  margin: 3px 0;
+  flex-basis: auto;
+  max-height: 90px;
+}
+.nb-item .nt-row button {
+  padding: 3px 7px;
+  color: var(--green);
+  font-size: 12px;
+}
+.nb-item .nt-row button[aria-pressed="true"] {
+  color: white;
+}
+@media (max-height: 700px) {
+  .nt-filter[data-compact="true"] .nt-tags {
+    max-height: 76px;
+  }
+}

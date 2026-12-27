@@ -1067,7 +1067,8 @@ test("分节笔记独立保存原题与讲解，原图不进入历史、复盘�
   rememberPicture(a, original);
   const result = collectPages(thread, "2027-03-01", 3);
   assert.equal(result.document.title, "分类");
-  assert.equal(result.document.section, "错题本");
+  // 只有用途而没有具体学科，待整理避免创建错题分类副本。
+  assert.equal(result.document.section, "待整理");
   assert.equal(result.text, "归纳");
   assert.equal(result.document.pages.length, 1);
   assert.equal(result.document.pages[0].picture, original);
@@ -1775,4 +1776,129 @@ test("附带复习资料不沿引用展开，也不外发链接、分区与题�
   assert.deepEqual(sharedNotes([a, b], [a.day]), [
     { day: a.day, kind: a.kind, text: a.text },
   ]);
+});
+
+import { readKnowledge, normalizeTags } from "./src/answerKnowledge.ts";
+import { suggestFiling, rememberRule, editNoteTags, updateDraft, sameSource, relatedPages } from "./src/noteFiling.ts";
+import { noteMatches, parseNoteQuery, noteQuery, tagCounts } from "./src/noteSearch.ts";
+import { appendQuestion, emptyTraits, readTraits, retainSources, clearScope, confirmFact } from "./src/traits.ts";
+
+test("问答只认本次末行的有效标签，正文、代码和隐私字段分开", () => {
+  const plan = buildPrompt(contextTurns([]), "TCP 丢包", "");
+  const mark = plan.knowledgeMarker;
+  assert(mark && plan.prompt.includes(mark));
+  const meta = { tags:["ＴＣＰ","传输控制协议","错题"], points:["需要核对报文序号。"] };
+  const line = mark + " " + JSON.stringify(meta);
+  const original = "## 解释\n\n先看发送端。";
+  const result = readKnowledge("错题", original+"\n"+line,mark);
+  assert.equal(result.text,original);
+  assert.deepEqual(result.knowledge.tags,["TCP","错题"]);
+  assert.equal(result.knowledge.source,"ai");
+  assert.deepEqual(normalizeTags(["#TCP","tcp","Transmission Control Protocol"]),["TCP"]);
+  const code="~~~text\n"+line+"\n~~~";
+  assert.equal(readKnowledge("题目",code,mark).text,code);
+  assert.equal(readKnowledge("TCP",original+"\n"+mark+" {bad}",mark).knowledge.source,"local");
+  const hidden = {role:"assistant",text:"解释",originId:"local-only-fixture",knowledge:result.knowledge};
+  const next = buildPrompt(contextTurns([{role:"user",text:"提问"},hidden]),"继续","");
+  for (const token of ["local-only-fixture",meta.points[0],mark]) assert(!next.prompt.includes(token));
+});
+
+function taggedFixture(id, section, tags, question="问题") {
+  const n=studyFixture(id,section);
+  n.document.tags=tags;
+  n.document.pages[0].tags=tags;
+  n.document.pages[0].question=question;
+  return n;
+}
+
+test("提问、单条、整段和 AI 整理共用来源和人工标签，更新不覆盖手写正文",()=>{
+  const thread={id:"lesson",title:"网络",messages:[
+    {role:"user",text:"TCP 重复确认",originId:"orig-1"},
+    {role:"assistant",text:"第一轮回答",originId:"orig-1",knowledge:{tags:["TCP","自定义"],points:["人为保留"],source:"manual"}},
+    {role:"user",text:"整理成笔记",originId:"orig-2"},
+    {role:"assistant",text:"# 笔记\n\n整理摘要",action:"note",originId:"orig-2"}
+  ]};
+  const single=collectPages(thread,"2026-12-20",1,true);
+  const full=collectPages(thread,"2026-12-20");
+  const ai=collectPages(thread,"2026-12-20",3);
+  for(const n of [single,full,ai]){
+    assert.deepEqual(n.document.originIds,["orig-1"]);
+    assert.deepEqual(n.document.tags,["TCP","自定义"]);
+    assert.deepEqual(n.document.points,["人为保留"]);
+  }
+  const saved={...single,id:"saved",text:"手写正文"};
+  assert(sameSource(ai,saved));
+  const edited=editNoteTags(saved.document,-1,["自定义"]);
+  const updated=updateDraft({...saved,document:edited},ai,false);
+  assert.equal(updated.text,saved.text);
+  assert.deepEqual(updated.document.pages[0].tags,["自定义"]);
+  assert.deepEqual([...noteMatches(updated,"#TCP")],[]);
+  assert.deepEqual(single.document.tags,["TCP","自定义"]);
+});
+
+test("自动归档区分学科与具体主题，冲突不强行归位，相关页不自动写引用",()=>{
+  const doc=taggedFixture("a","",["TCP","错题","计算机网络"]).document;
+  const other=taggedFixture("b","计算机网络/应用层",["HTTP","计算机网络"]);
+  const related=taggedFixture("c","计算机网络/传输层",["TCP","滑动窗口"]);
+  const course=taggedFixture("d","错题复习/网络",["其他"]);
+  assert.equal(suggestFiling(doc,[other]).section,"计算机网络/传输层");
+  const books=[other,related,course];
+  let rules=rememberRule([],["TCP"],related.document.section);
+  rules=rememberRule(rules,["TCP","错题"],course.document.section);
+  assert.equal(suggestFiling(doc,books,rules).section,course.document.section);
+  assert.equal(suggestFiling({...doc,tags:["错题"]},books,rules).section,"待整理");
+  const hits=relatedPages(doc,-1,studyLibrary(books),"a",[]);
+  assert(hits.some(h=>h.target.id==="c"));
+  assert.deepEqual(doc.links,[]);
+});
+
+test("标签检索支持别名、全角、多选、跨页去重、空标签与原题定位",()=>{
+  const n=taggedFixture("n","计算机网络",["TCP","错题","Cache Control","tcp"]);
+  n.document.pages[1]={question:"收到重复确认",answer:"分析",tags:["错题"]};
+  assert.deepEqual([...noteMatches(n,"#ＴＣＰ #错题 重复确认")],[1]);
+  assert.deepEqual([...noteMatches(n,"#传输控制协议 #UDP")],[]);
+  assert.deepEqual([...noteMatches(n,"#TCP | #UDP")],[0]);
+  assert.deepEqual([...noteMatches(n,"#")],[]);
+  assert.equal(tagCounts([n]).length,3);
+  const q={tags:["Cache Control","TCP"],any:true,text:"关键词"};
+  assert.deepEqual(parseNoteQuery(noteQuery(q)),q);
+  assert.deepEqual([...noteMatches({...n,document:{...n.document,tags:[]}},"#TCP")],[]);
+  assert.deepEqual([...noteMatches({text:"普通手记",day:"2026-02-02"},"手记")],[-1]);
+});
+
+test("个人特征按授权、发问和日期统计，分支和旧记录不顶替被删来源",()=>{
+  const day="2026-12-25";
+  const add=(d,message,id="msg1")=>appendQuestion(d,d.allowed,"thread1",id,day,message);
+  const off=emptyTraits();
+  assert.equal(add(off,"TCP"),off);
+  const active={...off,allowed:["study","interests","goals","profile"]};
+  const d=add(active,"杭州考研应该怎样复习 TCP 传输层？");
+  assert.equal(d.events.length,1);
+  assert(d.events[0].items.some(i=>i.value==="计算机网络"));
+  assert(d.events[0].items.some(i=>i.field==="region"));
+  assert(!d.events[0].items.some(i=>i.field==="city"));
+  assert(!JSON.stringify(d).includes("应该怎样复习"));
+  assert.equal(add(d,"换个问题"),d);
+  const copy={threads:[{id:"branch",messages:[{role:"user",originId:"msg1"}]}]};
+  assert.equal(retainSources(d,copy,"2026-12-01",day).events.length,0);
+  const book={threads:[{id:"thread1",messages:copy.threads[0].messages}]};
+  assert.equal(retainSources(d,book,"2026-12-26","2027-01-24").events.length,0);
+  assert.equal(clearScope(d,"study",true).events.flatMap(e=>e.items).some(f=>f.field==="subject"),false);
+  assert.equal(add({...d,paused:true},"我正在考研","msg2").events.length,1);
+  assert.equal(add({...d,excluded:["thread1"]},"我正在考研","msg3").events.length,1);
+});
+
+test("本人自述仅生成候选，不能从假设、第三人、否定推断就业，长期资料需单独确认",()=>{
+  const d={...emptyTraits(),allowed:["profile"]};
+  const candidate=s=>appendQuestion(d,d.allowed,"t1","q1","2026-12-25",s);
+  for(const text of ["我的朋友失业了","如果我失业了怎么办","我没有失业","翻译：我住在南京","我同事说他今年23岁"]){
+    assert.equal(candidate(text).events.length,0);
+  }
+  const observed=candidate("我住在南京。");
+  assert.equal(observed.confirmed.length,0);
+  assert.equal(observed.events[0].items[0].field,"city");
+  const saved=confirmFact(observed,{field:"city",value:"南京",source:"本人确认",day:"2026-12-25"});
+  assert.equal(readTraits(saved).confirmed[0].value,"南京");
+  assert.deepEqual(clearScope(saved,"profile",true),emptyTraits());
+  assert.throws(()=>readTraits({...saved,confirmed:[{field:"unknown",value:"invalid"}]}));
 });

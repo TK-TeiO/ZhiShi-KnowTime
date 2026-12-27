@@ -58,7 +58,10 @@ export function DeepseekSettings({
   async function clear() {
     if (
       !(await ask({
-        title: scope === "pet" ? "清除桌宠的 DeepSeek 密钥？" : "清除知识问答的 DeepSeek 密钥？",
+        title:
+          scope === "pet"
+            ? "清除桌宠的 DeepSeek 密钥？"
+            : "清除知识问答的 DeepSeek 密钥？",
         subject: "DeepSeek",
         icon: LockKeyhole,
         action: "清除密钥",
@@ -104,7 +107,9 @@ export function DeepseekSettings({
         <label className="secretInput">
           <LockKeyhole />
           <input
-            aria-label={scope === "pet" ? "桌宠 DeepSeek API Key" : "DeepSeek API Key"}
+            aria-label={
+              scope === "pet" ? "桌宠 DeepSeek API Key" : "DeepSeek API Key"
+            }
             type="password"
             autoComplete="new-password"
             spellCheck={false}
@@ -145,7 +150,8 @@ export function DeepseekSettings({
         )}
       </form>
       <small>
-        本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}使用。验证只查询官方模型列表。问答按 DeepSeek
+        本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}
+        使用。验证只查询官方模型列表。问答按 DeepSeek
         账户单独计费，密钥不写入学习记录或导出文件。
       </small>
       <Feedback notice={notice} error={error} />
@@ -234,6 +240,9 @@ export function StorageSettings({
           导出 JSON 备份
         </button>
       </header>
+      <small>
+        备份包含问答原文、笔记、标签和题图，可能有个人信息，请妥善保管。独立的个人特征记录不会随备份导出。
+      </small>
       {native ? (
         <>
           <div className="storagePath">

@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod codex_reply;
 mod deepseek;
+mod local_protection;
+mod private_store;
 mod storage;
 #[cfg(windows)]
 mod voice;
@@ -492,6 +494,8 @@ fn main() {
             deepseek::deepseek_status,
             deepseek::verify_deepseek,
             deepseek::remove_deepseek,
+            private_store::trait_load,
+            private_store::trait_save,
             storage::storage_info,
             storage::open_storage,
             storage::choose_storage,

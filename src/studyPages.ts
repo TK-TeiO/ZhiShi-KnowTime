@@ -1,13 +1,20 @@
+import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
+import { suggestFiling } from "./noteFiling.ts";
 import type { Entry } from "./model";
 import type { Message, Thread } from "./conversations";
 
 export type StudyPage = {
+  tags?: string[];
+  originId?: string;
   question: string;
   answer: string;
   picture?: string;
   missing?: boolean;
 };
 export type StudyDocument = {
+  tags?: string[];
+  points?: string[];
+  originIds?: string[];
   version: 1;
   title: string;
   section: string;
@@ -44,6 +51,31 @@ export function collectPages(
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
   if (summaryIndex !== undefined && summary?.role !== "assistant") return;
   const pages: StudyPage[] = [];
+  const points = new Set<string>();
+  function include(question: Message | undefined, reply: Message, i: number) {
+    const picture = question && pictureFor(question);
+    const knowledge =
+      reply.knowledge ?? localKnowledge(question?.text ?? "", reply.text);
+    for (const point of knowledge.points) points.add(point);
+    // 旧对话有时间戳时按原始回答构造本地来源，避免重复提炼指令改变同源判断。
+    const originId =
+      reply.originId ??
+      question?.originId ??
+      (reply.at === undefined
+        ? undefined
+        : "legacy:" + JSON.stringify([thread.id, i, reply.at]));
+    pages.push({
+      question: question?.text || "回答 " + (i + 1),
+      answer: reply.text,
+      tags: normalizeTags(knowledge.tags),
+      ...(originId ? { originId } : {}),
+      ...(picture
+        ? { picture }
+        : question?.imageAttached
+          ? { missing: true }
+          : {}),
+    });
+  }
   let summaryOmitted = 0;
   const boundary =
     !single && summary?.action === "note" ? (summary.noteOmitted ?? 0) : 0;
@@ -71,26 +103,17 @@ export function collectPages(
       continue;
     }
     if (i < boundary) summaryOmitted++;
-    const picture = question && pictureFor(question);
-    pages.push({
-      question: question?.text || "回答 " + (i + 1),
-      answer: message.text,
-      ...(picture
-        ? { picture }
-        : question?.imageAttached
-          ? { missing: true }
-          : {}),
-    });
+    include(question, message, i);
     source = { threadId: thread.id, messageIndex: i, at: message.at };
     question = undefined;
   }
-  if (!single && summary && question?.imageAttached) {
-    const picture = pictureFor(question);
-    pages.push({
-      question: question.text,
-      answer: summary.text,
-      ...(picture ? { picture } : { missing: true }),
-    });
+  if (
+    !single &&
+    summary &&
+    question &&
+    (question.imageAttached || !pages.length)
+  ) {
+    include(question, summary, summaryIndex!);
   }
   // 核心笔记来自本次整理回答，是否附图只影响原始问答的收录。
   if (summary && summaryIndex !== undefined) {
@@ -111,6 +134,18 @@ export function collectPages(
     pages
       .map((p, i) => i + 1 + ". " + p.question.split("\n")[0].slice(0, 90))
       .join("\n");
+  const originIds = pages.flatMap((p) => (p.originId ? [p.originId] : []));
+  const document: StudyDocument = {
+    version: 1,
+    title,
+    section: "",
+    pages,
+    tags: normalizeTags(pages.flatMap((p) => p.tags ?? [])),
+    points: [...points],
+    ...(originIds.length ? { originIds } : {}),
+    ...(summaryOmitted ? { summaryOmitted } : {}),
+  };
+  document.section = suggestFiling(document).section;
   return {
     id: "",
     day,
@@ -118,15 +153,7 @@ export function collectPages(
     text,
     source,
     ...(single ? { question: first.question } : {}),
-    document: {
-      version: 1,
-      title,
-      section: pages.some((p) => /错题|做错|错因|订正/.test(p.question))
-        ? "错题本"
-        : "学习笔记",
-      pages,
-      ...(summaryOmitted ? { summaryOmitted } : {}),
-    },
+    document,
   };
 }
 // 列表只需要首个结果，打开后才遍历其余页面。-1 是核心笔记。

@@ -1,0 +1,113 @@
+.review .zs-traits > header,
+.zs-trait-line,
+.zs-trait-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.zs-traits small {
+  display: block;
+}
+
+.zs-traits button {
+  padding: 5px 9px;
+  font-size: 13px;
+}
+
+.zs-traits .zs-trait-line {
+  justify-content: space-between;
+  padding: 9px 0;
+}
+
+.zs-trait-line + .zs-trait-line,
+.zs-trait-box {
+  border-top: 1px solid var(--edge);
+}
+
+.zs-traits .zs-trait-box {
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
+.zs-traits .zs-trait-line select {
+  padding: 5px 9px;
+  width: auto;
+  max-width: 100%;
+  font-size: 13px;
+}
+
+.zs-traits h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+
+.zs-traits h4 {
+  margin: 14px 0 2px;
+  font-size: 14px;
+}
+
+.zs-trait-help {
+  margin-top: 10px;
+}
+
+.zs-trait-group .zs-trait-line {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.zs-trait-group summary:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.zs-traits .zs-trait-state {
+  padding: 3px 9px;
+  border-radius: 8px;
+  color: var(--green);
+  background: var(--mint);
+  font-size: 13px;
+}
+
+.review .zs-traits label.autoPet {
+  font-size: 14px;
+  margin: 0;
+}
+
+.zs-trait-group {
+  margin-top: 10px;
+  padding: 5px 14px;
+  border-radius: 12px;
+  background: var(--soft, #f7f9f6);
+}
+
+.zs-trait-group details {
+  width: 100%;
+}
+
+.zs-trait-group summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--green);
+  width: fit-content;
+}
+
+.zs-trait-sources {
+  margin-top: 8px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 0 10px;
+  background: white;
+  border-radius: 9px;
+}
+
+.zs-trait-sources button {
+  font-size: 12px;
+}
+
+.zs-trait-kicker {
+  color: var(--green);
+  font-size: 12px;
+  margin-right: 8px;
+}

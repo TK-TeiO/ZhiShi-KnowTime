@@ -1,0 +1,185 @@
+//! 只由主窗口访问。学习库只保存不可反推特征的随机编号；特征不进入 journal。
+use super::{data_dir, err, local_protection, storage, R, STORAGE_GATE};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
+use zeroize::Zeroizing;
+
+const DENIED: &str = "无法读取本机个人特征，已暂停记录。";
+const FAILED: &str = "个人特征未保存。请检查存储权限。";
+const CONFLICT: &str = "特征记录已变更，请重新打开知时。";
+const LIMIT: u64 = 4 * 1024 * 1024;
+
+// 只在用户首次开启后绑定。目录由本程序决定，不接受界面传入的文件名。
+fn bound(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'private_binding')", [], |r| r.get(0))
+}
+fn slot(base: &Path, db: &Connection, create: bool) -> R<Option<PathBuf>> {
+    if create {
+        db.execute_batch("CREATE TABLE IF NOT EXISTS private_binding (id INTEGER PRIMARY KEY CHECK (id=1), token TEXT NOT NULL);
+          INSERT OR IGNORE INTO private_binding(id,token) VALUES(1,lower(hex(randomblob(16))));").map_err(|_|FAILED)?;
+    } else if !bound(db).map_err(|_| DENIED)? {
+        return Ok(None);
+    }
+    let token: String = db
+        .query_row("SELECT token FROM private_binding WHERE id=1", [], |r| {
+            r.get(0)
+        })
+        .map_err(|_| DENIED)?;
+    if token.len() != 32 || !token.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(DENIED.into());
+    }
+    Ok(Some(base.join("private").join(format!("{token}.dpapi"))))
+}
+
+fn empty() -> Value {
+    json!({"revision":0,"body":null})
+}
+
+fn read_slot(file: &Path) -> R<Value> {
+    let meta = match fs::symlink_metadata(file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(empty()),
+        Err(_) => return Err(DENIED.into()),
+        Ok(meta) => meta,
+    };
+    if !meta.is_file() || meta.len() > LIMIT + 16384 {
+        return Err(DENIED.into());
+    }
+    let sealed = fs::read(file).map_err(|_| DENIED)?;
+    let bytes = Zeroizing::new(local_protection::protect(&sealed, false).map_err(|_| DENIED)?);
+    let raw: Value = serde_json::from_slice(&bytes).map_err(|_| DENIED)?;
+    if raw["format"] != "zhishi-traits-v1"
+        || raw["slot"].as_str() != file.file_stem().and_then(|v| v.to_str())
+        || !raw["revision"]
+            .as_i64()
+            .is_some_and(|r| r > 0 && r < 9_007_199_254_740_991)
+        || !raw
+            .get("body")
+            .is_some_and(|v| v.is_object() || v.is_null())
+    {
+        return Err(DENIED.into());
+    }
+    Ok(json!({"revision":raw["revision"],"body":raw["body"]}))
+}
+fn load_at(base: &Path, db: &Connection) -> R<Value> {
+    match slot(base, db, false)? {
+        None => Ok(empty()),
+        Some(file) => read_slot(&file),
+    }
+}
+fn save_at(base: &Path, db: &Connection, revision: i64, body: Value) -> R<i64> {
+    if !body.is_object() && !body.is_null() || !(0..9_007_199_254_740_990).contains(&revision) {
+        return Err(FAILED.into());
+    }
+    let file = slot(base, db, true)?.ok_or(FAILED)?;
+    if read_slot(&file)?["revision"].as_i64() != Some(revision) {
+        return Err(CONFLICT.into());
+    }
+    // 全部清除也写入空版本，避免另一个窗口把已撤回的数据写回来。
+    let next = revision + 1;
+    let token = file.file_stem().and_then(|s| s.to_str()).ok_or(FAILED)?;
+    let data = Zeroizing::new(
+        serde_json::to_vec(
+            &json!({"format":"zhishi-traits-v1","slot":token,"revision":next,"body":body}),
+        )
+        .map_err(|_| FAILED)?,
+    );
+    if data.len() as u64 > LIMIT {
+        return Err(FAILED.into());
+    }
+    let sealed = local_protection::protect(&data, true).map_err(|_| FAILED)?;
+    let dir = file.parent().ok_or(FAILED)?;
+    fs::create_dir_all(dir).map_err(|_| FAILED)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|_| FAILED)?;
+    tmp.write_all(&sealed).map_err(|_| FAILED)?;
+    tmp.as_file().sync_all().map_err(|_| FAILED)?;
+    tmp.persist(&file).map_err(|_| FAILED)?;
+    Ok(next)
+}
+
+fn with_private<T>(
+    window: tauri::WebviewWindow,
+    action: impl FnOnce(&Path, &Connection) -> R<T>,
+) -> R<T> {
+    if window.label() != "main" {
+        return Err(DENIED.into());
+    }
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock().map_err(|_| DENIED)?;
+    action(
+        &data_dir().map_err(|_| DENIED)?,
+        &storage::db().map_err(|_| DENIED)?,
+    )
+}
+#[tauri::command]
+pub fn trait_load(window: tauri::WebviewWindow) -> R<Value> {
+    with_private(window, load_at)
+}
+#[tauri::command]
+pub fn trait_save(window: tauri::WebviewWindow, revision: i64, body: Value) -> R<i64> {
+    with_private(window, |base, db| save_at(base, db, revision, body))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    #[test]
+    fn isolated_and_revocable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let db = crate::open(&root.join("sample.db")).unwrap();
+        assert_eq!(load_at(root, &db).unwrap(), empty());
+        assert!(!bound(&db).unwrap());
+        let marker = "private-synthetic-marker";
+        let body = json!({"observation":marker,"large":"x".repeat(70000)});
+        assert_eq!(save_at(root, &db, 0, body.clone()).unwrap(), 1);
+        assert_eq!(load_at(root, &db).unwrap()["body"], body);
+        let file = slot(root, &db, false).unwrap().unwrap();
+        let cipher = fs::read(&file).unwrap();
+        assert!(!cipher.windows(marker.len()).any(|x| x == marker.as_bytes()));
+        let other = Connection::open_in_memory().unwrap();
+        assert_eq!(load_at(root, &other).unwrap(), empty());
+        let exported: String = db
+            .query_row("SELECT body FROM journal WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(exported, "null");
+        // 即使复制整库也没有私有文件。
+        let target = tempfile::tempdir().unwrap();
+        db.backup(
+            rusqlite::DatabaseName::Main,
+            target.path().join("copy.db"),
+            None,
+        )
+        .unwrap();
+        let copy = Connection::open(target.path().join("copy.db")).unwrap();
+        assert_eq!(load_at(target.path(), &copy).unwrap(), empty());
+        assert_eq!(save_at(root, &db, 1, Value::Null).unwrap(), 2);
+        assert!(save_at(root, &db, 1, body).is_err());
+        assert_eq!(
+            load_at(root, &db).unwrap(),
+            json!({"revision":2,"body":null})
+        );
+    }
+    #[test]
+    fn rejects_wrong_slot_and_corrupt_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let db = Connection::open_in_memory().unwrap();
+        let second = Connection::open_in_memory().unwrap();
+        save_at(root, &db, 0, json!({"local":"sample"})).unwrap();
+        let first = slot(root, &db, false).unwrap().unwrap();
+        let file = slot(root, &second, true).unwrap().unwrap();
+        fs::copy(&first, &file).unwrap();
+        assert!(load_at(root, &second).is_err());
+        fs::write(&file, b"invalid").unwrap();
+        assert!(save_at(root, &second, 0, json!({})).is_err());
+        assert_eq!(fs::read(file).unwrap(), b"invalid");
+        db.execute("UPDATE private_binding SET token='..'", [])
+            .unwrap();
+        assert!(load_at(root, &db).is_err());
+    }
+}

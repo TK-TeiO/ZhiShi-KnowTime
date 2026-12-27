@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { native, uid, type Entry } from "./model";
 import { StudyContent } from "./StudyContent";
-import { matchingNotePages } from "./studyPages";
+import { noteMatches } from "./noteSearch";
 import { buildNoteTree, sectionPath } from "./noteTree";
 import {
   addPageLink,
@@ -35,7 +35,24 @@ import {
 import { LinkPanel, PicturePanel } from "./NotePanels";
 import { ask } from "./PromptHost";
 
+import {
+  relatedPages,
+  rememberRule,
+  sameSource,
+  suggestFiling,
+  topicTags,
+  type FilingRule,
+} from "./noteFiling";
+import {
+  DuplicateNote,
+  FilingSettings,
+  NoteMetadata,
+  RelatedSuggestions,
+} from "./NoteFilingPanel";
+
 type ReaderProps = {
+  rules?: FilingRule[];
+  onRules?: (rules: FilingRule[]) => void;
   note: Entry;
   notes: Entry[];
   unsaved: RefObject<boolean>;
@@ -59,6 +76,10 @@ export function confirmDiscardNote() {
   });
 }
 
+function sameItems(a: string[] = [], b: string[] = []) {
+  return a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
+}
+
 type Visit = { id: string; page?: number; query?: string; top?: number };
 
 export function StudyReader({ notes, ...props }: ReaderProps) {
@@ -71,7 +92,22 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
     { id: props.note.id, query: props.query },
   ]);
   const visit = trail[trail.length - 1];
-  const active = library.books.get(visit.id) ?? props.note;
+  const [draft, choose] = useState<Entry>();
+  const duplicates = useMemo(() => {
+    if (props.note.id || !props.note.source || draft) return [];
+    return [...library.books.values()].filter((n) => sameSource(props.note, n));
+  }, [props.note, draft, library]);
+  if (duplicates.length)
+    return (
+      <DuplicateNote
+        saved={duplicates}
+        draft={props.note}
+        choose={choose}
+        cancel={props.close}
+      />
+    );
+
+  const active = library.books.get(visit.id) ?? draft ?? props.note;
   return (
     <ReaderView
       {...props}
@@ -93,6 +129,8 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
 function ReaderView({
   note,
   unsaved,
+  rules: originalRules,
+  onRules,
   close,
   save,
   remove,
@@ -118,34 +156,76 @@ function ReaderView({
   const dialog = useRef<HTMLDialogElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const [doc, setDoc] = useState(note.document!);
+  // 只给来自问答的新草稿预填分区。已保存的笔记和手工选择的路径保持原样。
+  const [rules, setRules] = useState(() => originalRules ?? []);
+  const [remember, selectRule] = useState<string[]>([]);
+  const [manual, setManual] = useState(!!note.id || !note.source);
+  const [doc, setDoc] = useState(() => {
+    const source = note.document!;
+    return manual
+      ? source
+      : {
+          ...source,
+          section: suggestFiling(source, library.books.values(), rules).section,
+        };
+  });
+  const [original] = useState(doc);
+  const filing = useMemo(
+    () => suggestFiling(doc, library.books.values(), rules, note.id),
+    [doc.tags, library, rules, note.id],
+  );
+  function move(section: string) {
+    setManual(true);
+    setDoc({ ...doc, section });
+    if (!sectionPath(section) || sectionPath(section) === "待整理")
+      selectRule([]);
+  }
+  function changeMetadata(next: typeof doc) {
+    const tagEdit = !sameItems(next.tags, doc.tags);
+    if (tagEdit && remember.length) {
+      const retained = remember.filter((t) => next.tags?.includes(t));
+      selectRule(topicTags(retained).length ? retained : []);
+    }
+    if (tagEdit && !manual) {
+      next = {
+        ...next,
+        section: suggestFiling(next, library.books.values(), rules).section,
+      };
+    }
+    setDoc(next);
+  }
   const [text, setText] = useState(note.text);
   const [question, setQuestion] = useState(note.question || "");
   // 搜索范围取打开时的快照，避免编辑命中词后定位突然改变。
-  const [hits] = useState(() => [...matchingNotePages(note, query)]);
+  const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
   const [editing, edit] = useState(!!inline && !note.id);
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
+  const related = useMemo(
+    () => relatedPages(doc, index, library, note.id, links),
+    [doc.tags, doc.points, page?.tags, index, library, note.id, links],
+  );
   const omitted = doc.summaryOmitted ?? 0;
   const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
   const missing = doc.pages.filter((p) => p.missing).length;
   const incomplete = doc.pages.findIndex(
     (p) => !p.question.trim() || !p.answer.trim(),
   );
-  const invalid = !sectionPath(doc.section) && !(inline && !doc.section.trim())
-    ? "分区"
-    : !doc.title.trim()
-      ? "笔记标题"
-      : !text.trim()
-        ? "核心笔记正文"
-        : incomplete < 0
-          ? ""
-          : doc.pages[incomplete].question.trim()
-            ? "解答"
-            : "原题";
+  const invalid =
+    !sectionPath(doc.section) && !(inline && !doc.section.trim())
+      ? "分区"
+      : !doc.title.trim()
+        ? "笔记标题"
+        : !text.trim()
+          ? "核心笔记正文"
+          : incomplete < 0
+            ? ""
+            : doc.pages[incomplete].question.trim()
+              ? "解答"
+              : "原题";
   const invalidPage = invalid === "解答" || invalid === "原题";
   function locateMissing() {
     pageTop.current = 0;
@@ -153,13 +233,17 @@ function ReaderView({
     if (invalid !== "分区") select(invalidPage ? incomplete : -1);
     if (invalidPage || invalid === "核心笔记正文") edit(true);
     requestAnimationFrame(() => {
-      const selector =
-        '[aria-label="' + invalid + '"]';
+      const selector = '[aria-label="' + invalid + '"]';
       shell.current?.querySelector<HTMLElement>(selector)?.focus();
     });
   }
-  const original = note.document!;
+  const rulesChanged =
+    !!remember.length || rules.length !== (originalRules?.length ?? 0);
   const changed =
+    rulesChanged ||
+    (!!note.id && !visit.id) ||
+    !sameItems(doc.tags, original.tags) ||
+    !sameItems(doc.points, original.points) ||
     links.length !== originalLinks.length ||
     links.some((l, i) => !sameLink(l, originalLinks[i])) ||
     text !== note.text ||
@@ -170,7 +254,11 @@ function ReaderView({
     (doc.pages !== original.pages &&
       doc.pages.some((p, i) => {
         const before = original.pages[i];
-        return p.question !== before.question || p.answer !== before.answer;
+        return (
+          p.question !== before.question ||
+          p.answer !== before.answer ||
+          !sameItems(p.tags, before.tags)
+        );
       }));
   useLayoutEffect(() => {
     if (!changed) return;
@@ -188,7 +276,8 @@ function ReaderView({
   useLayoutEffect(() => {
     const el = dialog.current;
     if (!el) {
-      if (!note.id) shell.current?.querySelector<HTMLInputElement>(".ks-title")?.focus();
+      if (!note.id)
+        shell.current?.querySelector<HTMLInputElement>(".ks-title")?.focus();
       return;
     }
     el.showModal();
@@ -262,7 +351,7 @@ function ReaderView({
         return;
       const saved = prepare();
       from.id = saved.id;
-      save(saved, true);
+      commit(saved, true);
     }
     go(from, to);
   }
@@ -278,9 +367,17 @@ function ReaderView({
     if (changed && !(await confirmDiscardNote())) return;
     close();
   }
+  function commit(saved: Entry, stayOpen = false) {
+    if (rulesChanged && onRules) {
+      onRules(
+        remember.length ? rememberRule(rules, remember, doc.section) : rules,
+      );
+    }
+    save(saved, stayOpen);
+  }
   function prepare(): Entry {
     const pages = doc.pages.map((p, i) =>
-      hidden.includes(i) ? { question: p.question, answer: p.answer } : p,
+      hidden.includes(i) ? { ...p, picture: undefined } : p,
     );
     return {
       ...note,
@@ -296,120 +393,167 @@ function ReaderView({
       },
     };
   }
+  const metadata = (
+    <div className="kf-row" key={index}>
+      <NoteMetadata
+        doc={doc}
+        index={index}
+        text={text}
+        question={question}
+        change={changeMetadata}
+      />
+      {related.length > 0 && (
+        <RelatedSuggestions
+          items={related}
+          index={index}
+          add={(link) => setLinks((old) => addPageLink(old, note.id, link))}
+        />
+      )}
+      {!page && (
+        <FilingSettings
+          doc={doc}
+          filing={filing}
+          move={move}
+          rules={rules}
+          omit={
+            onRules &&
+            ((excluded) => setRules(rules.filter((rule) => rule !== excluded)))
+          }
+          selected={remember}
+          select={selectRule}
+        />
+      )}
+    </div>
+  );
   const sectionField = (
     <label>
       分区
       <input
         value={doc.section}
+        title={doc.section}
         aria-label="分区"
         list="ks-section-options"
         maxLength={120}
         placeholder="未分类"
-        onChange={(e) => setDoc({ ...doc, section: e.target.value })}
+        onChange={(e) => move(e.target.value)}
       />
       <datalist id="ks-section-options">
         {sections.map((s) => (
           <option key={s} value={s} />
         ))}
       </datalist>
-      <span className="ks-hint">用 / 分层，如 数学/高数</span>
+      <span className="ks-hint">
+        {manual || sectionPath(doc.section) !== filing.section
+          ? "用 / 分层，如 数学/高数"
+          : filing.reason}
+      </span>
     </label>
   );
   const content = (
-      <div className="ks-shell" ref={shell}>
-        <div className="ks-top">
-          {canGoBack && (
-            <button
-              onClick={() => void navigate()}
-              title="返回上一页"
-              aria-label="返回上一页"
-            >
-              <ArrowLeft />
-              返回
-            </button>
-          )}
-          {!inline && <NotebookPen />}
-          {(!inline || !note.id || page || panel) && (
-            <b className="ks-caption" title={doc.title}>
-              {page || panel ? doc.title.trim() || "知时笔记" : inline ? "新建笔记" : "知时笔记"}
-            </b>
-          )}
-          <span className="ks-day">{note.day}</span>
-          {changed && <small>未保存</small>}
-          <span className="spacer" />
-          {inline && note.source && (
-            inline.canOpen(note) ? (
-              <button className="nb-source" onClick={() => inline.onSource(note)}>
-                <MessageCircle />原对话
-              </button>
-            ) : <small>原对话已失效</small>
-          )}
-          {pictureCount > 0 && (
-            <button
-              onClick={() => showPanel("pictures")}
-              aria-pressed={panel === "pictures"}
-              aria-label="题图管理"
-              title={
-                "保留 " +
-                included.length +
-                " 张，待移除 " +
-                hidden.length +
-                " 张，缺失 " +
-                missing +
-                " 张"
-              }
-            >
-              <Images />
-              题图<small>{pictureCount}</small>
-            </button>
-          )}
+    <div className="ks-shell" ref={shell}>
+      <div className="ks-top">
+        {canGoBack && (
           <button
-            onClick={() => showPanel("links")}
-            aria-pressed={panel === "links"}
-            aria-label="页面引用"
-            title="查看本页引用和引用本页的笔记"
+            onClick={() => void navigate()}
+            title="返回上一页"
+            aria-label="返回上一页"
           >
-            <Link2 />
-            引用{linkCount > 0 && <small>{linkCount}</small>}
+            <ArrowLeft />
+            返回
           </button>
+        )}
+        {!inline && <NotebookPen />}
+        {(!inline || !note.id || page || panel) && (
+          <b className="ks-caption" title={doc.title}>
+            {page || panel
+              ? doc.title.trim() || "知时笔记"
+              : inline
+                ? "新建笔记"
+                : "知时笔记"}
+          </b>
+        )}
+        <span className="ks-day">{note.day}</span>
+        {changed && <small>未保存</small>}
+        <span className="spacer" />
+        {inline &&
+          note.source &&
+          (inline.canOpen(note) ? (
+            <button className="nb-source" onClick={() => inline.onSource(note)}>
+              <MessageCircle />
+              原对话
+            </button>
+          ) : (
+            <small>原对话已失效</small>
+          ))}
+        {pictureCount > 0 && (
           <button
-            onClick={() => {
-              if (panel) showPanel();
-              edit(!editing);
-            }}
-            aria-pressed={editing}
+            onClick={() => showPanel("pictures")}
+            aria-pressed={panel === "pictures"}
+            aria-label="题图管理"
+            title={
+              "保留 " +
+              included.length +
+              " 张，待移除 " +
+              hidden.length +
+              " 张，缺失 " +
+              missing +
+              " 张"
+            }
           >
-            {editing ? <BookOpen /> : <PenLine />}
-            {editing ? "阅读" : "编辑"}
+            <Images />
+            题图<small>{pictureCount}</small>
           </button>
-          {!inline && <button
+        )}
+        <button
+          onClick={() => showPanel("links")}
+          aria-pressed={panel === "links"}
+          aria-label="页面引用"
+          title="查看本页引用和引用本页的笔记"
+        >
+          <Link2 />
+          引用{linkCount > 0 && <small>{linkCount}</small>}
+        </button>
+        <button
+          onClick={() => {
+            if (panel) showPanel();
+            edit(!editing);
+          }}
+          aria-pressed={editing}
+        >
+          {editing ? <BookOpen /> : <PenLine />}
+          {editing ? "阅读" : "编辑"}
+        </button>
+        {!inline && (
+          <button
             onClick={() => void cancel(true)}
             title="关闭笔记"
             aria-label="关闭笔记"
           >
             <X />
-          </button>}
-        </div>
-        <div className="ks-layout">
-          {inline ? (
-            <div className="kn-location">
-              {sectionField}
-              {doc.pages.length > 0 && (
-                <select
-                  aria-label="笔记页"
-                  value={index}
-                  onChange={(e) => jump(Number(e.target.value))}
-                >
-                  <option value={-1}>核心笔记</option>
-                  {doc.pages.map((p, i) => (
-                    <option key={i} value={i}>
-                      问答 {i + 1} · {p.question.slice(0, 60)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          ) : <nav aria-label="笔记目录">
+          </button>
+        )}
+      </div>
+      <div className="ks-layout">
+        {inline ? (
+          <div className="kn-location">
+            {sectionField}
+            {doc.pages.length > 0 && (
+              <select
+                aria-label="笔记页"
+                value={index}
+                onChange={(e) => jump(Number(e.target.value))}
+              >
+                <option value={-1}>核心笔记</option>
+                {doc.pages.map((p, i) => (
+                  <option key={i} value={i}>
+                    问答 {i + 1} · {p.question.slice(0, 60)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        ) : (
+          <nav aria-label="笔记目录">
             {sectionField}
             <button
               aria-current={index === -1 ? "page" : undefined}
@@ -435,216 +579,223 @@ function ReaderView({
                 {p.picture && !hidden.includes(i) && <Image />}
               </button>
             ))}
-          </nav>}
-          {panel === "links" && (
-            <LinkPanel
-              key={index}
-              library={library}
-              index={index}
-              noteId={note.id}
-              doc={doc}
-              {...connections}
-              add={(link) => setLinks((old) => addPageLink(old, note.id, link))}
-              unlink={(link) =>
-                setLinks((old) => old.filter((item) => item !== link))
-              }
-              open={(target, page) => void navigate({ id: target.id, page })}
-              close={() => showPanel()}
-            />
-          )}
-          {panel === "pictures" && (
-            <PicturePanel
-              doc={doc}
-              hidden={hidden}
-              toggle={togglePicture}
-              jump={jump}
-              close={() => showPanel()}
-            />
-          )}
-          <div className="ks-paper" ref={body} hidden={!!panel}>
-            {hits.length > 0 && (
-              <div className="ks-scope ks-find">
-                <span role="status">
-                  {position >= 0
-                    ? "匹配页 " + (position + 1) + " / " + hits.length
-                    : "共 " + hits.length + " 个匹配页"}{" "}
-                  · 「{query}」
-                </span>
-                {position < 0 ? (
-                  <button type="button" onClick={() => jump(hits[0])}>
-                    回到匹配页
-                  </button>
-                ) : (
-                  hits.length > 1 && (
-                    <>
-                      <button
-                        type="button"
-                        title="上一个匹配页"
-                        aria-label="上一个匹配页"
-                        disabled={position === 0}
-                        onClick={() => jump(hits[position - 1])}
-                      >
-                        <ChevronLeft />
-                      </button>
-                      <button
-                        type="button"
-                        title="下一个匹配页"
-                        aria-label="下一个匹配页"
-                        disabled={position === hits.length - 1}
-                        onClick={() => jump(hits[position + 1])}
-                      >
-                        <ChevronRight />
-                      </button>
-                    </>
-                  )
-                )}
-              </div>
-            )}
-            {page ? (
-              <>
-                <small>
-                  问答 {index + 1} / {doc.pages.length}
-                  {index < omitted && (
-                    <span className="ks-not-sent">
-                      本次 AI 整理未带入这组问答
-                    </span>
-                  )}
-                </small>
-                {editing ? (
-                  <textarea
-                    className="ks-question"
-                    aria-label="原题"
-                    value={page.question}
-                    onChange={(e) => update(e.target.value, "question")}
-                  />
-                ) : (
-                  <h2>{page.question}</h2>
-                )}
-                {page.picture && (
+          </nav>
+        )}
+        {panel === "links" && (
+          <LinkPanel
+            key={index}
+            library={library}
+            index={index}
+            noteId={note.id}
+            doc={doc}
+            {...connections}
+            add={(link) => setLinks((old) => addPageLink(old, note.id, link))}
+            unlink={(link) =>
+              setLinks((old) => old.filter((item) => item !== link))
+            }
+            open={(target, page) => void navigate({ id: target.id, page })}
+            close={() => showPanel()}
+          />
+        )}
+        {panel === "pictures" && (
+          <PicturePanel
+            doc={doc}
+            hidden={hidden}
+            toggle={togglePicture}
+            jump={jump}
+            close={() => showPanel()}
+          />
+        )}
+        <div className="ks-paper" ref={body} hidden={!!panel}>
+          {hits.length > 0 && (
+            <div className="ks-scope ks-find">
+              <span role="status">
+                {position >= 0
+                  ? "匹配页 " + (position + 1) + " / " + hits.length
+                  : "共 " + hits.length + " 个匹配页"}{" "}
+                · 「{query}」
+              </span>
+              {position < 0 ? (
+                <button type="button" onClick={() => jump(hits[0])}>
+                  回到匹配页
+                </button>
+              ) : (
+                hits.length > 1 && (
                   <>
-                    <label className="ks-picture">
-                      <input
-                        type="checkbox"
-                        checked={!hidden.includes(index)}
-                        onChange={() => togglePicture(index)}
-                      />
-                      保留这张原图
-                    </label>
-                    {!hidden.includes(index) && (
-                      <button
-                        className={large ? "ks-image large" : "ks-image"}
-                        title={large ? "缩小" : "查看原图"}
-                        onClick={() => zoom(!large)}
-                      >
-                        <img src={page.picture} alt="题目截图" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      title="上一个匹配页"
+                      aria-label="上一个匹配页"
+                      disabled={position === 0}
+                      onClick={() => jump(hits[position - 1])}
+                    >
+                      <ChevronLeft />
+                    </button>
+                    <button
+                      type="button"
+                      title="下一个匹配页"
+                      aria-label="下一个匹配页"
+                      disabled={position === hits.length - 1}
+                      onClick={() => jump(hits[position + 1])}
+                    >
+                      <ChevronRight />
+                    </button>
                   </>
+                )
+              )}
+            </div>
+          )}
+          {page ? (
+            <>
+              <small>
+                问答 {index + 1} / {doc.pages.length}
+                {index < omitted && (
+                  <span className="ks-not-sent">
+                    本次 AI 整理未带入这组问答
+                  </span>
                 )}
-                {page.missing && (
-                  <p className="ks-muted">这次提问附过图片，原图已不可用。</p>
-                )}
-                {editing ? (
-                  <textarea
-                    aria-label="解答"
-                    value={page.answer}
-                    onChange={(e) => update(e.target.value, "answer")}
-                  />
-                ) : (
-                  <div className="nb-markdown">
-                    <StudyContent key={index} text={page.answer} />
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                {inline && !editing ? (
-                  <h2 className="kn-title">{doc.title || "未命名笔记"}</h2>
-                ) : <input
+              </small>
+              {editing ? (
+                <textarea
+                  className="ks-question"
+                  aria-label="原题"
+                  value={page.question}
+                  onChange={(e) => update(e.target.value, "question")}
+                />
+              ) : (
+                <h2>{page.question}</h2>
+              )}
+              {metadata}
+              {page.picture && (
+                <>
+                  <label className="ks-picture">
+                    <input
+                      type="checkbox"
+                      checked={!hidden.includes(index)}
+                      onChange={() => togglePicture(index)}
+                    />
+                    保留这张原图
+                  </label>
+                  {!hidden.includes(index) && (
+                    <button
+                      className={large ? "ks-image large" : "ks-image"}
+                      title={large ? "缩小" : "查看原图"}
+                      onClick={() => zoom(!large)}
+                    >
+                      <img src={page.picture} alt="题目截图" />
+                    </button>
+                  )}
+                </>
+              )}
+              {page.missing && (
+                <p className="ks-muted">这次提问附过图片，原图已不可用。</p>
+              )}
+              {editing ? (
+                <textarea
+                  aria-label="解答"
+                  value={page.answer}
+                  onChange={(e) => update(e.target.value, "answer")}
+                />
+              ) : (
+                <div className="nb-markdown">
+                  <StudyContent key={index} text={page.answer} />
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {inline && !editing ? (
+                <h2 className="kn-title">{doc.title || "未命名笔记"}</h2>
+              ) : (
+                <input
                   className="ks-title"
                   aria-label="笔记标题"
                   value={doc.title}
                   maxLength={120}
                   placeholder="填写标题"
                   onChange={(e) => setDoc({ ...doc, title: e.target.value })}
-                />}
-                {omitted > 0 && (
-                  <div role="note" className="ks-scope">
-                    <span>
-                      对话较长，前 {omitted} 组原始问答未随本次 AI
-                      整理请求发送，仍保留在左侧目录中。
-                    </span>
-                    <button type="button" onClick={() => jump(0)}>
-                      查看原文
-                    </button>
-                  </div>
-                )}
-                {editing ? (
-                  <>
-                    <input
-                      aria-label="自测问题"
-                      placeholder="可选，填一个自测问题"
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                    />
-                    <textarea
-                      aria-label="核心笔记正文"
-                      placeholder="写下你的想法，支持 Markdown"
-                      value={text}
-                      onChange={(e) => setText(e.target.value)}
-                    />
-                  </>
-                ) : (
-                  <div className="nb-markdown">
-                    {(query || inline) && question && <p className="ks-self-test">自测问题 · {question}</p>}
-                    <StudyContent text={text} />
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-        <div className="ks-foot">
-          {note.id && (
-            <button
-              title="删除笔记"
-              aria-label="删除笔记"
-              onClick={() => remove(note)}
-            >
-              <Trash2 />
-            </button>
+                />
+              )}
+              {metadata}
+              {omitted > 0 && (
+                <div role="note" className="ks-scope">
+                  <span>
+                    对话较长，前 {omitted} 组原始问答未随本次 AI
+                    整理请求发送，仍保留在左侧目录中。
+                  </span>
+                  <button type="button" onClick={() => jump(0)}>
+                    查看原文
+                  </button>
+                </div>
+              )}
+              {editing ? (
+                <>
+                  <input
+                    aria-label="自测问题"
+                    placeholder="可选，填一个自测问题"
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                  />
+                  <textarea
+                    aria-label="核心笔记正文"
+                    placeholder="写下你的想法，支持 Markdown"
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                  />
+                </>
+              ) : (
+                <div className="nb-markdown">
+                  {(query || inline) && question && (
+                    <p className="ks-self-test">自测问题 · {question}</p>
+                  )}
+                  <StudyContent text={text} />
+                </div>
+              )}
+            </>
           )}
-          <small role="status">
-            {invalid
-              ? "请补全" +
-                (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
-                invalid
-              : (included.length
-                  ? included.length + " 张截图将写入本机笔记和导出文件"
-                  : "仅在本机保存") +
-                (missing ? " · " + missing + " 张原图不可用" : "")}
-          </small>
-          {invalid && (
-            <button type="button" onClick={locateMissing}>
-              去补全
-            </button>
-          )}
-          <span className="spacer" />
-          {inline && (!note.id || changed || editing) && (
-            <button onClick={() => void cancel(true)}>取消</button>
-          )}
-          <button
-            className="primary"
-            disabled={!!invalid || (!!inline && !!note.id && !changed)}
-            onClick={() => {
-              if (!invalid) save(prepare());
-            }}
-          >
-            <Check />
-            {note.id ? "保存修改" : "保存笔记"}
-          </button>
         </div>
       </div>
+      <div className="ks-foot">
+        {note.id && (
+          <button
+            title="删除笔记"
+            aria-label="删除笔记"
+            onClick={() => remove(note)}
+          >
+            <Trash2 />
+          </button>
+        )}
+        <small role="status">
+          {invalid
+            ? "请补全" +
+              (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
+              invalid
+            : (included.length
+                ? included.length + " 张截图将写入本机笔记和导出文件"
+                : "仅在本机保存") +
+              (missing ? " · " + missing + " 张原图不可用" : "")}
+        </small>
+        {invalid && (
+          <button type="button" onClick={locateMissing}>
+            去补全
+          </button>
+        )}
+        <span className="spacer" />
+        {inline && (!note.id || changed || editing) && (
+          <button onClick={() => void cancel(true)}>取消</button>
+        )}
+        <button
+          className="primary"
+          disabled={!!invalid || (!!inline && !!note.id && !changed)}
+          onClick={() => {
+            if (!invalid) commit(prepare());
+          }}
+        >
+          <Check />
+          {note.id ? "保存修改" : "保存笔记"}
+        </button>
+      </div>
+    </div>
   );
   if (inline) return <div className="ks-reader kn-reader">{content}</div>;
   return (

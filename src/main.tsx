@@ -71,6 +71,7 @@ import {
 } from "./model";
 import type { Data, Item, Entry } from "./model";
 import { loadChats, byTime, headline, type Message } from "./conversations";
+import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
 import { Hills } from "./Art";
@@ -108,7 +109,14 @@ import { ask, inform, PromptHost } from "./PromptHost";
 const isPet = location.hash === "#pet";
 const root = createRoot(document.getElementById("root")!);
 const notesPage = 5;
-const pages = ["今日专注", "知识问答", "总结回顾", "设置", "时间安排", "知识笔记"];
+const pages = [
+  "今日专注",
+  "知识问答",
+  "总结回顾",
+  "设置",
+  "时间安排",
+  "知识笔记",
+];
 const icons = [
   AlarmClock,
   MessageCircle,
@@ -143,7 +151,11 @@ function persist(data: Data) {
   saves.push(data);
 }
 window.onbeforeunload = (e) => {
-  if (saves.pending || (saves.blocked && !discarding)) {
+  if (
+    saves.pending ||
+    traitWrites.pending ||
+    ((saves.blocked || traitWrites.blocked) && !discarding)
+  ) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -175,9 +187,9 @@ function WindowCard({
   );
 }
 async function readyForMigration() {
-  while (saves.pending) await saves.pending;
-  if (saves.blocked)
-    throw Error("仍有记录未保存，请确认保存状态再更改位置。");
+  while (saves.pending || traitWrites.pending)
+    await Promise.all([saves.pending, traitWrites.pending]);
+  if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
 function download(data: Data) {
@@ -242,10 +254,12 @@ function App({ initial }: { initial: Data }) {
       void unlisten.then((fn) => fn());
     };
   }, []);
-  const chats = useChats(d, ref, patch, key);
+  const traits = usePrivateTraits(d.chat, d.logs);
+  const chats = useChats(d, ref, patch, key, traits);
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
-  const sideOpen = page === 1 ? !chatHidden : page === notesPage ? !notesHidden : drawer;
+  const sideOpen =
+    page === 1 ? !chatHidden : page === notesPage ? !notesHidden : drawer;
   function go(next: number, after?: () => void) {
     const enter = () => {
       setPage(next);
@@ -253,7 +267,9 @@ function App({ initial }: { initial: Data }) {
     };
     if (page === notesPage && next !== page && unsavedNote.current) {
       if (!document.querySelector(".zs-prompt[open]")) {
-        void confirmDiscardNote().then((ok) => { if (ok) enter(); });
+        void confirmDiscardNote().then((ok) => {
+          if (ok) enter();
+        });
       }
     } else enter();
   }
@@ -396,7 +412,14 @@ function App({ initial }: { initial: Data }) {
     let closing = false;
     if (native)
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (closing || saves.blocked || saves.pending || unsavedNote.current) {
+        if (
+          closing ||
+          saves.blocked ||
+          saves.pending ||
+          traitWrites.pending ||
+          traitWrites.blocked ||
+          unsavedNote.current
+        ) {
           e.preventDefault();
           if (
             closing ||
@@ -405,12 +428,14 @@ function App({ initial }: { initial: Data }) {
             return;
           closing = true;
           try {
-            while (saves.pending) await saves.pending;
+            while (saves.pending || traitWrites.pending)
+              await Promise.all([saves.pending, traitWrites.pending]);
             if (
               unsavedNote.current &&
               !(await ask({
                 title: "放弃笔记修改并退出知时？",
-                message: "本次编辑尚未保存。取消退出即可回到笔记，继续编辑或保存。",
+                message:
+                  "本次编辑尚未保存。取消退出即可回到笔记，继续编辑或保存。",
                 danger: true,
                 action: "放弃并退出",
                 icon: Bell,
@@ -418,19 +443,21 @@ function App({ initial }: { initial: Data }) {
             )
               return;
             // A timer or a background reply may have changed the snapshot during confirmation.
-            while (saves.pending) await saves.pending;
+            while (saves.pending || traitWrites.pending)
+              await Promise.all([saves.pending, traitWrites.pending]);
             if (
-              !saves.blocked ||
+              (!saves.blocked && !traitWrites.blocked) ||
               (await ask({
                 title: "放弃未保存的修改？",
-                message:
-                  "退出后，未保存的修改将丢失。你可以先取消，再去设置中导出备份。",
+                message: traitWrites.blocked
+                  ? "个人特征修改或清除未保存。普通学习备份不包含特征，请重新打开核对。其他未保存的修改也可能丢失。"
+                  : "退出后，未保存的修改将丢失。你可以先取消，再去设置中导出备份。",
                 danger: true,
                 action: "放弃并退出",
                 icon: Bell,
               }))
             ) {
-              discarding = saves.blocked;
+              discarding = saves.blocked || traitWrites.blocked;
               await getCurrentWindow().destroy();
             }
           } finally {
@@ -768,8 +795,11 @@ function App({ initial }: { initial: Data }) {
         <button
           className="sideToggle"
           onClick={() =>
-            page === 1 ? hideLibrary(!chatHidden) :
-              page === notesPage ? hideDirectory(!notesHidden) : expand(!drawer)
+            page === 1
+              ? hideLibrary(!chatHidden)
+              : page === notesPage
+                ? hideDirectory(!notesHidden)
+                : expand(!drawer)
           }
           aria-label={sideOpen ? "收起侧栏" : "展开侧栏"}
           aria-expanded={sideOpen}
@@ -875,7 +905,16 @@ function App({ initial }: { initial: Data }) {
             </button>
           </aside>
         )}
-        <main key={page} className={page === 1 ? "chat-main" : page === notesPage ? "kn-main" : undefined}>
+        <main
+          key={page}
+          className={
+            page === 1
+              ? "chat-main"
+              : page === notesPage
+                ? "kn-main"
+                : undefined
+          }
+        >
           {notice && (
             <div className="notice" role="status">
               <Bell />
@@ -1091,13 +1130,9 @@ function App({ initial }: { initial: Data }) {
               saveNote={(i) => {
                 const message = chats.current.messages[i];
                 const summary = message?.action === "note";
-                const richAnswer =
-                  chats.current.messages[i - 1]?.imageAttached ||
-                  message?.text.includes("zhishi-steps");
                 const n =
-                  (summary || richAnswer
-                    ? collectPages(chats.current, today, i, !summary)
-                    : undefined) ?? noteFromAnswer(d.chat, i, today);
+                  collectPages(chats.current, today, i, !summary) ??
+                  noteFromAnswer(d.chat, i, today);
                 if (n) journal(n);
               }}
               importPlan={(text, newBook) => prepareImport({ text, newBook })}
@@ -1124,6 +1159,8 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              rules={d.filingRules}
+              onRules={(filingRules) => patch({ filingRules })}
               notes={d.notes}
               today={today}
               hideDirectory={notesHidden}
@@ -1215,6 +1252,7 @@ function App({ initial }: { initial: Data }) {
             <div className="review">
               <Appearance d={d} patch={patch} />
               <StudySettings prefs={d.study} update={updateStudy} />
+              <TraitsSettings traits={traits} />
               <CompanionSettings
                 d={d}
                 patch={patch}
@@ -1349,6 +1387,8 @@ function App({ initial }: { initial: Data }) {
       )}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
+          rules={d.filingRules}
+          onRules={(filingRules) => patch({ filingRules })}
           key={note.id}
           notes={d.notes}
           unsaved={unsavedNote}

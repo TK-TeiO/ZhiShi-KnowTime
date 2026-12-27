@@ -49,6 +49,7 @@ export type Data = {
   logs: Log[];
   active: Active | null;
   notes: Entry[];
+  filingRules?: import("./noteFiling").FilingRule[];
   chat: ChatBook;
   study?: StudyPrefs;
   schedule?: Slot[];

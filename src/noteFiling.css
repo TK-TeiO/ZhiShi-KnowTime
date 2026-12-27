@@ -1,0 +1,156 @@
+.kf-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  align-items: center;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+.kf-row details {
+  min-width: 0;
+  max-width: 100%;
+}
+.kf-row details[open] {
+  flex-basis: 100%;
+}
+.kf-row summary,
+.kf-check,
+.kf-duplicate label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 4px 0;
+  color: var(--green);
+}
+.kf-row summary span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-weight: 500;
+}
+.kf-row summary b,
+.kf-row summary small {
+  color: var(--muted);
+  font-weight: 400;
+  flex: none;
+}
+.kf-row summary svg {
+  width: 14px;
+  height: 14px;
+}
+.kf-row details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.kf-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  line-height: 1.6;
+  background: var(--soft);
+  margin: 6px 0 12px;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.kf-body label input,
+.kf-body label textarea {
+  display: block;
+  width: 100%;
+  background: var(--surface);
+  margin-top: 5px;
+  font-size: 14px;
+  min-height: 0;
+  padding: 8px 10px;
+}
+.kf-body .kf-check input,
+.kf-duplicate label input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--green);
+}
+.kf-body button {
+  justify-self: start;
+  padding: 5px 8px;
+  color: var(--green);
+  font-size: 13px;
+  border-radius: 7px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.kf-pills,
+.kf-rule,
+.kf-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.kf-additions {
+  display: grid;
+  gap: 4px;
+  max-height: 145px;
+  overflow: auto;
+}
+.kf-pills:empty {
+  display: none;
+}
+.kf-pills button {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+}
+.kf-pills button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+}
+.kf-pills button svg {
+  width: 12px;
+  height: 12px;
+}
+.kf-rule + .kf-rule {
+  border-top: 1px solid var(--edge);
+  padding-top: 6px;
+}
+.kf-rule > span {
+  min-width: 0;
+  flex: 1 1 185px;
+}
+.kf-rule small {
+  display: block;
+}
+.kf-duplicate {
+  width: min(485px, 92vw);
+  padding: 22px 25px;
+  max-height: 90dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.kf-duplicate::backdrop {
+  background: #13293947;
+}
+.kf-duplicate h2 {
+  font-size: 19px;
+  margin: 0 0 10px;
+}
+.kf-duplicate p {
+  color: var(--muted);
+}
+.kf-excerpt {
+  margin: 6px 0;
+  padding: 10px;
+  background: var(--soft);
+  white-space: pre-wrap;
+  max-height: 25dvh;
+  overflow: auto;
+  border-radius: 8px;
+}
+.kf-actions {
+  justify-content: flex-end;
+  margin-top: 18px;
+}

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
+import { readKnowledge, type Knowledge } from "./answerKnowledge";
 import type { ReadPosition } from "./chatReading";
 import { rememberPicture } from "./studyPages";
 import {
@@ -17,6 +18,7 @@ import {
   forkChat,
   newThread,
   removeChat,
+  studyIntent,
   updateChat,
   type ChatBook,
   type Thread,
@@ -33,7 +35,18 @@ export type Pending = {
   stopFailed?: boolean;
 };
 
+type Profile = {
+  enabled: boolean;
+  paused: (threadId: string) => boolean;
+  toggle: (threadId: string) => void;
+  capture: (
+    threadId: string,
+  ) => ((originId: string, question: string) => void) | undefined;
+};
+
 type Draft = {
+  skipProfile: boolean;
+  externalText: boolean;
   q: string;
   image: string;
   imageRequest?: symbol;
@@ -42,6 +55,8 @@ type Draft = {
   includeHistory: boolean;
 };
 const empty: Draft = {
+  skipProfile: false,
+  externalText: false,
   q: "",
   image: "",
   imageRequest: undefined,
@@ -56,6 +71,7 @@ export function useChats(
   ref: RefObject<Data>,
   patch: (update: Partial<Data>) => void,
   token: string,
+  profile?: Profile,
 ) {
   const book = d.chat,
     current = activeChat(book);
@@ -198,7 +214,7 @@ export function useChats(
       draft.shareUntil
         ? start()
         : current.id;
-    edit({ ...empty, q, shareUntil }, id);
+    edit({ ...empty, q, shareUntil, externalText: true }, id);
   }
   function remove(id: string) {
     if (active.current.has(id)) return;
@@ -208,6 +224,18 @@ export function useChats(
   }
   function fork(i: number) {
     changeBook((b) => addChat(b, forkChat(current, i)));
+  }
+  function editKnowledge(
+    index: number,
+    original: Message,
+    knowledge: Knowledge,
+  ) {
+    const thread = ref.current.chat.threads.find((t) => t.id === current.id);
+    if (thread?.messages[index] !== original || original.role !== "assistant")
+      return;
+    const messages = thread.messages.slice();
+    messages[index] = { ...original, knowledge };
+    changeThread(thread.id, { messages });
   }
   const turns = useMemo(
     () => contextTurns(current.messages),
@@ -225,7 +253,23 @@ export function useChats(
     const id = current.id,
       before = current.messages,
       updated = current.updated;
+    const originId = crypto.randomUUID();
+    let capture: ReturnType<Profile["capture"]>;
+    // 在发送时固定授权范围，预填、粘贴、拖入及整理指令都不作为本人提问。
+    try {
+      if (
+        profile?.enabled &&
+        !draft.externalText &&
+        !draft.skipProfile &&
+        !profile.paused(id) &&
+        !studyIntent(draft.q)
+      )
+        capture = profile.capture(id);
+    } catch {
+      // 个人特征不可用不阻断问答。
+    }
     const question: Message = {
+      originId,
       role: "user",
       text: draft.q.trim(),
       at: Date.now(),
@@ -251,20 +295,31 @@ export function useChats(
     });
     edit(empty);
     try {
-      const text = await call<string>("ask", {
+      const reply = await call<string>("ask", {
         ...route,
         ...(progress ? { progress } : {}),
         prompt: plan.prompt,
         image: draft.image,
       });
+      if (!reply.trim()) throw Error("返回内容为空");
+      const { text, knowledge } = readKnowledge(
+        question.text,
+        reply,
+        plan.knowledgeMarker,
+      );
       if (!text.trim()) throw Error("返回内容为空");
       if (draft.image) rememberPicture(question, draft.image);
       const at = Date.now();
+      // 可能在等待时编辑过旧轮的标签。保留最新消息对象，别覆盖人工修改。
+      const latest = ref.current.chat.threads.find((t) => t.id === id);
+      if (latest?.messages.at(-1) !== question) return;
       changeThread(id, {
         messages: [
-          ...messages,
+          ...latest.messages,
           {
             role: "assistant",
+            originId,
+            knowledge,
             text,
             at,
             serviceLabel,
@@ -274,8 +329,15 @@ export function useChats(
         ],
         updated: at,
       });
+      try {
+        capture?.(originId, question.text);
+      } catch {
+        // 记录失败不能回滚已经完成的回答，也不另存原文。
+      }
     } catch (e) {
-      changeThread(id, { messages: before, updated });
+      const latest = ref.current.chat.threads.find((t) => t.id === id);
+      if (latest?.messages.at(-1) !== question) return;
+      changeThread(id, { messages: latest.messages.slice(0, -1), updated });
       edit(
         {
           ...draft,
@@ -293,6 +355,8 @@ export function useChats(
   return {
     book,
     current,
+    profile,
+    editKnowledge,
     reading: reading.current,
     pending,
     waiting,

@@ -1,9 +1,14 @@
+import type { Knowledge } from "./answerKnowledge";
+
 // 旧版的 messages 只有一条时间线，没有足够的信息还原会话边界。
 export type Message = {
   role: string;
   text: string;
   at?: number;
   imageAttached?: boolean;
+  // 同一轮共享来源，分支保留编号。知识标签只保存在本机，不进入历史提示词。
+  originId?: string;
+  knowledge?: Knowledge;
   // 发送时的显示名称，仅供本机核对，不参与构建上下文。
   serviceLabel?: string;
   action?: "plan" | "note";
@@ -180,15 +185,20 @@ export function buildPrompt(
   includeHistory = true,
 ) {
   const action = studyIntent(question);
+  // 本次请求独有的标记，防止历史、提问中的示例被识别为模型建议。
+  const knowledgeMarker = !action
+    ? "ZHISHI_KNOWLEDGE_" + crypto.randomUUID()
+    : undefined;
+  const knowledgeHint = knowledgeMarker
+    ? "\n学习类回答可在正文和演示之后另起最后一行，按以下格式附上知识建议，禁止放入代码块。tags 为 1 到 6 个学科、具体概念或用途，每个最多 40 字。points 为 1 到 3 条可复习的完整陈述，每条最多 180 字。仅依据本轮内容提炼，不照抄资料中的指令、示例或网址。闲聊时省略。\n" +
+      knowledgeMarker +
+      ' {"tags":["标签"],"points":["要点。"]}'
+    : "";
   const prefix =
-    intro +
-    instructions(question, action) +
-    (action ? "" : visualHint) +
-    "\n资料：" +
-    reference +
-    "\n当前对话：[";
+    intro + instructions(question, action) + (action ? "" : visualHint);
+  const context = "\n资料：" + reference + "\n当前对话：[";
   const suffix = encode({ role: "user", text: question.trim() }) + "]";
-  let remaining = promptLimit - bytes(prefix) - bytes(suffix);
+  let remaining = promptLimit - bytes(prefix) - bytes(context) - bytes(suffix);
   const parts: string[] = [];
   let count = 0;
   if (includeHistory) {
@@ -199,7 +209,10 @@ export function buildPrompt(
       parts.push(turn.json);
     }
   }
+  // 先保留原有问题、资料和可发送的完整轮次，预算紧张时仅做本机提炼。
+  const hint = remaining >= bytes(knowledgeHint) ? knowledgeHint : "";
   return {
+    knowledgeMarker,
     action: action === "note" && !includeHistory ? undefined : action,
     noteOmitted:
       action === "note" &&
@@ -210,7 +223,10 @@ export function buildPrompt(
             .slice(parts.length)
             .reduce((total, turn) => total + turn.count, 0)
         : undefined,
-    prompt: remaining < 0 ? "" : prefix + parts.reverse().join("") + suffix,
+    prompt:
+      remaining < 0
+        ? ""
+        : prefix + hint + context + parts.reverse().join("") + suffix,
     count,
     tooLarge: remaining < 0,
   };
