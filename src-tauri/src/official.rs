@@ -42,7 +42,7 @@ const UNAVAILABLE: &str = "无法打开官网视图，请重试或使用系统�
 
 // The host is the only part of a navigation that may reach the local UI.
 // Never pass a login callback, query, fragment or conversation ID to it.
-fn allowed_host(website: Website, raw: &str) -> Option<String> {
+fn allowed_host(website: Website, raw: &str, google_login: bool) -> Option<String> {
     let url = tauri::Url::parse(raw).ok()?;
     if url.scheme() != "https"
         || url.port().is_some()
@@ -52,6 +52,11 @@ fn allowed_host(website: Website, raw: &str) -> Option<String> {
         return None;
     }
     let host = url.host_str()?;
+    // Google can visit a second account host before returning to the app.
+    // Permit only named session handoff endpoints within an existing sign-in.
+    if google_login && is_google_handoff(host, url.path()) {
+        return Some(host.to_owned());
+    }
     let accepted = match website {
         Website::Gemini => matches!(
             host,
@@ -79,6 +84,52 @@ fn allowed_host(website: Website, raw: &str) -> Option<String> {
         }
     };
     accepted.then(|| host.to_owned())
+}
+
+fn is_google_handoff(host: &str, path: &str) -> bool {
+    matches!(
+        path,
+        "/SetSID" | "/accounts/SetSID" | "/CheckCookie" | "/accounts/CheckCookie"
+    ) && matches!(
+        host,
+        "accounts.youtube.com"
+            | "accounts.blogger.com"
+            | "accounts.google.com.hk"
+            | "accounts.google.com.tw"
+            | "accounts.google.com.sg"
+            | "accounts.google.co.jp"
+            | "accounts.google.co.kr"
+            | "accounts.google.co.uk"
+            | "accounts.google.com.au"
+            | "accounts.google.ca"
+            | "accounts.google.de"
+            | "accounts.google.fr"
+            | "www.google.com"
+    )
+}
+
+// One bit per child view. Never retain the URL, query or callback parameters.
+#[derive(Default)]
+struct GoogleLogin(std::cell::Cell<bool>);
+
+impl GoogleLogin {
+    fn navigate(&self, website: Website, raw: &str) -> Result<(), &'static str> {
+        let active = self.0.get();
+        let host =
+            allowed_host(website, raw, active).ok_or(if active { "login" } else { "link" })?;
+        self.0.set(
+            host == "accounts.google.com"
+                || (active
+                    && (host == "consent.google.com"
+                        || host == "www.google.com"
+                        || host.starts_with("accounts.google.")
+                        || matches!(
+                            host.as_str(),
+                            "accounts.youtube.com" | "accounts.blogger.com"
+                        ))),
+        );
+        Ok(())
+    }
 }
 
 fn valid_frame([x, y, width, height]: [i32; 4], zoom: u32) -> bool {
@@ -152,6 +203,7 @@ mod host {
         let status = parent.clone();
         let popup = parent.clone();
         let link = parent.clone();
+        let login = GoogleLogin::default();
         let download = parent.clone();
         let view = WebViewBuilder::new_with_web_context(&mut context)
             .with_bounds(Rect {
@@ -174,15 +226,15 @@ mod host {
                 let _ = download.emit_to("main", "official-blocked", (website.id(), "download"));
                 false
             })
-            .with_navigation_handler(move |url| {
-                if allowed_host(website, &url).is_some() {
-                    return true;
+            .with_navigation_handler(move |url| match login.navigate(website, &url) {
+                Ok(()) => true,
+                Err(reason) => {
+                    let _ = link.emit_to("main", "official-blocked", (website.id(), reason));
+                    false
                 }
-                let _ = link.emit_to("main", "official-blocked", (website.id(), "link"));
-                false
             })
             .with_on_page_load_handler(move |event, url| {
-                if let Some(host) = allowed_host(website, &url) {
+                if let Some(host) = allowed_host(website, &url, true) {
                     let _ = status.emit_to(
                         "main",
                         "official-page",
@@ -263,7 +315,7 @@ mod host {
                 .view
                 .url()
                 .ok()
-                .and_then(|url| allowed_host(website, &url))
+                .and_then(|url| allowed_host(website, &url, true))
                 .unwrap_or_default())
         })
     }
@@ -320,7 +372,7 @@ mod tests {
     use super::*;
     #[test]
     fn site_scope_and_redaction() {
-        let allowed_host = |raw: &str| super::allowed_host(Website::ChatGpt, raw);
+        let allowed_host = |raw: &str| super::allowed_host(Website::ChatGpt, raw, false);
         assert_eq!(
             allowed_host("https://chatgpt.com/c/sample?q=demo#chapter").as_deref(),
             Some("chatgpt.com")
@@ -354,6 +406,7 @@ mod tests {
     #[test]
     fn isolated_sites_and_login_navigation() {
         use Website::*;
+        let allowed_host = |site, raw: &str| super::allowed_host(site, raw, false);
         for site in [ChatGpt, Gemini] {
             assert_eq!(Website::parse(site.id()), Some(site));
             assert!(allowed_host(site, site.home()).is_some());
@@ -393,6 +446,64 @@ mod tests {
             assert_eq!(allowed_host(Gemini, url), None);
         }
     }
+    #[test]
+    fn google_handoffs_are_temporary_and_scoped_to_one_site() {
+        for site in [Website::ChatGpt, Website::Gemini] {
+            let login = GoogleLogin::default();
+            let other = GoogleLogin::default();
+            let handoff = "https://accounts.youtube.com/accounts/SetSID?sample=1";
+            assert_eq!(login.navigate(site, handoff), Err("link"));
+            login
+                .navigate(site, "https://accounts.google.com/signin")
+                .unwrap();
+            assert_eq!(other.navigate(site, handoff), Err("link"));
+            for url in [
+                handoff,
+                "https://accounts.google.com.hk/SetSID",
+                "https://accounts.blogger.com/accounts/CheckCookie",
+                "https://www.google.com/accounts/SetSID",
+            ] {
+                login.navigate(site, url).unwrap();
+            }
+            if site == Website::ChatGpt {
+                login.navigate(site, "https://auth.openai.com/").unwrap();
+                assert_eq!(login.navigate(site, handoff), Err("link"));
+            }
+            login.navigate(site, site.home()).unwrap();
+            assert_eq!(login.navigate(site, handoff), Err("link"));
+        }
+    }
+
+    #[test]
+    fn google_login_does_not_open_general_navigation() {
+        for site in [Website::ChatGpt, Website::Gemini] {
+            let login = GoogleLogin::default();
+            login
+                .navigate(site, "https://accounts.google.com/")
+                .unwrap();
+            for url in [
+                "http://accounts.youtube.com/SetSID",
+                "https://accounts.youtube.com:8443/SetSID",
+                "https://accounts.youtube.com.example.org/SetSID",
+                "https://accounts.google.example.org/accounts/SetSID",
+                "https://accounts.google.co.jp/",
+                "https://accounts.blogger.com/profile",
+                "https://www.google.com/search?q=sample",
+                "https://accounts.youtube.com/SetSID/other",
+                "https://example.org/?next=https://accounts.youtube.com/SetSID",
+                "https://tauri.localhost/SetSID",
+                "file:///SetSID",
+            ] {
+                assert_eq!(login.navigate(site, url), Err("login"));
+            }
+            let mut with_user = tauri::Url::parse("https://accounts.youtube.com/SetSID").unwrap();
+            with_user.set_username("sample").unwrap();
+            assert_eq!(login.navigate(site, with_user.as_str()), Err("login"));
+            login.navigate(site, site.home()).unwrap();
+            assert_eq!(login.navigate(site, "https://example.org/"), Err("link"));
+        }
+    }
+
     #[test]
     fn reject_invalid_geometry() {
         assert!(valid_frame([0, 112, 1000, 630], 90));

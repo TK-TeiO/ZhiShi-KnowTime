@@ -14,9 +14,15 @@ const site = siteQueue((site, action, frame, zoom) =>
 const zoomBySite = new Map<Website, number>();
 const blocked: Record<string, string> = {
   link: "此链接不在官网范围内，请在系统浏览器访问。",
+  login: "已拦截登录页的外部跳转。若你已完成验证，点击右侧按钮回官网查看登录状态。",
   popup: "此操作需要新窗口，请在系统浏览器中继续。",
   download: "请在系统浏览器中下载官网文件。",
 };
+
+// Only the hostname supplied by the native allowlist reaches this component.
+function googlePage(host: string) {
+  return host.startsWith("accounts.") || host === "www.google.com" || host === "consent.google.com";
+}
 
 type Props = {
   website: Website;
@@ -51,10 +57,19 @@ export function AnswerModes({ website, selectWebsite, basket, web, change, wide,
         if (!active || payload[0] !== website) return;
         setHost(payload[1]);
         setLoading(payload[2]);
+        // A cancelled navigation can finish on the original sign-in form.
+        // Keep the recovery action until the next page actually starts.
+        if (payload[2]) setHint("");
+        if (!googlePage(payload[1])) {
+          setDismissGoogle(false);
+          setHint(prev => prev === blocked.login ? "" : prev);
+        }
         setOutside(false);
       }),
       listen<[Website, string]>("official-blocked", ({ payload }) => {
-        if (active && payload[0] === website) setHint(blocked[payload[1]] ?? blocked.link);
+        if (!active || payload[0] !== website) return;
+        if (payload[1] === "login") setLoading(false);
+        setHint(blocked[payload[1]] ?? blocked.link);
       }),
     ];
     return () => {
@@ -67,10 +82,12 @@ export function AnswerModes({ website, selectWebsite, basket, web, change, wide,
     if (!loading || !web) return;
     const timer = window.setTimeout(() => {
       setLoading(false);
-      setHint("加载时间较长，可以刷新，或用系统浏览器打开官网。");
+      setHint(googlePage(host)
+        ? "验证页面加载较久。若你已完成验证，可以直接返回官网查看登录状态。"
+        : "加载时间较长，可以刷新，或用系统浏览器打开官网。");
     }, 25000);
     return () => clearTimeout(timer);
-  }, [loading, web]);
+  }, [loading, web, host]);
 
   const zoomRef = useRef(zoom);
   const measure = useRef<() => void>(() => {});
@@ -152,8 +169,10 @@ export function AnswerModes({ website, selectWebsite, basket, web, change, wide,
     }
     void site.visit(website, action).catch(() => setProblem(warning));
   }
-  const loginHelp = host === "accounts.google.com" && !dismissGoogle && !problem
-    ? "若 Google 要求另开窗口获取验证码，请保留此页，在常用浏览器按 Google 提示操作，再回到此页填写。"
+  const loginPage = googlePage(host);
+  const recover = native && !problem && (loginPage || hint === blocked.login);
+  const loginHelp = recover && !dismissGoogle
+    ? "按 Google 提示完成验证。若提交后一直转圈，可直接返回官网，无需重启知时。"
     : "";
   const wait = native && !problem && (opening || loading);
   return (
@@ -212,8 +231,14 @@ export function AnswerModes({ website, selectWebsite, basket, web, change, wide,
       </div>
       {web && (hint || loginHelp) && (
         <div className="qa-hint" role="status">
-          {hint || loginHelp}
-          <button onClick={() => hint ? setHint("") : setDismissGoogle(true)}
+          <span>{hint || loginHelp}</span>
+          {recover && (
+            <button className="qa-return" disabled={opening} onClick={() => visit("home")}
+              title="在当前窗口打开官网首页，保留已保存的登录状态">
+              <House />返回 {name}
+            </button>
+          )}
+          <button onClick={() => { setHint(""); setDismissGoogle(true); }}
             aria-label="关闭网页提示"><X /></button>
         </div>
       )}
