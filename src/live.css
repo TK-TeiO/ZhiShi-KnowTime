@@ -334,7 +334,7 @@ label.live-option:has(:checked) {
   height: 16px;
   accent-color: var(--green);
 }
-.live-talk select, .live-talk button {
+.live-talk > div > span, .live-talk button {
   padding: 4px 9px;
   font-size: 13px;
   color: var(--green);

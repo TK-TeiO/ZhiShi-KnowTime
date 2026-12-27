@@ -15,12 +15,11 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { call, native } from "./model";
+import { call, native, type Data } from "./model";
 import { CaptureSession, captureMessage } from "./liveCapture";
 import { timeLabel, previewDeadline } from "./liveMemory";
 import type { Clip, LiveSummary } from "./liveMemory";
 import type { LiveProvider } from "./liveProvider";
-import { talkIntervals, type TalkInterval } from "./screenTalk";
 import "./live.css";
 
 const topic = "zhishi-companion-panel";
@@ -77,7 +76,7 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
             {compact ? "展开" : "缩小"}
           </button>
         )}
-        {voice.proactive && <button title="关闭本次主动搭话" onClick={() => send(true)}>先安静</button>}
+        {voice.proactive && <button title="关闭主动搭话并记住选择" onClick={() => send(true)}>先安静</button>}
         {state !== "replay" && !voice.manual && <button onClick={() => send()}>{action}</button>}
       </div>
       <span className="speech-scroll" data-compact={long && compact}>
@@ -171,12 +170,16 @@ function Replay({ clip, back }: { clip: Clip; back: () => void }) {
 export const LiveCompanion = memo(function LiveCompanion({
   wake,
   petOpen,
+  choices,
+  remember,
   service,
   configure,
   onActive,
 }: {
   wake: () => void;
   petOpen: boolean;
+  choices: Data["liveChoices"];
+  remember: (choice: NonNullable<Data["liveChoices"]>) => void;
   service: LiveProvider;
   configure: () => void;
   onActive: (value: boolean) => void;
@@ -190,8 +193,10 @@ export const LiveCompanion = memo(function LiveCompanion({
   const selected = session.current?.service ?? service;
   const issue =
     selected.issue || (selected.kind === "deepseek" ? keyState : "");
-  const [shared, sound] = useState(false),
-    [mic, microphone] = useState(false);
+  // Only preferences are saved. Capture still requires Start and a new source.
+  const shared = choices?.shared === true;
+  const mic = choices?.mic === true;
+  const wantsTalk = choices?.proactive === true;
   const [waiting, wait] = useState(false),
     [summary, update] = useState<LiveSummary | null>(null);
   const [clip, replay] = useState<Clip>(),
@@ -202,8 +207,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     [answer, reply] = useState(""),
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
-  // Only this share can opt in. Never restore from storage.
-  const [interval, setIntervalSeconds] = useState<TalkInterval>(0);
+  const proactive = wantsTalk && selected.images && !issue && !summary?.voiceOnly;
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
   const talk = summary && !summary.voiceOnly ? session.current?.talk : undefined;
@@ -211,8 +215,8 @@ export const LiveCompanion = memo(function LiveCompanion({
   useLayoutEffect(() => {
     talk?.hold("pet", !petOpen);
     talk?.hold("manual", manual);
-    talk?.setInterval(interval);
-  }, [talk, petOpen, manual, interval]);
+    talk?.enable(proactive);
+  }, [talk, petOpen, manual, proactive]);
   const previewId = useRef(0);
   const playingClip = useRef<Clip | undefined>(undefined);
   const bus = useRef<BroadcastChannel | null>(null);
@@ -230,8 +234,8 @@ export const LiveCompanion = memo(function LiveCompanion({
     bus.current?.postMessage({ type: "voice", voice: next });
   }
   function quiet() {
-    session.current?.talk.setInterval(0);
-    setIntervalSeconds(0);
+    session.current?.talk.enable(false);
+    remember({ proactive: false });
     if (currentVoice.current?.proactive)
       publish(currentVoice.current.manual ? undefined :
         { stage: "ready", text: "已关闭主动搭话，麦克风对话仍开启。" });
@@ -281,9 +285,6 @@ export const LiveCompanion = memo(function LiveCompanion({
     wait(false);
     work(false);
     report(reason);
-    sound(false);
-    microphone(false);
-    setIntervalSeconds(0);
     setEditing(false);
   }
   useEffect(() => {
@@ -352,7 +353,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       });
       if (session.current === active) {
         shareStatus(voiceOnly ? "voice" : mic ? "both" : "screen");
-        if (mic || interval) wake();
+        if (mic || proactive) wake();
       }
     } catch (e) {
       if (session.current === active) end(captureMessage(e));
@@ -415,41 +416,32 @@ export const LiveCompanion = memo(function LiveCompanion({
   }
   const on = !!summary || waiting;
   const talkControls = !summary?.voiceOnly && (
-    <div className={"live-talk" + (interval ? " enabled" : "")}>
+    <div className={"live-talk" + (proactive ? " enabled" : "")}>
       <div>
         <label>
-          <input type="checkbox" checked={!!interval}
-            disabled={waiting || (!interval && (!selected.images || !!issue))}
+          <input type="checkbox" checked={wantsTalk}
+            disabled={waiting || (!wantsTalk && (!selected.images || !!issue))}
             onChange={e => {
               if (!e.target.checked) return quiet();
-              setIntervalSeconds(60);
+              remember({ proactive: true });
               if (summary) wake();
             }} />
           主动搭话
         </label>
-        {interval !== 0 && (
-          <select aria-label="搭话间隔" value={interval} disabled={waiting}
-            onChange={e => setIntervalSeconds(Number(e.target.value) as TalkInterval)}>
-            {talkIntervals.map(n => (
-              <option key={n} value={n}>
-                {n < 60 ? n + " 秒" : n / 60 + " 分钟"}左右
-              </option>
-            ))}
-          </select>
-        )}
+        {proactive && <span>看情况接话</span>}
       </div>
       <p>
         {!selected.images
           ? "当前服务仅发送文字。请在桌宠设置中选择看图模型并允许发图。"
-          : "不用开麦，桌宠也会找话聊。定时自动发一张当前共享画面给桌宠服务，可能消耗额度。"}
+          : "发现明显变化时，自动把前后几帧发给桌宠服务。有趣才搭话。每分钟最多发 6 次，可能消耗额度。"}
       </p>
-      {interval !== 0 && (
+      {proactive && summary && (
         <small>
-          {summary?.talkStatus || "共享约 15 秒后看第一眼，仅本次共享有效。"}
+          {summary.talkStatus || "正在准备观察画面…"}
           {summary && !petOpen && <button onClick={wake}>唤醒桌宠</button>}
         </small>
       )}
-      {interval !== 0 && comment && <p className="live-comment">{comment}</p>}
+      {proactive && comment && <p className="live-comment">{comment}</p>}
     </div>
   );
   return (
@@ -470,7 +462,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   ? "暂停对话"
                   : summary.voiceOnly
                     ? "麦克风开"
-                    : interval ? "主动陪伴" : "共享中"
+                    : proactive ? "主动陪伴" : "共享中"
                 : "授权中"
               : "实时陪伴"}
           </span>
@@ -648,7 +640,7 @@ export const LiveCompanion = memo(function LiveCompanion({
           <div className="live-side">
             {!summary ? (
               <>
-                <h3>这次想分享什么？</h3>
+                <h3>这次想分享什么？<small>记住上次勾选</small></h3>
                 <div className="live-option">
                   <Video />
                   <div>
@@ -669,7 +661,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                     disabled={waiting}
                     type="checkbox"
                     checked={shared}
-                    onChange={(e) => sound(e.target.checked)}
+                    onChange={(e) => remember({ shared: e.target.checked })}
                   />
                 </label>
                 <label className="live-option">
@@ -684,7 +676,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                     type="checkbox"
                     disabled={waiting}
                     checked={mic}
-                    onChange={(e) => microphone(e.target.checked)}
+                    onChange={(e) => remember({ mic: e.target.checked })}
                   />
                 </label>
                 {talkControls}
@@ -693,7 +685,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                     ? "开启后会将发言转写、" +
                       (selected.images ? "已共享的近期画面、" : "") +
                       "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
-                    : interval
+                    : proactive
                       ? "点气泡里的「先安静」可随时关闭搭话。"
                       : "先在本机采集和听写，手动提问前可确认发送内容。"}
                 </p>
@@ -704,7 +696,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                 >
                   {waiting
                     ? "等待授权…"
-                    : interval
+                    : proactive
                       ? (mic ? "选择画面并开始语音与主动陪伴" : "选择画面并开始主动陪伴")
                     : mic
                       ? "选择画面并开始语音对话"
@@ -876,7 +868,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         {summary && (
           <footer>
             <span>
-              {interval && !summary.voiceOnly
+              {proactive
                 ? "收起面板后仍会主动看图。收起桌宠可暂停搭话，停止共享可结束采集。"
                 : voice
                 ? "收起后仍采集。在桌宠上可暂停对话或停止采集。"

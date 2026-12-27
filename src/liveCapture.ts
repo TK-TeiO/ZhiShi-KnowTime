@@ -4,6 +4,7 @@ import type { Clip, Sample, LiveSummary } from "./liveMemory";
 
 import type { LiveProvider } from "./liveProvider";
 import { ScreenTalk } from "./screenTalk";
+import { probeHeight, probeWidth } from "./sceneChange";
 
 type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean };
 const clock = () => performance.now();
@@ -67,6 +68,7 @@ export class CaptureSession {
   private started = 0;
   private media = new RecentMedia();
   private canvas = document.createElement("canvas");
+  private probe = document.createElement("canvas");
   private audio = "无声音";
   private warning = "";
   private source = "";
@@ -223,6 +225,8 @@ export class CaptureSession {
     this.started = clock();
     this.canvas.width = 640;
     this.canvas.height = 360;
+    this.probe.width = probeWidth;
+    this.probe.height = probeHeight;
     if (!this.voiceOnly) this.record();
     this.sample();
     this.tickTimer = window.setInterval(() => {
@@ -305,12 +309,17 @@ export class CaptureSession {
       ctx.fillStyle = "#12231f";
       ctx.fillRect(0, 0, 640, 360);
       ctx.drawImage(v, (640 - w) / 2, (360 - h) / 2, w, h);
-      this.media.appendFrame(
-        { time: now, jpeg: this.canvas.toDataURL("image/jpeg", 0.78) },
-        now,
-      );
+      const frame = { time: now, jpeg: this.canvas.toDataURL("image/jpeg", 0.78) };
+      this.media.appendFrame(frame, now);
       this.talk.hold("source", false);
-      void this.talk.tick(() => this.canvas.toDataURL("image/png"));
+      if (this.talk.watching) {
+        const probe = this.probe.getContext("2d", { willReadFrequently: true });
+        if (probe) {
+          probe.drawImage(this.canvas, 0, 0, probeWidth, probeHeight);
+          const pixels = probe.getImageData(0, 0, probeWidth, probeHeight).data;
+          void this.talk.tick(frame, pixels, contactSheet);
+        }
+      }
     } else {
       this.talk.hold("source", true);
     }
@@ -361,7 +370,7 @@ export class CaptureSession {
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.talk.setInterval(0);
+    this.talk.enable(false);
     this.manual.abort();
     this.voice?.close();
     clearTimeout(this.segmentTimer);
@@ -380,6 +389,7 @@ export class CaptureSession {
     this.video.srcObject = null;
     this.canvas.width = 0;
     this.canvas.height = 0;
+    this.probe.width = this.probe.height = 0;
     this.media.clear();
   }
 }

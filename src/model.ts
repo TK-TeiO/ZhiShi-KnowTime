@@ -65,6 +65,7 @@ export type Data = ChatSettings & {
   petSize?: "small" | "medium" | "large";
   petMotion?: boolean;
   petService?: ServiceConfig;
+  liveChoices?: { shared?: boolean; mic?: boolean; proactive?: boolean };
 };
 export function blank(): Data {
   return {

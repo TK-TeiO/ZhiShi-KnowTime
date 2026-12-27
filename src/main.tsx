@@ -889,6 +889,8 @@ function App({ initial }: { initial: Data }) {
         <div className="spacer" />
         <LiveCompanion
           petOpen={pet}
+          choices={d.liveChoices}
+          remember={choice => patch({ liveChoices: { ...ref.current.liveChoices, ...choice } })}
           service={liveService}
           configure={configurePet}
           onActive={setLiveActive}
