@@ -1,25 +1,19 @@
 import { useState, type CSSProperties, type RefObject } from "react";
 import { Check, Mic, Moon, Palette, Sun } from "lucide-react";
 import type { Data, TimerMode } from "./model";
+import { themeColors as colors, resolveTheme } from "./brand";
 
 type Props = { d: Data; patch: (update: Partial<Data>) => void };
 const schemes = [
   ["白天", "day", Sun],
   ["黑夜", "night", Moon],
 ] as const;
-const colors = [
-  ["松林", "#226c58"],
-  ["海湾", "#275fa3"],
-  ["暮紫", "#7052a2"],
-  ["琥珀", "#995216"],
-  ["莓果", "#a53359"],
-];
 export function theme(color?: string) {
   if (color === "day" || color === "night") {
     const ink = color === "day" ? "#17181b" : "#f2f3f5";
     return { "--accent": ink, "--green": ink } as CSSProperties;
   }
-  const value = color && /^#[0-9a-f]{6}$/i.test(color) ? color : colors[0][1];
+  const value = resolveTheme(color);
   // Light custom colors still need readable white text on primary buttons.
   const [r, g, b] = value
     .slice(1)
@@ -37,7 +31,7 @@ export function theme(color?: string) {
   } as CSSProperties;
 }
 export function Appearance({ d, patch }: Props) {
-  const color = d.theme ?? colors[0][1];
+  const color = resolveTheme(d.theme);
   return (
     <section className="appearance">
       <h2>

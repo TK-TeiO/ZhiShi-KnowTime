@@ -41,7 +41,7 @@ const images = new Map([
   ],
   [
     "src-tauri/icons/icon.ico",
-    "59d06e3be10e8daf18e4f5895858d081cbab075417e22c53f3313bc8d1c1305b",
+    "2a1fcab2c76c05b5d77729b3baab51bdf7ed9ea177d7798dd0c774c8f59c27ed",
   ],
 ]);
 const identifiers = [

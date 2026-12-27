@@ -9,6 +9,43 @@ import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
+import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.ts";
+
+test("细流图标随七套预设换色，旧记录仍用松青", () => {
+  const themes = ["day", "night", ...themeColors.map(([, hex]) => hex)];
+  const palettes = themes.map(iconPalette);
+  assert.equal(new Set(palettes.map((p) => p.join())).size, 7);
+  assert.deepEqual(iconPalette(), ["#1BA181", "#1BA181", "#133F40", "#1BA181"]);
+  assert.deepEqual(iconPalette("#226C58"), iconPalette());
+  assert.equal(iconPalette("night")[3], "#E8A128");
+  for (const invalid of [null, false, "unknown", "#abc", "#ffffff00"]) {
+    assert.equal(resolveTheme(invalid), "#226c58");
+  }
+  const base = iconLayers(iconPalette(), 36);
+  for (const palette of palettes) {
+    const layers = iconLayers(palette, 36);
+    assert.deepEqual(layers.map((p) => p.d), base.map((p) => p.d));
+    assert.deepEqual(layers.map((p) => p.fill), [
+      "#fff", palette[0], palette[1], palette[2], palette[2], "#fff", palette[3],
+    ]);
+  }
+});
+
+test("自定义图标保留白底，极端色可辨认，小尺寸用加宽的沙流", () => {
+  for (const value of ["#000000", "#ffffff", "#12d4f8", "#fffb03"]) {
+    const palette = iconPalette(value);
+    for (const color of palette) {
+      assert.match(color, /^#[0-9a-f]{6}$/i);
+      assert.notEqual(color, "#ffffff");
+    }
+    assert.equal(new Set(palette).size, 3);
+    const small = iconLayers(palette, 32);
+    const large = iconLayers(palette, 64);
+    assert.notEqual(small.at(-1).d, large.at(-1).d);
+    assert.deepEqual(small.map((p) => p.fill), large.map((p) => p.fill));
+  }
+  assert.notDeepEqual(iconPalette("#000000"), iconPalette("#ffffff"));
+});
 
 test("暂停期间和跨日分别计时", () => {
   const t = new Date(2026, 6, 7, 23, 50).getTime();

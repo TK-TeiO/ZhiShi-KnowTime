@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod brand;
 mod codex_reply;
 mod deepseek;
 mod local_protection;
@@ -481,6 +482,7 @@ async fn voice_output(text: String) -> R<String> {
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            brand::set_brand_icon,
             save,
             load,
             companion,

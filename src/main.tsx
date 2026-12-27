@@ -18,7 +18,6 @@ import {
   ChevronRight,
   Grid2X2,
   Clock3,
-  Hourglass,
   MessageCircle,
   NotebookPen,
   Pause,
@@ -100,6 +99,7 @@ import { PlanBoard } from "./PlanBoard";
 import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, TimerControls } from "./Controls";
+import { BrandIcon } from "./BrandIcon";
 import "./workspace.css";
 import "./companions.css";
 import "./appearance.css";
@@ -840,9 +840,7 @@ function App({ initial }: { initial: Data }) {
           <PanelLeft />
         </button>
         <div className="brand">
-          <span>
-            <Hourglass />
-          </span>
+          <BrandIcon theme={d.theme} />
           知时
         </div>
         <nav aria-label="主导航">
