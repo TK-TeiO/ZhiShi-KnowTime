@@ -1,6 +1,9 @@
+import { DigestReview } from "./DigestReview";
+import type { Digest } from "./digest";
+import type { ServiceConfig } from "./serviceConfig";
 import { useRef, useState, useEffect } from "react";
 import {
-  ArrowDown, ArrowUp, Check, ClipboardPaste, ImagePlus, LockKeyhole, NotebookPen,
+  ArrowDown, ArrowUp, Film, Sparkles, Check, ClipboardPaste, ImagePlus, LockKeyhole, NotebookPen,
   Plus, TextQuote, Trash2, X, ChevronRight, BookOpen,
 } from "lucide-react";
 import type { Entry } from "./model";
@@ -15,7 +18,7 @@ import { readableNote } from "./noteTree";
 import "./excerpts.css";
 
 type Result = { id: string; title: string };
-type Save = (items: Piece[], title: string, target: string) => Promise<Result>;
+type Save = (items: Piece[], title: string, target: string, digest?: Digest) => Promise<Result>;
 
 export function useBasket(save: Save) {
   const [open, show] = useState(false);
@@ -65,18 +68,21 @@ export function useBasket(save: Save) {
     catch (err) { warn(err instanceof Error ? err.message : "操作失败，请重试。"); }
     finally { locked.current = false; wait(false); }
   }
-  function commit() {
+  async function commit(digest?: Digest) {
     if (idea.trim()) {
       warn("还有未加入的理解，请先加入摘录或清空输入框。");
-      return;
+      return false;
     }
-    return run(async () => {
-      const result = await save(items, title, target);
+    let success = false;
+    await run(async () => {
+      const result = await save(items, digest?.title ?? title, target, digest);
+      success = true;
       replace(items.filter(p => !p.checked));
       done(result);
       name("");
       choose("");
     });
+    return success;
   }
   return { open, show, busy, items, change, replace, add, rounds, run, warning, warn,
     saved, done, name, title, idea, write, choose, target, commit };
@@ -90,14 +96,17 @@ export function BasketButton({ basket: b }: {basket: Basket}) {
   </button>;
 }
 
-export function BasketPanel({ basket: b, web, notes, messages, view }: {
+export function BasketPanel({ basket: b, web, notes, messages, view, service, token }: {
+  service: ServiceConfig; token: string;
   basket: Basket; web: boolean; notes: Entry[]; messages: Message[]; view: (id: string) => void;
 }) {
+  const [review, openReview] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [replaceKey, repair] = useState("");
   const [composing, compose] = useState(!!b.idea);
   const [source, setSource] = useState<Excerpt["source"]>("ChatGPT 官网");
+  const [frames, record] = useState(false);
   const [drag, hover] = useState(false);
   const selected = b.items.filter(p => p.checked);
   const count = selected.length;
@@ -117,6 +126,9 @@ export function BasketPanel({ basket: b, web, notes, messages, view }: {
       const p = incoming.find(p => p.missing);
       if (p) { p.picture = image; p.missing = undefined; }
       else incoming.push(pieceFor("", source, image));
+    }
+    if (web && frames) {
+      for (const p of incoming) if (p.picture) p.excerpt.role = "演示";
     }
     b.add(incoming);
   }
@@ -144,16 +156,17 @@ export function BasketPanel({ basket: b, web, notes, messages, view }: {
     b.replace(items);
   }
   return <aside aria-label="摘录篮" className={"ex-pane" + (drag ? " is-drag" : "")}
-    onDragOver={e => { e.preventDefault(); hover(true); }}
+    onDragOver={e => { e.preventDefault(); if (!review) hover(true); }}
     onDragLeave={e => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) hover(false); }}
     onDrop={e => {
       e.preventDefault(); hover(false);
+      if (review) return;
       const files = Array.from(e.dataTransfer.files);
       const plain = e.dataTransfer.getData("text/plain"), html = e.dataTransfer.getData("text/html");
       void b.run(() => receive(files, plain, html));
     }}
     onPaste={e => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (review || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       e.preventDefault();
       const files = Array.from(e.clipboardData.files);
       const plain = e.clipboardData.getData("text/plain"), html = e.clipboardData.getData("text/html");
@@ -161,7 +174,7 @@ export function BasketPanel({ basket: b, web, notes, messages, view }: {
     }}>
     <header><TextQuote/><strong>摘录篮</strong><span className="ex-lock"><LockKeyhole/>仅本机</span>
       <button aria-label="收起摘录篮" onClick={() => b.show(false)}><X/></button></header>
-    <fieldset disabled={b.busy}>
+    <fieldset disabled={b.busy || review}>
       <div className="ex-add">
         <button ref={pasteTarget} className="ex-paste" onClick={paste}><ClipboardPaste/>粘贴到摘录篮 <kbd>Ctrl V</kbd></button>
         <div>
@@ -173,8 +186,10 @@ export function BasketPanel({ basket: b, web, notes, messages, view }: {
               if (files.length) void b.run(() => receive(files, "", "", replaceKey));
             }}/>
           <button onClick={() => compose(!composing)}><Plus/>我的理解</button>
-          {!web && <button onClick={() => b.rounds(messages)}>整段问答</button>}
+          {web ? <button className="ef-toggle" aria-pressed={frames} onClick={() => record(!frames)}>
+            <Film/>演示帧</button> : <button onClick={() => b.rounds(messages)}>整段问答</button>}
         </div>
+        {web && frames && <p className="ef-hint">用 Win + Shift + S 截下每一步，再逐张粘贴或选图。连续两张以上的演示图可在笔记里回放。</p>}
         {(composing || !!b.idea) && <div className="ex-compose">
           <textarea autoFocus placeholder="用自己的话记下刚想明白的地方…" value={b.idea} rows={3}
             onChange={e => b.write(e.target.value)} />
@@ -245,13 +260,23 @@ export function BasketPanel({ basket: b, web, notes, messages, view }: {
           </select>
           {!b.target && <input maxLength={120} aria-label="摘录笔记标题" placeholder={titleFor(b.items)}
             value={b.title} onChange={e => b.name(e.target.value)}/>}
-          <button className="primary" disabled={!count} onClick={b.commit}>
+          <div className="ex-actions">
+          <button disabled={!count} onClick={() => {
+            if (b.idea.trim()) return b.warn("请先把自己的理解加入摘录，或清空输入框。");
+            b.warn("");
+            openReview(true);
+          }}><Sparkles/>AI 整理</button>
+          <button className="primary" disabled={!count} onClick={() => void b.commit()}>
             <NotebookPen/>{b.busy ? "正在处理…" : b.target ? "确认追加" : "保存为笔记"}
           </button>
+          </div>
         </>}
         <small>{b.target ? "追加后整篇停止同步，GitHub 原有版本保留。" : "未保存的摘录保留至退出知时。"}保存后不自动同步或发送给 AI。</small>
       </footer>
     </fieldset>
+    {review && <DigestReview items={b.items} title={b.title} service={service} token={token}
+      target={b.target ? notes.find(n => n.id === b.target)?.document?.title || "已有笔记" : ""}
+      saving={b.busy} warning={b.warning} commit={b.commit} close={() => openReview(false)}/>}
   </aside>;
 }
 

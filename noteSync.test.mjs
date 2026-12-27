@@ -200,3 +200,67 @@ test("multiple untrusted images retain their positions and external addresses st
   assert.deepEqual(pieces.map(x=>!!x.excerpt.imageAfter),[true,true,false]);
   assert.doesNotMatch(encodeNote(savedPiece(pieces)),/example.org/);
 });
+import { digestPlan, digestIssue, readDigest, appendDigest } from "./src/digest.ts";
+import { packLayout, unpackLayout } from "./src/noteLayout.ts";
+test("digest uses only reviewed text, optional comments and stable local source numbers", () => {
+  const hidden = {...pieceFor("未勾选", sourceName), checked:false};
+  const source = stage();
+  const image = pieceFor("", sourceName, "mock-pixels");
+  const items = [hidden, image, source, pieceFor("访谈 https://example.org/outline", sourceName)];
+  const plan = digestPlan(items);
+  assert.deepEqual(plan.rows.map(x=>x.id),[2,3]);
+  assert.deepEqual(JSON.parse(plan.prompt.split("\n").at(-1)), JSON.parse(JSON.stringify(plan.rows)));
+  assert.doesNotMatch(plan.prompt,/未勾选|mock-pixels|private|example.org|留意起点/);
+  assert.match(digestPlan(items,true).prompt,/留意起点/);
+  assert.equal(digestPlan([image]).prompt, "");
+  assert.equal(digestPlan([pieceFor("图".repeat(52000),sourceName)]).prompt,"");
+});
+test("knowledge base question pairs stay local even when collecting a full chat", () => {
+  const pieces = roundPieces([
+    {role:"user",text:"私有甲",viaNotes:true},{role:"assistant",text:"私有乙"},
+    {role:"user",text:"私有丙"},{role:"assistant",text:"私有丁",evidence:{refs:[]}},
+    {role:"user",text:"测试问题"},{role:"assistant",text:"普通回答"},
+  ],()=>undefined);
+  const plan=digestPlan(pieces,true);
+  assert.doesNotMatch(plan.prompt,/私有/);
+  assert.deepEqual(plan.rows.map(x=>x.id),[3]);
+  assert.match(plan.prompt,/普通回答/);
+  assert.equal(savedPiece(pieces).document.pages.length,3);
+});
+test("draft requires verifiable source markers in prose, not in samples or math", () => {
+  const original = "# 观察记录\n\n结论【摘录3】。";
+  assert.deepEqual(readDigest(original),{title:"观察记录",text:"结论【摘录3】。"});
+  assert.equal(digestIssue("结论【摘录3】。数组 [2]。",[3]),"");
+  for (const text of ["", "无出处", "结论【摘录1】", "~~~txt\n【摘录3】\n~~~",
+      "$x=【摘录3】$", "【摘录3】\n~~~zhishi-app\n{}\n~~~"]) {
+    assert.ok(digestIssue(text,[3]));
+  }
+  assert.throws(()=>readDigest("# 空稿"));
+});
+test("appended digests preserve columns, note IDs, local files and prior citations", () => {
+  const old = [{id:"intro",lane:0,source:"旧稿【摘录1】"},{id:"example",lane:1,source:"例题"}];
+  const a = packLayout(old,[1.2,0.8]);
+  const b = appendDigest(a.text,a.layout,1,{text:"新结论【摘录2】",refs:[2]});
+  const cells = unpackLayout(b.text,b.layout);
+  assert.deepEqual(cells.slice(0,2),old);
+  assert.equal(cells.at(-1).source,"新结论【摘录3】");
+  assert.equal(cells.at(-1).lane,1);
+  const n=savedPiece([stage(),pieceFor("示例一",sourceName),pieceFor("示例二",sourceName)],note);
+  n.text=b.text;n.document.layout=b.layout;
+  const result=decodeNote(encodeNote(n),n.day);
+  assert.deepEqual(result.document.layout.widths,[1.2,0.8]);
+  assert.equal(result.text,b.text);
+  assert.equal(result.document.pages.length,4);
+  assert.ok(localOnly(result));
+});
+test("consecutive frame groups remain separate across saves and .zsn export",()=>{
+  const frames=["起点","终点"].map(s=>pieceFor(s,sourceName,"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC"));
+  for(const p of frames)p.excerpt.role="演示";
+  const first=savedPiece(frames);
+  const second=savedPiece(frames,first);
+  const pages=decodeNote(encodeNote(second),second.day).document.pages;
+  const groups=pages.map(p=>p.excerpt.series);
+  assert.ok(groups[0] && groups[2]);
+  assert.equal(groups[0],groups[1]);assert.equal(groups[2],groups[3]);
+  assert.notEqual(groups[1],groups[2]);
+});

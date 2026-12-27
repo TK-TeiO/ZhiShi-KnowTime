@@ -290,6 +290,15 @@ function ReaderView({
     () => relatedPages(doc, index, library, note.id, links),
     [doc.tags, doc.points, page?.tags, index, library, note.id, links],
   );
+  const excerptIndex = doc.pages.flatMap((p, i) => p.excerpt ? [i] : []);
+  const excerptCitation = (n: number) => {
+    const destination = excerptIndex[n - 1];
+    if (destination === undefined) return <span>【摘录{n}】</span>;
+    return <button className="dx-ref" onClick={() => jump(destination)}
+      title={doc.pages[destination].question}>摘录 {n}</button>;
+  };
+  const entryName = (i: number) => doc.pages[i].excerpt
+    ? "摘录 " + (excerptIndex.indexOf(i) + 1) : "问答 " + (i + 1);
   const omitted = doc.summaryOmitted ?? 0;
   const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
   const pictureSources = doc.pages.flatMap((p, i) =>
@@ -681,7 +690,7 @@ function ReaderView({
                 <option value={-1}>核心笔记</option>
                 {doc.pages.map((p, i) => (
                   <option key={i} value={i}>
-                    {p.excerpt ? "摘录" : "问答"} {i + 1}
+                    {entryName(i)}
                     {marked.has(i) ? " · ▶ 演示" : ""} ·{" "}
                     {p.question.slice(0, 60)}
                   </option>
@@ -816,7 +825,8 @@ function ReaderView({
           {page ? (
             <>
               <small>
-                {page.excerpt ? "摘录" : "问答"} {index + 1} / {doc.pages.length}
+                {entryName(index)} / {page.excerpt ? excerptIndex.length : doc.pages.length}
+                {page.excerpt && <button className="dx-return" onClick={() => jump(-1)}>返回核心笔记</button>}
                 {index < omitted && (
                   <span className="ks-not-sent">
                     本次 AI 整理未带入这组问答
@@ -957,6 +967,7 @@ function ReaderView({
                 </>
               ) : (
                 <div className="nb-markdown">
+                  <ExcerptDeck doc={doc} jump={jump} question={question} active={!!doc.localOnly && !panel}>
                   {(query || inline) && question && (
                     <p className="ks-self-test">自测问题 · {question}</p>
                   )}
@@ -964,12 +975,13 @@ function ReaderView({
                     <DemoDeck demos={extra} jump={jump} />
                   )}
                   {panel !== "demos" && (
-                    <NoteFlow layout={doc.layout} text={text} assets={assets} />
+                    <NoteFlow layout={doc.layout} text={text} assets={assets}
+                      excerpt={doc.localOnly ? excerptCitation : undefined} />
                   )}
-                  {doc.localOnly && !panel && <ExcerptDeck doc={doc} jump={jump} question={question}/>}
                   {multiColumn && extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
+                  </ExcerptDeck>
                 </div>
               )}
             </>

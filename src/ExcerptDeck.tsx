@@ -1,5 +1,6 @@
 import { useState, useRef } from "react";
 import { BookOpen, ChevronRight, Clipboard, Eye, X } from "lucide-react";
+import { FrameReplay } from "./FrameReplay";
 import { NoteFlow } from "./NoteFlow";
 import type { StudyDocument, StudyPage } from "./studyPages";
 
@@ -19,15 +20,17 @@ export function ExcerptInfo({page}: {page: StudyPage}) {
   </div>;
 }
 
-export function ExcerptDeck({doc, jump, question}: {
+export function ExcerptDeck({doc, jump, question, children, active}: {
+  children: React.ReactNode; active: boolean;
   doc: StudyDocument; jump: (i:number)=>void; question:string;
 }) {
   const [original, show] = useState(false);
   const [revealed, reveal] = useState(false);
   const [testing, test] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  if (!active) return <>{children}</>;
   const rows = doc.pages.map((p, i)=>({p,i})).filter(({p})=>p.excerpt);
-  if (!rows.length) return null;
+  if (!rows.length) return <>{children}</>;
   const prompts = rows.filter(({p}) => p.excerpt!.role === "题目" ||
     (p.excerpt!.source === "内置问答" && p.question !== "内置回答"));
   const picture = (p: StudyPage) => p.picture
@@ -39,6 +42,23 @@ export function ExcerptDeck({doc, jump, question}: {
     {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow layout={p.layout} text={p.answer} assets={doc.assets}/>}
     {p.excerpt?.imageAfter && picture(p)}
   </div>;
+  const groupAt = new Map<number, typeof rows>();
+  if (!original) {
+    for (let start = 0; start < rows.length;) {
+      const first = rows[start].p;
+      const series = first.excerpt?.series;
+      let end = start + 1;
+      if (first.picture && series && first.excerpt?.role === "演示") {
+        while (end < rows.length && rows[end].p.picture && rows[end].p.excerpt?.series === series &&
+          rows[end].p.excerpt?.role === "演示" && rows[end].i === rows[end - 1].i + 1) end++;
+      }
+      if (end - start > 1) {
+        groupAt.set(start, rows.slice(start, end));
+        for (let j = start + 1; j < end; j++) groupAt.set(j, []);
+      }
+      start = end;
+    }
+  }
   return <div className="ex-deck">
     <div className="ex-tabs">
       <button aria-pressed={!original} onClick={()=>show(false)}>阅读</button>
@@ -47,7 +67,11 @@ export function ExcerptDeck({doc, jump, question}: {
         <button onClick={()=>{test(true);reveal(false);dialog.current?.showModal();}}><Eye/>自测</button>}
       <span>{rows.length} 条摘录</span>
     </div>
-    {rows.map(({p,i},pos)=><section key={i} className="ex-sheet">
+    {!original && children}
+    {rows.map(({p,i},pos)=>{
+      const frames = groupAt.get(pos);
+      if (frames) return frames.length ? <FrameReplay key={i} frames={frames} jump={jump}/> : null;
+      return <section key={i} className="ex-sheet">
       <header>
         <span>{String(pos+1).padStart(2,"0")} · {p.excerpt!.role}</span>
         <button onClick={()=>jump(i)}>查看单页<ChevronRight/></button>
@@ -59,7 +83,7 @@ export function ExcerptDeck({doc, jump, question}: {
         {p.excerpt?.imageAfter && picture(p)}
       </> : content(p,i)}
       <ExcerptInfo page={p}/>
-    </section>)}
+    </section>;})}
     <dialog ref={dialog} className="ex-quiz" aria-label="摘录自测" onClose={()=>{reveal(false);test(false);}}>
       <header><BookOpen/>自测<button aria-label="关闭自测" onClick={()=>dialog.current?.close()}><X/></button></header>
       {testing && <div>

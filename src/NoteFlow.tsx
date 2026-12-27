@@ -140,17 +140,19 @@ export function NoteFlow({
   text,
   layout,
   assets,
+  excerpt,
   mark,
 }: {
   text: string;
   layout?: Layout;
   assets?: Assets;
   mark?: string;
+  excerpt?: (n: number) => React.ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const widths = unpackLayout(text, layout) ? layout!.widths : [1];
   if (widths.length === 1 && !mark)
-    return <StudyContent text={text} assets={assets} />;
+    return <StudyContent excerpt={excerpt} text={text} assets={assets} />;
   const cells = pageCells(text, layout);
   const multi = widths.length > 1;
   return (
@@ -171,7 +173,7 @@ export function NoteFlow({
                     key={c.id}
                     data-evidence={mark === c.id || undefined}
                   >
-                    <StudyContent text={c.source} assets={assets} />
+                    <StudyContent excerpt={excerpt} text={c.source} assets={assets} />
                   </div>
                 ))}
             </div>

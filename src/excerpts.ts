@@ -11,8 +11,9 @@ export type Excerpt = {
   url?: string;
   comment?: string;
   imageAfter?: boolean;
+  series?: string;
 };
-export type Piece = StudyPage & { excerpt: Excerpt; key: string; checked: boolean };
+export type Piece = StudyPage & { privateRound?: boolean; excerpt: Excerpt; key: string; checked: boolean };
 
 export function localOnly(note?: Entry) {
   const d = note?.document;
@@ -37,11 +38,12 @@ export function referenceUrl(input: string) {
 
 export function readExcerpt(value: unknown): Excerpt {
   const v = value as Excerpt;
-  if (!v || (v.imageAfter !== undefined && typeof v.imageAfter !== "boolean") || !origins.includes(v.source) || !roles.includes(v.role) ||
+  if (!v || (v.series !== undefined && (typeof v.series !== "string" || !/^[a-f0-9-]{36}$/i.test(v.series))) ||
+      (v.imageAfter !== undefined && typeof v.imageAfter !== "boolean") || !origins.includes(v.source) || !roles.includes(v.role) ||
       (v.comment !== undefined && (typeof v.comment !== "string" || v.comment.length > 4000)) ||
       (v.url !== undefined && (typeof v.url !== "string" || !v.url || referenceUrl(v.url) !== v.url)))
     throw Error("摘录信息不完整，请检查笔记文件。");
-  return { source: v.source, role: v.role, imageAfter: v.imageAfter, comment: v.comment, url: v.url };
+  return { source: v.source, role: v.role, imageAfter: v.imageAfter, series: v.series, comment: v.comment, url: v.url };
 }
 
 export function firstLine(text: string) {
@@ -83,6 +85,7 @@ export function roundPieces(messages: Message[], picture: (m: Message) => string
       const img = prior && picture(prior);
       pieces.push({
         ...pieceFor("", "内置问答"), answer: m.text,
+        privateRound: !!(prior?.viaNotes || m.evidence),
         question: prior?.text.trim() || "内置回答", picture: img,
         missing: (prior?.imageAttached && !img) || undefined,
         excerpt: { source: "内置问答", role: "解答" },
@@ -103,6 +106,7 @@ export function collectExcerpts(pieces: Piece[], target: Entry | undefined, id: 
   const base = target ? readableNote(target) : readableNote({
     kind: "知识笔记", id, day, text: "",
   });
+  const series = crypto.randomUUID();
   const pages = selected.map(p => {
     const url = referenceUrl(p.excerpt.url || "");
     if (p.excerpt.url?.trim() && !url) throw Error("来源请填写有效的 HTTPS 页面地址，或留空。");
@@ -110,7 +114,7 @@ export function collectExcerpts(pieces: Piece[], target: Entry | undefined, id: 
       question: p.question.trim() || firstLine(p.answer) || (p.picture ? "图片摘录" : "待补图"),
       answer: p.answer.trim() || (p.picture ? "见原图" : "待补图"),
       picture: p.picture, missing: !p.picture && p.missing || undefined,
-      excerpt: readExcerpt({ ...p.excerpt, url: url || undefined, comment: p.excerpt.comment?.trim() || undefined }),
+      excerpt: readExcerpt({ ...p.excerpt, series: p.excerpt.role === "演示" && p.picture ? series : undefined, url: url || undefined, comment: p.excerpt.comment?.trim() || undefined }),
     };
   });
   return {

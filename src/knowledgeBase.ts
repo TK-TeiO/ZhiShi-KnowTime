@@ -253,6 +253,7 @@ export function citations(
   node: ReturnType<typeof richTree> | Node,
   callback: (n: number) => void,
   render = false,
+  excerpts = false,
 ) {
   if (
     !("children" in node) ||
@@ -263,13 +264,13 @@ export function citations(
   const parts: Node[] = [];
   for (const c of node.children) {
     if (c.type !== "text") {
-      citations(c, callback, render);
+      citations(c, callback, render, excerpts);
       parts.push(c);
       continue;
     }
     let start = 0;
     for (const match of c.value.matchAll(
-      /【\s*(?:来源|笔记)?\s*(\d{1,5})\s*】|\[(\d{1,5})\]/g,
+      excerpts ? /【摘录(\d{1,5})】/g : /【\s*(?:来源|笔记)?\s*(\d{1,5})\s*】|\[(\d{1,5})\]/g,
     )) {
       const n = Number(match[1] ?? match[2]);
       callback(n);
@@ -287,6 +288,9 @@ export function citations(
       parts.push(start ? { type: "text", value: c.value.slice(start) } : c);
   }
   if (render) node.children = parts;
+}
+export function markExcerpts() {
+  return (tree: ReturnType<typeof richTree>) => citations(tree, () => {}, true, true);
 }
 export function markCitations() {
   return (tree: ReturnType<typeof richTree>) => citations(tree, () => {}, true);

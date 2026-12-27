@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import { markCitations } from "./knowledgeBase";
+import { markCitations, markExcerpts } from "./knowledgeBase";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import math from "remark-math";
@@ -80,18 +80,20 @@ export const StudyContent = memo(function StudyContent({
   text,
   assets,
   cite,
+  excerpt,
 }: {
+  excerpt?: (n: number) => ReactNode;
   cite?: (n: number) => ReactNode;
   text: string;
   assets?: Assets;
 }) {
   return (
     <Markdown
-      remarkPlugins={cite ? [gfm, math, markCitations] : [gfm, math]}
+      remarkPlugins={excerpt ? [gfm, math, markExcerpts] : cite ? [gfm, math, markCitations] : [gfm, math]}
       components={{
         img: () => null,
         sup: ({ children }) =>
-          cite ? cite(Number(children)) : <sup>{children}</sup>,
+          excerpt ? excerpt(Number(children)) : cite ? cite(Number(children)) : <sup>{children}</sup>,
         table: ({ children }) => (
           <div className="nr-table">
             <table>{children}</table>

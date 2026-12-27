@@ -106,3 +106,22 @@ main.chat-main.ex-open {
   .ex-pane footer { gap:4px; }
   .ex-pane footer small { line-height:1.35; }
 }
+.ex-add>div { flex-wrap:wrap; }
+.ex-add .ef-toggle[aria-pressed=true] { background:var(--soft); color:var(--green); }
+.ex-add .ef-hint { margin:6px 2px; font-size:12px; line-height:1.55; color:var(--muted); }
+.ef-player { margin:16px 0; }
+.ef-view,.ef-dialog { color:var(--ink); background:var(--surface); border:1px solid var(--edge); border-radius:14px; }
+.ef-view { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto auto; overflow:hidden; }
+.ef-head,.ef-controls { display:flex; align-items:center; gap:6px; padding:9px 12px; }
+.ef-head>svg { color:var(--green); }
+.ef-head>button { margin-left:auto; }
+.ef-head small { color:var(--muted); }
+.ef-stage { background:var(--soft); min-height:0; }
+.ef-stage img { display:block; width:100%; height:clamp(148px,36vh,440px); object-fit:contain; margin:0; }
+.ef-controls input { margin-inline:6px; flex:1; min-width:30px; accent-color:var(--green); }
+.ef-controls button { flex-shrink:0; }
+.ef-caption { white-space:pre-wrap; overflow-wrap:anywhere; padding:0 16px 13px; font-size:14px; max-height:12vh; overflow:auto; }
+.ef-dialog { width:95vw; height:94vh; padding:0; }
+.ef-dialog::backdrop { background:#101e3680; }
+.ef-dialog .ef-view,.ef-dialog .ef-stage img { height:100%; }
+.ef-dialog .ef-stage img { max-height:none; }

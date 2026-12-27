@@ -1,3 +1,4 @@
+import { appendDigest } from "./digest";
 import { collectExcerpts, localOnly } from "./excerpts.ts";
 import { encodeNote } from "./noteFormat";
 import { useBasket, BasketButton, BasketPanel } from "./Basket";
@@ -232,13 +233,19 @@ function App({ initial }: { initial: Data }) {
     persist(next);
   }
   const [clipVisit, setClipVisit] = useState("");
-  const basket = useBasket(async (items, title, targetId) => {
+  const basket = useBasket(async (items, title, targetId, digest) => {
     if (saves.blocked) saves.retry(ref.current);
     await readyForMigration();
     const before = ref.current.notes;
     const target = targetId ? before.find(n => n.kind === "知识笔记" && n.id === targetId) : undefined;
     if (targetId && !target) throw Error("目标笔记已移除，请重新选择。");
     const n = collectExcerpts(items, target, uid(), date(), title);
+    if (digest) {
+      const prior = target?.document?.pages.filter(p => p.excerpt).length ?? 0;
+      const changed = appendDigest(n.text, n.document.layout, prior, digest);
+      n.text = changed.text;
+      n.document.layout = changed.layout;
+    }
     // Validate size, images, metadata and round-trip before touching the library.
     encodeNote(n);
     storeEntry(n);
@@ -1240,7 +1247,7 @@ function App({ initial }: { initial: Data }) {
             />
           )}
           {page === 1 && basket.open && (
-            <BasketPanel basket={basket} web={webMode} notes={d.notes}
+            <BasketPanel basket={basket} web={webMode} notes={d.notes} service={chats.service} token={key}
               messages={chats.current.messages}
               view={(id) => go(notesPage, () => { setClipVisit(id); basket.show(false); })} />
           )}
