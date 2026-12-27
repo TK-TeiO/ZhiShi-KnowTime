@@ -80,6 +80,8 @@ import { CoachSettings } from "./CoachSettings";
 import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
+import { IntakeButton, manageInbox } from "./IntakeButton";
+import { compileNote, DuplicateIntake, type Intake } from "./noteIntake";
 import { AnswerModes } from "./AnswerModes";
 import { lastWebsite, rememberWebsite, websites } from "./officialLayout";
 import { Hills } from "./Art";
@@ -234,6 +236,37 @@ function App({ initial }: { initial: Data }) {
     persist(next);
   }
   const [clipVisit, setClipVisit] = useState("");
+  async function saveIntake(items: Intake[], targetId: string) {
+    if (saves.blocked) saves.retry(ref.current);
+    await readyForMigration();
+    const before = ref.current.notes;
+    const additions: Entry[] = [];
+    let bytes = 0;
+    for (const input of items) {
+      let entry: Entry;
+      try {
+        entry = compileNote(input, [...additions,...before], ref.current.filingRules, uid(), date(), targetId);
+      } catch (e) {
+        if (items.length > 1 && e instanceof DuplicateIntake) continue;
+        throw e;
+      }
+      bytes += new TextEncoder().encode(encodeNote(entry)).length;
+      if (bytes > 32 * 1024 * 1024) throw Error("单次保存请控制在 32 MB 内。");
+      additions.push(entry);
+    }
+    if (!additions.length) throw Error("所选记录均已保存，无需重复导入。");
+    const notes = [...additions, ...before.filter(n => !targetId || n.id !== targetId)];
+    patch({notes});
+    try {
+      await readyForMigration();
+    } catch {
+      if (ref.current.notes === notes) patch({notes: before});
+      throw Error("写入失败，请检查本机存储状态后重试。");
+    }
+    const skipped = items.length - additions.length;
+    notify("已保存 " + additions.length + " 篇本机笔记" + (skipped ? "，跳过 " + skipped + " 篇重复笔记" : ""));
+    return {id:additions[0].id,count:additions.length};
+  }
   const basket = useBasket(async (items, title, targetId, digest) => {
     if (saves.blocked) saves.retry(ref.current);
     await readyForMigration();
@@ -271,6 +304,7 @@ function App({ initial }: { initial: Data }) {
     [alertId, remind] = useState(""),
     lastSlot = useRef(""),
     [importText, prepareImport] = useState<{
+      inboxId?: string;
       text: string;
       newBook?: boolean;
     }>(),
@@ -828,6 +862,9 @@ function App({ initial }: { initial: Data }) {
       items: [...current.items, ...(created ? [created] : []), ...items],
       ...(!current.active ? { book: bookId, task: items[0].id } : {}),
     });
+    const inboxId = importText?.inboxId;
+    if (inboxId) void readyForMigration().then(()=>manageInbox(undefined,inboxId))
+      .catch(()=>notify("未能移除计划草稿，请核对本地保存状态。"));
     prepareImport(undefined);
     expand(false);
     go(0);
@@ -1240,7 +1277,12 @@ function App({ initial }: { initial: Data }) {
               key={website}
               website={website}
               selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
-              basket={<BasketButton basket={basket} />}
+              basket={<>
+                {webMode && <IntakeButton data={d} source={websites[website].source} save={saveIntake}
+                  view={id=>go(notesPage,()=>{setClipVisit(id);basket.show(false);})}
+                  plan={(text,inboxId)=>prepareImport({text,newBook:true,inboxId})}/>}
+                <BasketButton basket={basket} />
+              </>}
               web={webMode}
               wide={webWide}
               expand={setWebWide}

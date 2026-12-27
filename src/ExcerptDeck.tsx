@@ -31,13 +31,13 @@ export function ExcerptDeck({doc, jump, question, children, active}: {
   if (!active) return <>{children}</>;
   const rows = doc.pages.map((p, i)=>({p,i})).filter(({p})=>p.excerpt);
   if (!rows.length) return <>{children}</>;
-  const prompts = rows.filter(({p}) => p.excerpt!.role === "题目" ||
+  const prompts = rows.filter(({p}) => p.excerpt!.role === "题目" || p.excerpt!.role === "问答" ||
     (p.excerpt!.source === "内置问答" && p.question !== "内置回答"));
   const picture = (p: StudyPage) => p.picture
     ? <img loading="lazy" src={p.picture} alt="摘录图片"/>
     : p.missing ? <small>待补图</small> : null;
   const content = (p: StudyPage, i: number) => <div key={i} className="ex-material">
-    {p.excerpt!.source === "内置问答" && <h3>{p.question}</h3>}
+    {(p.excerpt!.source === "内置问答" || p.excerpt!.role === "问答") && <h3>{p.question}</h3>}
     {!p.excerpt?.imageAfter && picture(p)}
     {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow layout={p.layout} text={p.answer} assets={doc.assets}/>}
     {p.excerpt?.imageAfter && picture(p)}
@@ -77,7 +77,7 @@ export function ExcerptDeck({doc, jump, question, children, active}: {
         <button onClick={()=>jump(i)}>查看单页<ChevronRight/></button>
       </header>
       {original ? <>
-        {p.excerpt!.source === "内置问答" && <h3>{p.question}</h3>}
+        {(p.excerpt!.source === "内置问答" || p.excerpt!.role === "问答") && <h3>{p.question}</h3>}
         {!p.excerpt?.imageAfter && picture(p)}
         <pre>{p.answer}</pre>
         {p.excerpt?.imageAfter && picture(p)}

@@ -520,6 +520,7 @@ fn main() {
             official::official,
             coach::coach_settings,
             coach::coach_preview,
+            coach::inbox::note_inbox,
             save,
             load,
             companion,

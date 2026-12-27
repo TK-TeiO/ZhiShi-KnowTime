@@ -274,3 +274,75 @@ test("consecutive frame groups remain separate across saves and .zsn export",()=
   assert.equal(groups[0],groups[1]);assert.equal(groups[2],groups[3]);
   assert.notEqual(groups[1],groups[2]);
 });
+
+import { compileNote, readZS, zsPrompt } from "./src/noteIntake.ts";
+import { combine, historyFrom } from "./src/historyImport.ts";
+import { readHistoryFiles } from "./src/historyFiles.ts";
+
+const envelope={format:"zhishi-note",version:1,title:"月相",category:["自然","天文"],tags:["月球","月球"]};
+const markdown={type:"markdown",content:"月球绕地球运动。"};
+const intake=(blocks,extra={})=>readZS(JSON.stringify({...envelope,blocks,...extra}),"ChatGPT 官网");
+test("官网整理稿可以按层级归档、离线自测、回放步骤并往返本机格式",()=>{
+  const input=intake([markdown,{type:"quiz",question:"何时满月？",answer:"望"},
+    {type:"steps",title:"观察",steps:[{label:"第一天",detail:"记录"},{label:"第二天",detail:"比较"}]}]);
+  const n=compileNote(input,[],[],"moon",note.day);
+  const saved=decodeNote(encodeNote(n),note.day);
+  assert.equal(saved.document.section,"自然/天文");
+  assert.deepEqual(saved.document.tags,["月球"]);
+  assert.deepEqual(saved.document.pages.map(p=>p.excerpt.role),["知识","题目","解答","知识"]);
+  assert.equal(parseBody(saved.document.pages[3].answer).clips[0].spec.kind,"steps");
+  assert.throws(()=>encodeSync(n.id,n),/仅本机/);
+  assert.throws(()=>compileNote(input,[n],[],"other",note.day),/已有/);
+});
+test("追加须选目标，不丢原始正文、不将计划直接变成任务",()=>{
+  const input=intake([markdown],{action:"append"});
+  assert.throws(()=>compileNote(input,[note],[],"b",note.day),/指定/);
+  const out=compileNote(input,[note],[],"b",note.day,note.id);
+  assert.equal(out.text,note.text);
+  assert.equal(out.document.pages.length,2);
+  assert.equal(out.document.section,note.document.section);
+  assert.throws(()=>compileNote(input,[out],[],"b",note.day,note.id),/已经/);
+  const plan=JSON.parse(zsPrompt.split("改用 ")[1].split("。tasks")[0]);
+  assert.match(readZS("~~~json\n"+JSON.stringify(plan)+"\n~~~","Gemini 官网").plan,/^# .+\n- .+\n  - /);
+});
+test("不执行官网粘贴程序、不接受未知结构或不完整步骤",()=>{
+  for(const bad of [{type:"html"},{type:"steps",steps:[]},{type:"qa"},{type:"markdown",content:42}]){
+    assert.throws(()=>intake([bad]));
+  }
+  assert.throws(()=>intake([markdown],{version:2}));
+  const encoded=intake([{type:"markdown",content:"~~~zhishi&#45;app\n<html><body>demo</body></html>\n~~~"}]);
+  assert.throws(()=>compileNote(encoded,[],[],"n",note.day),/网页程序/);
+  const draft=intake([{type:"markdown",content:"~~~zhishi-app\n{}\n~~~\n![图](https://example.org/a?key=test)"}]);
+  assert.doesNotMatch(draft.pieces[0].answer,/zhishi-app|example.org|key=test/);
+});
+test("ChatGPT 只取当前分支，跳过隐藏、工具、推理和图片定位信息",()=>{
+  const node=(parent,role,...parts)=>({parent,message:{author:{role},content:{parts}}});
+  const c={title:"光学",current_node:"d",mapping:{
+    a:node(null,"system","internal"),b:node("a","user","问题",{content_type:"image_asset_pointer",asset_pointer:"file-id"}),
+    old:node("b","assistant","旧答案"),t:node("b","tool","result"),h:node("t","assistant","hidden"),
+    r:node("h","assistant","internal"),c:node("r","assistant","第一答"),d:node("c","user","新问题")}};
+  c.mapping.h.message.metadata={is_visually_hidden_from_conversation:true};
+  c.mapping.r.message.channel="analysis";
+  const [row]=historyFrom(JSON.stringify([c])).items;
+  assert.equal(row.pieces.length,2);
+  assert.equal(row.pieces[0].question,"问题");
+  assert.equal(row.pieces[0].answer,"第一答");
+  assert.equal(row.pieces[0].missing,true);
+  assert.equal(row.pieces[1].excerpt.role,"题目");
+  assert.doesNotMatch(JSON.stringify(row),/internal|hidden|file-id|旧答案|result/);
+  c.mapping.a.parent="d";
+  assert.equal(historyFrom(JSON.stringify(c)).skipped,1);
+});
+test("Gemini 活动未选时不合并，提问缺失回答时不虚构",()=>{
+  const {items,skipped}=historyFrom(JSON.stringify([{title:"Prompted 月相",response:"说明"},{title:"提问了 地球"},{header:"unrelated",title:"other"}]));
+  assert.equal(items.length,2);assert.equal(skipped,1);
+  assert.equal(items[0].pieces[0].question,"月相");
+  assert.equal(items[1].pieces[0].excerpt.role,"题目");
+  assert.equal(combine(items).pieces.length,2);
+});
+test("历史导入拒绝损坏包与超限文件",async()=>{
+  const read=async file=>{const all=[];for await(const s of readHistoryFiles([file]))all.push(s);return all};
+  assert.deepEqual(await read(new File(["[]"],"history.json")),["[]"]);
+  await assert.rejects(read(new File(["bad"],"broken.zip")));
+  await assert.rejects(read({name:"history.json",size:65*1024*1024}),/64 MB/);
+});

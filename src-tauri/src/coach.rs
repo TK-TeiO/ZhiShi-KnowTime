@@ -7,6 +7,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[path = "note_inbox.rs"]
+pub mod inbox;
 #[path = "coach_mcp.rs"]
 mod mcp;
 #[path = "coach_report.rs"]
@@ -156,12 +158,18 @@ fn snapshot(db: &mut Connection, name: &str, args: &Value, now: i64) -> Result<V
 pub fn handle_args() -> Option<i32> {
     let mut args = std::env::args_os().skip(1);
     let flag = args.next()?;
-    if flag == "--study-mcp" {
+    if flag == "--study-mcp" || flag == "--notes-mcp" {
         if args.next().is_some() {
             return Some(2);
         }
         return Some(
-            if mcp::serve(std::io::stdin().lock(), std::io::stdout().lock(), query).is_ok() {
+            if mcp::serve_mode(
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                flag == "--notes-mcp",
+            )
+            .is_ok()
+            {
                 0
             } else {
                 1

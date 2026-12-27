@@ -3,8 +3,8 @@ import type { Message } from "./conversations";
 import type { StudyPage } from "./studyPages";
 import { readableNote } from "./noteTree.ts";
 
-export const roles = ["知识", "题目", "解答", "纠正", "演示", "理解"] as const;
-export const origins = ["ChatGPT 官网", "Gemini 官网", "其他网页", "内置问答", "我的理解"] as const;
+export const roles = ["知识", "题目", "解答", "纠正", "演示", "理解", "问答"] as const;
+export const origins = ["ChatGPT 官网", "Gemini 官网", "其他网页", "内置问答", "我的理解", "知时 MCP"] as const;
 export type Excerpt = {
   source: typeof origins[number];
   role: typeof roles[number];

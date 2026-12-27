@@ -209,7 +209,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
           <p>复制一段回答，点击上方粘贴。<br/>也可以把题图拖进来，或写下自己的理解。</p>
           <label>粘贴来源
             <select value={source} onChange={e => setSource(e.target.value as Excerpt["source"])}>
-              {origins.map(s => <option key={s}>{s}</option>)}
+              {origins.filter(s=>s!=="知时 MCP").map(s => <option key={s}>{s}</option>)}
             </select>
           </label>
         </div>}
@@ -222,7 +222,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
                 onChange={() => b.change(p.key, {checked: !p.checked})} />
               <strong>{String(i+1).padStart(2,"0")}</strong>
               <select value={p.excerpt.role} aria-label="材料用途" onChange={e => set({role:e.target.value as Excerpt["role"]})}>
-                {roles.map(r => <option key={r}>{r}</option>)}</select>
+                {roles.filter(r=>r!=="问答").map(r => <option key={r}>{r}</option>)}</select>
               <button disabled={!i} aria-label="上移摘录" onClick={() => move(i,i-1)}><ArrowUp/></button>
               <button disabled={i===b.items.length-1} aria-label="下移摘录" onClick={() => move(i,i+1)}><ArrowDown/></button>
               <button aria-label="移除摘录" onClick={() => b.replace(b.items.filter(x => x.key !== p.key))}><Trash2/></button>
@@ -239,7 +239,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
             <details className="ex-info">
               <summary>{p.excerpt.source} · {p.excerpt.comment ? "已批注" : "来源与批注"}{p.excerpt.role==="演示" ? " · 静态摘录" : ""}</summary>
               <select aria-label="摘录来源" value={p.excerpt.source} onChange={e => set({source:e.target.value as Excerpt["source"]})}>
-                {origins.map(s => <option key={s}>{s}</option>)}</select>
+                {origins.filter(s=>s!=="知时 MCP").map(s => <option key={s}>{s}</option>)}</select>
               <input type="url" value={p.excerpt.url || ""} placeholder="选填 HTTPS 地址，移除参数和锚点"
                 onChange={e => set({url:e.target.value})} onBlur={() => {const url = referenceUrl(p.excerpt.url || ""); if (url) set({url});}}/>
               <textarea rows={2} placeholder="添加批注、步骤或实验条件" maxLength={4000} value={p.excerpt.comment || ""}
