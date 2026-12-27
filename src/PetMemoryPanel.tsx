@@ -118,7 +118,7 @@ function MemoryPanel({ close }: { close: () => void }) {
     changeBook(b => {
       if (draft.id) {
         target = draft.id;
-        return { ...b, items: b.items.map(m => m.id === draft.id ? { ...m, text, topics: [] } : m) };
+        return { ...b, items: b.items.map(m => m.id === draft.id ? { ...m, text, topics: [], landmark: undefined } : m) };
       }
       const next = remember(b, { text, kind: "偏好", source: "直接添加", importance: 9 });
       target = next.items[0]?.id ?? "";
@@ -163,6 +163,7 @@ function MemoryPanel({ close }: { close: () => void }) {
         </> : active ? <>
           <small>{active.kind} · {active.source} · {day(active.at)}</small>
           <p className="pm-text">{active.text}</p>
+          {active.landmark && <small>场景线索 · {active.landmark.cue}</small>}
           <label className="pm-weight">重要度
             <select aria-label="重要度" value={active.importance} onChange={e => {
               const importance = Number(e.target.value);

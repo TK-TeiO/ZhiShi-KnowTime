@@ -472,7 +472,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       <p>
         {!selected.images
           ? "当前服务仅发送文字。请在桌宠设置中选择看图模型并允许发图。"
-          : "发现明显变化时，自动把前后几帧发给桌宠服务。有趣才搭话。每分钟最多发 6 次，可能消耗额度。"}
+          : "明显变化或重遇熟悉场景时，自动把前后几帧发给桌宠服务。开启记忆会在本机保存场景特征，不存截图。每分钟最多发 6 次，可能消耗额度。"}
       </p>
       {proactive && summary && (
         <small>

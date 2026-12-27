@@ -1,3 +1,5 @@
+import { validPoints, type Landmark } from "./sceneMemory.ts";
+
 // Long-term memory contains short, inspectable items only. No frames or transcripts.
 export const tones = {
   轻松: "像熟朋友，抓住反差轻轻接一句，别硬凑梗",
@@ -22,6 +24,7 @@ export type Memory = {
   topics: string[];
   tone?: Tone;
   about?: string;
+  landmark?: Landmark;
 };
 export type PetBook = { enabled: boolean; items: Memory[] };
 export const limit = 240;
@@ -50,6 +53,9 @@ export function readBook(raw: unknown): PetBook {
         !Array.isArray(m.topics) || m.topics.length > 4 ||
         m.topics.some(t => typeof t !== "string" || !safeMemo(t) || !m.text.includes(t)) ||
         ((m.kind === "风格" || m.tone !== undefined) && !isTone(m.tone)) ||
+        (m.landmark !== undefined && (m.kind !== "经历" || !m.landmark ||
+          typeof m.landmark.cue !== "string" || !safeMemo(m.landmark.cue) ||
+          !validPoints(m.landmark.points))) ||
         (m.about !== undefined && typeof m.about !== "string"))
       throw Error("桌宠记忆内容损坏");
     ids.add(m.id);
@@ -121,7 +127,7 @@ export function toneHint(s: string, previous?: Tone): Tone | undefined {
 }
 
 export function remember(book: PetBook, input: Pick<Memory,"kind"|"text"|"source"|"importance"> &
-    Partial<Pick<Memory,"topics"|"tone"|"about">>, now = Date.now()): PetBook {
+    Partial<Pick<Memory,"topics"|"tone"|"about"|"landmark">>, now = Date.now()): PetBook {
   const text = input.text.trim();
   if (!book.enabled || !safeMemo(text) || !key(text)) return book;
   const same = book.items.find(m => m.kind === input.kind && key(m.text) === key(text)
@@ -130,6 +136,7 @@ export function remember(book: PetBook, input: Pick<Memory,"kind"|"text"|"source
     t.length >= 2 && t.length <= 14 && text.includes(t) && words(t).size))].slice(0, 4);
   const entry: Memory = {
     ...input, text, id: same?.id ?? crypto.randomUUID(), topics, at: now,
+    landmark: input.landmark ?? same?.landmark,
     mentions: (same?.mentions ?? 0) + 1,
     importance: same ? Math.min(10, same.importance + 1) : input.importance,
   };

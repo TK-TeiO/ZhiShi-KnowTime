@@ -66,12 +66,23 @@ export function beginPetSession() {
 export function memoryEpoch() {
   return state.epoch;
 }
-export function prepareRecall(query: string, initiative = false) {
+export function sceneBook() {
+  return state.book.enabled ? { items: state.book.items, epoch: state.epoch } : undefined;
+}
+export function prepareRecall(query: string, initiative = false, target?: string) {
   const { book, epoch } = state;
   const last = book.items.find(m => m.id === lastComment?.about);
-  // An image alone has no trusted topic. Start with tone, then use confirmed events.
+  // An independent match takes precedence over the previous conversation topic.
   const plan = planRecall(book, initiative ? last?.text ?? "" : query, epoch);
-  if (plan && initiative) plan.items = plan.items.filter(m => m.kind === "经历").slice(0, 2);
+  if (plan && initiative) {
+    plan.observe = book.items.some(m => m.kind === "经历");
+    if (target) {
+      const found = book.items.find(m => m.id === target && m.kind === "经历");
+      if (!found) return;
+      plan.items = [found];
+      plan.revisit = true;
+    } else plan.items = plan.items.filter(m => m.kind === "经历").slice(0, 2);
+  }
   return plan;
 }
 export function acceptMemory(plan: Recall | undefined, source: Source, question: string,

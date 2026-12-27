@@ -96,3 +96,120 @@ test("满额优先保留重要旧事，损坏数据不得静默覆盖", () => {
   assert.throws(()=>readBook({enabled:true,items:[b.items[0],b.items[0]]}));
   assert.throws(()=>readBook({}));
 });
+
+import { ScreenTalk } from "./src/screenTalk.ts";
+import { landmarks, visualScore, visualMatch, cueMatch } from "./src/sceneMemory.ts";
+
+function pattern(seed,dx=0,dy=0,light=0,actor=false,zoom=1) {
+  const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+  const data=new Uint8ClampedArray(4*160*90);
+  const box=(x,y,w,h,c)=>{
+    for(let j=Math.max(0, Math.round(y));j<Math.min(90,Math.round(y+h));j++)
+      for(let i=Math.max(0,Math.round(x));i<Math.min(160,Math.round(x+w));i++)
+        data.set([c+light,c*.95+light,200-c*.4+light,255],4*(160*j+i));
+  };
+  box(0,0,160,90,22);
+  for(let i=0;i<56;i++) {
+    box(dx+80+(random()*145-80)*zoom,dy+45+(random()*76-45)*zoom,
+      (random()*20+4)*zoom,(random()*16+4)*zoom,50+random()*190);
+  }
+  if(actor)box(72,42,17,37,240);
+  box(0,0,160,7,190);
+  box(12,2,55,2,65);
+  return data;
+}
+
+function sceneBook() {
+  const samples = [landmarks(pattern(11)),landmarks(pattern(45)),landmarks(pattern(72))];
+  const reply = splitReply("[搭话]好险！\n【记忆】钟楼旁的机关门险些合上|钟楼、机关门|7|2|双层钟楼与转动的齿轮门", samples);
+  const plan = planRecall(emptyBook(),"",0);
+  const book = learn(emptyBook(),"主动搭话","",reply,plan);
+  assert.deepEqual(book.items[0].landmark.points,samples[1]);
+  return readBook(JSON.parse(JSON.stringify(book)));
+}
+
+test("虚构场景更换视角和前景仍可匹配，忽略纯色、不同布局和冲突证据", () => {
+  const {items} = sceneBook(), points = items[0].landmark.points;
+  for(const [x,y,light,actor,zoom] of [[0,0,0,false,1.1],[4,2,17,true,1.05],[-3,2,0,true,1]]) {
+    const frame = landmarks(pattern(45,x,y,light,actor,zoom));
+    assert.equal(visualMatch(items,frame),items[0].id);
+    assert.equal(visualMatch([...items,{...items[0],id:"ambiguous"}],frame),undefined);
+  }
+  assert.equal(visualScore(points,landmarks(pattern(22))),0);
+  assert.deepEqual(landmarks(new Uint8ClampedArray(160*90*4)),[]);
+  assert.equal(visualMatch([],points),undefined);
+  assert.equal(visualMatch(items,[]),undefined);
+});
+
+test("提取有边界的情境提示，不记录略过内容，不把位置数据发送给模型", () => {
+  const {items} = sceneBook();
+  const hints = splitReply("[略过]\n【线索】钟楼、齿轮门");
+  assert.equal(hints.answer,"[略过]");
+  assert.equal(cueMatch(items,hints.cues),items[0].id);
+  assert.equal(cueMatch(items,["钟楼","双层钟楼"]),undefined);
+  assert.equal(cueMatch(items,["钟楼","游艇"]),undefined);
+  assert.equal(cueMatch([...items,...items],hints.cues),undefined);
+  assert.equal(splitReply("[略过]\n【线索】验证码、私信").cues,undefined);
+  const plan={items,tone:"温和",epoch:0,revisit:true};
+  const prompt=memoryPrompt(plan,true);
+  assert.match(prompt,/双层钟楼/);
+  assert.ok(!prompt.includes(String(items[0].landmark.points[1])));
+  const book={items,enabled:true};
+  assert.equal(learn(book,"主动搭话","",hints,plan),book);
+  assert.equal(learn(book,"主动搭话","",splitReply("[搭话]又来了\n【记忆】重复的旧事|旧事|9"),plan),book);
+  assert.equal(splitReply("[搭话]嗯\n【记忆】新的转折|转折|6|4|有隐约的光", [[]]).fact.landmark,undefined);
+});
+
+function watcher(reply) {
+  let now=0, book={...sceneBook(),epoch:1};
+  const requests=[], shown=[];
+  const talk = new ScreenTalk({
+    images:true, issue:"", sceneBook:()=>book,
+    async ask(input) {
+      requests.push(input);
+      return reply(input);
+    }
+  },text=>shown.push(text),()=>now);
+  talk.enable(true);
+  const tick=async seed=>{
+    now+=500;
+    return talk.tick({time:now,jpeg:"fixture"},pattern(seed),async()=>"data:image/png;base64,fixture");
+  };
+  return {tick,requests,shown,talk,remove(){book={epoch:2,items:[]}}};
+}
+test("重开后没有画面突变也能主动联想，停留不反复提，暂停及删除后不触发",async()=>{
+  const {tick,requests,shown,talk,remove}=watcher(()=>({text:"[搭话]这回给门留几秒？",accept(){}}));
+  talk.hold("pet",true);
+  for(let i=0;i<5;i++) await tick(45);
+  assert.equal(requests.length,0);
+  talk.hold("pet",false);
+  for(let i=0;i<145;i++) await tick(45);
+  assert.equal(requests.length,1);
+  assert.ok(requests[0].scene.target);
+  assert.equal(requests[0].question,"");
+  assert.deepEqual(shown,["这回给门留几秒？"]);
+  remove();
+  for(let i=0;i<6;i++) await tick(45);
+  assert.equal(requests.length,1);
+});
+test("换角度后先用观察词找候选，再由模型判断，略过不发言",async()=>{
+  const {tick,requests,shown}=watcher(()=>({text:"[略过]",cues:["机关门","钟楼"],accept(){assert.fail()}}));
+  for(let i=0;i<6;i++) await tick(22);
+  for(let i=0;i<26;i++) await tick(23);
+  assert.equal(requests.length,2);
+  assert.equal(requests[0].scene.target,undefined);
+  assert.ok(requests[1].scene.target);
+  assert.deepEqual(shown,[]);
+});
+test("等待模型时撤销记忆，作废迟到的联想",async()=>{
+  let deliver;
+  const {tick,requests,shown,remove}=watcher(()=>new Promise(resolve=>{deliver=resolve}));
+  await tick(45);await tick(45);
+  const pending=tick(45);
+  await Promise.resolve();
+  assert.equal(requests.length,1);
+  remove();
+  deliver({text:"[搭话]迟到",accept(){assert.fail()}});
+  await pending;
+  assert.deepEqual(shown,[]);
+});
