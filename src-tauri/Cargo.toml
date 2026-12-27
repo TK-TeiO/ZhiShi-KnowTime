@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.18.4"
+version="0.18.5"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
