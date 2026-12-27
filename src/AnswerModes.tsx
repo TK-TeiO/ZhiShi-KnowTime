@@ -19,6 +19,7 @@ const blocked: Record<string, string> = {
 };
 
 type Props = {
+  basket: React.ReactNode;
   web: boolean;
   change: (web: boolean) => void;
   wide: boolean;
@@ -26,7 +27,7 @@ type Props = {
   busy: boolean;
 };
 
-export function AnswerModes({ web, change, wide, expand, busy }: Props) {
+export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) {
   const area = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(100);
   const [host, setHost] = useState("");
@@ -162,6 +163,8 @@ export function AnswerModes({ web, change, wide, expand, busy }: Props) {
             {busy && <i aria-label="内置问答正在生成" title="内置问答正在生成" />}
           </button>
         </div>
+        {!web && <div className="spacer" />}
+        {basket}
         {web && (
           <>
             <div className="qa-host" title="登录和对话由官网管理，与内置问答相互独立">

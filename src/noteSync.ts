@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts.ts";
 import type { Entry } from "./model";
 import { encodeNote, decodeNote, maxNoteBytes } from "./noteFormat.ts";
 import { validLinks } from "./noteLinks.ts";
@@ -30,6 +31,7 @@ const checkDay = (s: unknown): s is string =>
 const bytes = new TextEncoder();
 export function encodeSync(id: string, note?: Entry) {
   if (!validId(id)) throw Error("笔记编号无效。");
+  if (localOnly(note)) throw Error("仅本机笔记不参与同步。");
   const sync = { version: 1, id };
   if (!note) return JSON.stringify({ format: "zhishi-deleted", sync });
   if (note.kind !== "知识笔记" || note.id !== id || !checkDay(note.day))
@@ -58,6 +60,7 @@ export function decodeSync(id: string, raw: string, local?: Entry): Entry | unde
   }
   if (!checkDay(s.day) || !Array.isArray(s.links)) throw Error(invalid);
   const entry = decodeNote(raw, s.day);
+  if (localOnly(entry)) throw Error(invalid);
   entry.id = id;
   const doc = entry.document;
   const links = validLinks({ ...doc, links: s.links });
@@ -94,8 +97,10 @@ async function digest(n?: Entry) {
 export async function reconcile(
   notes: Entry[], prior: Base, files: Remote["files"],
   read: (sha: string) => Promise<string>,
+  excluded: readonly string[] = [],
 ) {
   const base = { ...prior };
+  const paused = new Set(excluded);
   const local = new Map<string, Entry>();
   const others = new Set<string>();
   for (const n of notes) {
@@ -113,6 +118,8 @@ export async function reconcile(
   for (const id of ids) {
     if (!validId(id) || others.has(id)) throw Error(invalid);
     const n = local.get(id), before = prior[id], sha = files[id];
+    // Ignore both directions, including remote tombstones and missing files.
+    if (paused.has(id) || localOnly(n)) continue;
     if (before && !sha) throw Error("同步目录缺少已记录的文件。请在 GitHub 恢复文件，或断开后重新合并。");
     const here = await digest(n);
     if (!sha || sha === before?.sha) {

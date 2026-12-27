@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts.ts";
 import { photoSummary } from "./richBlocks.ts";
 import type { Entry, Data } from "./model";
 import type { ChatBook } from "./conversations";
@@ -68,7 +69,7 @@ export function noteFromAnswer(
 }
 export function sharedNotes(notes: Entry[], days: string[]) {
   return notes
-    .filter((n) => days.includes(n.day))
+    .filter((n) => !localOnly(n) && days.includes(n.day))
     .map(({ kind, day, text, question }) => ({
       kind,
       day,

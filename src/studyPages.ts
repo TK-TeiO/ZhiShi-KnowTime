@@ -10,6 +10,7 @@ import {
 } from "./conversations.ts";
 
 export type StudyPage = {
+  excerpt?: import('./excerpts').Excerpt;
   layout?: import("./noteLayout").Layout;
   tags?: string[];
   originId?: string;
@@ -19,6 +20,7 @@ export type StudyPage = {
   missing?: boolean;
 };
 export type StudyDocument = {
+  localOnly?: true;
   layout?: import("./noteLayout").Layout;
   assets?: import("./richBlocks").Assets;
   tags?: string[];
@@ -246,7 +248,8 @@ export function* matchingNotePages(
     yield -1;
   if (!doc) return;
   for (const [index, page] of doc.pages.entries()) {
-    if (match(page.question) || match(page.answer)) yield index;
+    const meta = page.excerpt;
+    if ([page.question, page.answer, meta?.comment, meta?.role, meta?.source, meta?.url].some(match)) yield index;
   }
 }
 

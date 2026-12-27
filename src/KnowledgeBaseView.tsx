@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts.ts";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
@@ -63,7 +64,7 @@ export function AskLibrary({
   const [error, report] = useState("");
   const [cap, expand] = useState(10);
   const available = useMemo(() => {
-    const entries = notes.filter((n) => n.kind === "知识笔记" && n.id);
+    const entries = notes.filter((n) => n.kind === "知识笔记" && n.id && !localOnly(n));
     const paths = new Set<string>(),
       tags = new Set<string>();
     for (const n of entries) {
@@ -115,7 +116,7 @@ export function AskLibrary({
         <strong>查我的笔记</strong>
         <span className="zb-local">
           <ShieldCheck />
-          本机检索
+          本机检索 · 排除仅本机笔记
         </span>
         <button className="zb-close" aria-label="关闭查找" onClick={close}>
           <X />

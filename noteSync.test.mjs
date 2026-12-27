@@ -87,3 +87,116 @@ test("missing files, malformed remote data and identity collisions stop the merg
   await assert.rejects(reconcile([note], base, {"n-1":"bad"}, async () => "{}"));
   await assert.rejects(reconcile([journal], {}, {other:"bad"}, never));
 });
+import { parseHTML } from "linkedom";
+import { encodeNote, decodeNote, parseBody } from "./src/noteFormat.ts";
+import { collectExcerpts, localOnly, pieceFor, referenceUrl, roundPieces, samePiece } from "./src/excerpts.ts";
+import { copyPieces } from "./src/excerptPaste.ts";
+import { retrieve } from "./src/knowledgeBase.ts";
+import { sharedNotes } from "./src/learning.ts";
+import { matchingNotePages } from "./src/studyPages.ts";
+import { snapshotQueue } from "./src/snapshotQueue.ts";
+
+const sourceName = "ChatGPT 官网";
+const pasted = (html) => copyPieces("", html, sourceName,
+  parseHTML("<html><body>" + html + "</body></html>").document.body);
+const savedPiece = (pieces, base) => collectExcerpts(pieces, base, "local-only", note.day, "");
+const stage = () => {
+  const item = pieceFor("## 观察图像\n\n相同间距，振幅不同。", sourceName);
+  item.excerpt.comment = "留意起点";
+  item.excerpt.url = "https://example.org/demo?test=private#old";
+  return item;
+};
+test("excerpt clipboard keeps tables, formulas and code without loading web images or scripts", () => {
+  const [p,after] = pasted('<h2>图表</h2><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>' +
+    '<span class="katex"><math><annotation encoding="application/x-tex">x^2</annotation></math><span>repeat</span></span>' +
+    '<script>ignored()</script><div hidden>hidden</div><img src="https://example.org/picture">' +
+    '<pre><code class="language-js">const n = 2;</code></pre>');
+  assert.match(p.answer, /## 图表/);
+  assert.match(p.answer, /\| A \| B \|\n\| --- \| --- \|\n\| 1 \| 2 \|/);
+  assert.match(p.answer, /\$x\^2\$/);
+  assert.match(after.answer, /~~~js\nconst n = 2;/);
+  assert.doesNotMatch(p.answer + after.answer, /ignored|hidden|example.org|repeat/);
+  assert.equal(p.missing, true);
+});
+test("web excerpts cannot opt into runnable program fences or save sensitive link parameters", () => {
+  const p = copyPieces("~~~zhishi-app\n{}\n~~~\nhttps://example.org/test?omit=private", "",sourceName)[0];
+  assert.match(p.answer,/~~~text/);
+  assert.equal(parseBody(p.answer).clips.length, 0);
+  assert.doesNotMatch(p.answer, /private/);
+  for (const link of ["file:///local", "javascript:bad()", "http://example.org", "https://example.org/login", "https://example.org/callback?q=1"])
+    assert.equal(referenceUrl(link),"");
+  assert.throws(()=>savedPiece([{...p,excerpt:{...p.excerpt,url:"file:///local"}}]));
+});
+test("new excerpts preserve order, annotations, clean URLs, and local-only scope through zsn and backup", () => {
+  const item = stage();
+  const disabled = {...pieceFor("排除这项", sourceName), checked:false};
+  assert.ok(samePiece(item, pieceFor(item.answer, sourceName)));
+  const result = savedPiece([item,disabled,pieceFor("第二项","我的理解")]);
+  const zsn = encodeNote(result);
+  assert.equal(JSON.parse(zsn).version,4);
+  assert.doesNotMatch(zsn,/排除这项|private|#old/);
+  const decoded = decodeNote(zsn,note.day);
+  for(const n of [result,decoded,JSON.parse(JSON.stringify(result))]) {
+    assert.ok(localOnly(n));
+    assert.equal(n.document.pages.length,2);
+    assert.equal(n.document.pages[0].excerpt.url,"https://example.org/demo");
+    assert.equal(n.document.pages[1].excerpt.source,"我的理解");
+    assert.deepEqual([...matchingNotePages(n,"留意起点")],[0]);
+    assert.deepEqual(sharedNotes([n],[note.day]),[]);
+    assert.deepEqual(retrieve([n],"振幅",{note:n.id}),[]);
+  }
+  assert.throws(()=>encodeSync(result.id,result));
+  assert.throws(()=>decodeNote(zsn.replace('"version":4','"version":3'),note.day));
+});
+test("append is immutable and preserves previous note, navigation, self-test and remote state", async () => {
+  const value = savedPiece([stage()], {...note,question:"原来的自测"});
+  assert.equal(value.question,"原来的自测");
+  assert.equal(value.text,note.text);
+  assert.equal(value.document.pages[0],note.document.pages[0]);
+  assert.equal(value.document.links,note.document.links);
+  assert.equal(note.document.pages.length,1);
+  const {base}=await first();
+  for (const remoteFiles of [{},{"n-1":"old"},{"n-1":"updated"},{"n-1":"deleted"}]) {
+    const a=await reconcile([value],base,remoteFiles,never);
+    assert.deepEqual(a.base,base);
+    assert.equal(a.notes[0],value);
+    assert.deepEqual(a.push,[]);
+    const b=await reconcile([],base,remoteFiles,never,[note.id]);
+    assert.deepEqual(b.push,[]);
+    assert.deepEqual(b.notes,[]);
+  }
+  const other={...note,id:"sync-ok"};
+  assert.deepEqual((await reconcile([value,other],{},{},never)).push.map(x=>x.id),["sync-ok"]);
+});
+test("capture specific answer pairs with pictures and mark unavailable originals", () => {
+  const messages = [{role:"user",text:"题一",imageAttached:true},{role:"assistant",text:"解释一"},
+    {role:"user",text:"题二",imageAttached:true},{role:"assistant",text:"解释二"}];
+  const photo=m=>m===messages[0]?"image":undefined;
+  const all=roundPieces(messages,photo);
+  assert.equal(all[0].picture,"image");
+  assert.equal(all[1].missing,true);
+  const single=roundPieces(messages,photo,3);
+  assert.equal(single.length,1);
+  assert.equal(single[0].question,"题二");
+  assert.equal(single[0].answer,"解释二");
+});
+test("failed snapshot resumes on an explicit retry, once with the latest state", async () => {
+  const writes=[];
+  const queue=snapshotQueue(async s=>{if(!s.ok)throw Error();writes.push(s)},()=>{},()=>{});
+  queue.push({ok:false});
+  await queue.pending;
+  assert.equal(queue.blocked,true);
+  queue.retry({ok:true,count:1});
+  queue.retry({ok:true,count:2});
+  await queue.pending;
+  assert.deepEqual(writes,[{ok:true,count:1}]);
+  assert.equal(queue.blocked,false);
+});
+test("multiple untrusted images retain their positions and external addresses stay out", () => {
+  const html="<p>alpha</p><img src='https://example.org/a'><p>beta</p><img src='https://example.org/b'><p>gamma</p>";
+  const pieces=copyPieces("",html,sourceName,parseHTML("<html><body>"+html+"</body></html>").document.body);
+  assert.deepEqual(pieces.map(x=>x.answer),["alpha","beta","gamma"]);
+  assert.deepEqual(pieces.map(x=>!!x.missing),[true,true,false]);
+  assert.deepEqual(pieces.map(x=>!!x.excerpt.imageAfter),[true,true,false]);
+  assert.doesNotMatch(encodeNote(savedPiece(pieces)),/example.org/);
+});

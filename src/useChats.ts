@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
   grounding,
@@ -334,7 +335,7 @@ export function useChats(
       rows.some((p) => {
         const result = lookup(live.notes, p.ref);
         return (
-          !result.passage || !!result.state || result.passage.title !== p.title
+          localOnly(result.note) || !result.passage || !!result.state || result.passage.title !== p.title
         );
       })
     )

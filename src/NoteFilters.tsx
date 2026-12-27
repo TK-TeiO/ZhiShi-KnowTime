@@ -150,7 +150,7 @@ export function ListPreview({
   const page = note.document?.pages[index];
   const q = parseNoteQuery(term);
   const label = page
-    ? "问答 " + (index + 1) + " · " + page.question.slice(0, 60)
+    ? (page.excerpt ? "摘录 " : "问答 ") + (index + 1) + " · " + page.question.slice(0, 60)
     : "";
   if (!label && (onlyPage || !tags.length)) return null;
   return (

@@ -1,3 +1,4 @@
+import { ExcerptDeck, ExcerptInfo } from "./ExcerptDeck";
 import {
   useMemo,
   useLayoutEffect,
@@ -243,11 +244,15 @@ function ReaderView({
   const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const imported = !!inline && !note.id && !!note.text;
+  const imported = !!inline && !note.id && (!!note.text || !!note.document?.localOnly);
   const [editing, edit] = useState(!!inline && !note.id && !imported);
-  const { demos, marked, extra } = useMemo(
+  const { demos, marked, extra: pageDemos } = useMemo(
     () => demoIndex(text, doc.pages),
     [text, doc.pages],
+  );
+  // 摘录在阅读区单独渲染，追加前已有的问答演示仍保留在正文。
+  const extra = pageDemos.filter((d) =>
+    d.pages.some((i) => i >= 0 && !doc.pages[i]?.excerpt),
   );
   const recovered = useMemo(
     () =>
@@ -305,7 +310,7 @@ function ReaderView({
       ? "分区"
       : !doc.title.trim()
         ? "笔记标题"
-        : !text.trim()
+        : !text.trim() && !doc.pages.some(p => p.excerpt)
           ? "核心笔记正文"
           : incomplete < 0
             ? ""
@@ -579,6 +584,7 @@ function ReaderView({
           </b>
         )}
         <span className="ks-day">{note.day}</span>
+        {doc.localOnly && <small title="这篇笔记不参加自动同步、七日复盘和知识库问答">仅本机</small>}
         {changed && <small>未保存</small>}
         <span className="spacer" />
         {inline &&
@@ -675,7 +681,7 @@ function ReaderView({
                 <option value={-1}>核心笔记</option>
                 {doc.pages.map((p, i) => (
                   <option key={i} value={i}>
-                    问答 {i + 1}
+                    {p.excerpt ? "摘录" : "问答"} {i + 1}
                     {marked.has(i) ? " · ▶ 演示" : ""} ·{" "}
                     {p.question.slice(0, 60)}
                   </option>
@@ -695,7 +701,7 @@ function ReaderView({
               {linkedPages.has(-1) && <Link2 aria-label="有关联页" />}
             </button>
             {doc.pages.length > 0 && (
-              <small>原始问答 · {doc.pages.length}</small>
+              <small>{doc.localOnly ? "原文与摘录" : "原始问答"} · {doc.pages.length}</small>
             )}
             {doc.pages.map((p, i) => (
               <button
@@ -810,7 +816,7 @@ function ReaderView({
           {page ? (
             <>
               <small>
-                问答 {index + 1} / {doc.pages.length}
+                {page.excerpt ? "摘录" : "问答"} {index + 1} / {doc.pages.length}
                 {index < omitted && (
                   <span className="ks-not-sent">
                     本次 AI 整理未带入这组问答
@@ -828,6 +834,7 @@ function ReaderView({
                 <h2>{page.question}</h2>
               )}
               {metadata}
+              {page.excerpt && <ExcerptInfo key={index} page={page}/>}
               {page.picture && (
                 <>
                   <label className="ks-picture">
@@ -850,7 +857,7 @@ function ReaderView({
                 </>
               )}
               {page.missing && (
-                <p className="ks-muted">这次提问附过图片，原图已不可用。</p>
+                <p className="ks-muted">{page.excerpt ? "待补图" : "这次提问附过图片，原图已不可用。"}</p>
               )}
               {editing ? (
                 <NoteEditor
@@ -889,7 +896,7 @@ function ReaderView({
                 />
               )}
               {metadata}
-              {(pictureSources.length > 0 || missing > 0) && (
+              {(!doc.localOnly || editing) && (pictureSources.length > 0 || missing > 0) && (
                 <div className="ks-originals">
                   {pictureSources.slice(0, 3).map(({ page, src }) => (
                     <button
@@ -959,6 +966,7 @@ function ReaderView({
                   {panel !== "demos" && (
                     <NoteFlow layout={doc.layout} text={text} assets={assets} />
                   )}
+                  {doc.localOnly && !panel && <ExcerptDeck doc={doc} jump={jump} question={question}/>}
                   {multiColumn && extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
@@ -987,6 +995,8 @@ function ReaderView({
               ? "请补全" +
                 (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
                 invalid
+              : doc.localOnly
+                ? "仅本机 · 不参与 GitHub 同步、七日复盘和知识库问答"
               : (syncEnabled !== undefined
                   ? (included.length ? "含 " + included.length + " 张题图 · " : "") +
                     (syncEnabled ? "保存后将同步到 GitHub" : "GitHub 同步已暂停")

@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
 import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
@@ -26,6 +27,7 @@ import type { Entry } from "./model";
 import "./knowledgeNotes.css";
 
 type Props = {
+  initialId?: string;
   github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
   onRules?: (rules: import("./noteFiling").FilingRule[]) => void;
@@ -41,6 +43,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  initialId,
   github,
   chat,
   rules,
@@ -85,7 +88,7 @@ export function KnowledgeNotes({
 
   // 编辑器只在明确选中、保存或放弃时重置。筛选列表不影响正在编辑的草稿。
   const [reader, setReader] = useState(() => ({
-    entry: entries[0] as Entry | undefined,
+    entry: entries.find(n => n.id === initialId) ?? entries[0] as Entry | undefined,
     query: "",
     revision: 0,
   }));
@@ -194,7 +197,7 @@ export function KnowledgeNotes({
             </button>
             <ImportNote day={today} preview={importDraft} />
           </div>
-          <GitHubNotes controls={github} count={entries.length} />
+          <GitHubNotes controls={github} count={entries.filter(n => !localOnly(n)).length} />
           <label className="nb-search">
             <Search />
             <input
@@ -269,6 +272,7 @@ export function KnowledgeNotes({
                   </span>
                   <small>
                     <time>{n.day}</time>
+                    {localOnly(n) && <span className="kn-demo-count">仅本机</span>}
                     {preview.count > 0 && (
                       <span className="kn-demo-count">
                         <CirclePlay />

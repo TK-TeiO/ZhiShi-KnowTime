@@ -33,6 +33,14 @@ export function snapshotQueue<T extends object>(
       next = snapshot;
       pending ??= Promise.resolve().then(drain);
     },
+    // Explicit recovery only, with the latest complete snapshot. The database
+    // still enforces revision checks and refuses a stale writer.
+    retry(snapshot: T) {
+      if (!blocked || pending) return;
+      blocked = false;
+      next = snapshot;
+      pending = Promise.resolve().then(drain);
+    },
     get pending() {
       return pending;
     },

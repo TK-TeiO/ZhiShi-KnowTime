@@ -1,3 +1,4 @@
+import { localOnly } from "./excerpts.ts";
 import type { Entry } from "./model";
 import { tagKey } from "./answerKnowledge.ts";
 import { inSection, readableNote, sectionPath } from "./noteTree.ts";
@@ -107,6 +108,7 @@ export function lookup(notes: Entry[], ref: Locator) {
 }
 
 export function matchesScope(note: Entry, scope: Scope) {
+  if (localOnly(note)) return false;
   if (
     note.kind !== "知识笔记" ||
     !note.id ||

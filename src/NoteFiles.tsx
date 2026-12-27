@@ -28,7 +28,7 @@ export async function exportNotebookFile(n: Entry) {
         Object.keys(d.assets ?? {}).length +
         " 张正文图片",
       message:
-        "文件包含正文、图片、演示和这篇笔记收录的问答与题图。分享前请检查个人信息。原对话入口和其他笔记的引用仅保留在本机。",
+        "文件包含正文、图片、演示、问答与题图，以及已保存的摘录、批注和来源地址。分享前请检查个人信息。原对话入口和其他笔记的引用仅保留在本机。",
       icon: Download,
       action: "导出 .zsn",
     }))

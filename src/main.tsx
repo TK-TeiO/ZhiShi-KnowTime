@@ -1,3 +1,6 @@
+import { collectExcerpts, localOnly } from "./excerpts.ts";
+import { encodeNote } from "./noteFormat";
+import { useBasket, BasketButton, BasketPanel } from "./Basket";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -228,6 +231,28 @@ function App({ initial }: { initial: Data }) {
     set(next);
     persist(next);
   }
+  const [clipVisit, setClipVisit] = useState("");
+  const basket = useBasket(async (items, title, targetId) => {
+    if (saves.blocked) saves.retry(ref.current);
+    await readyForMigration();
+    const before = ref.current.notes;
+    const target = targetId ? before.find(n => n.kind === "知识笔记" && n.id === targetId) : undefined;
+    if (targetId && !target) throw Error("目标笔记已移除，请重新选择。");
+    const n = collectExcerpts(items, target, uid(), date(), title);
+    // Validate size, images, metadata and round-trip before touching the library.
+    encodeNote(n);
+    storeEntry(n);
+    try {
+      await readyForMigration();
+    } catch {
+      if (ref.current.notes.find(x => x.id === n.id) === n)
+        patch({notes: ref.current.notes.flatMap(x => x === n ? target || [] : x)});
+      throw Error("未写入本地库，摘录仍在篮中。请检查保存状态后重试。");
+    }
+    return { id: n.id, title: n.document.title };
+  });
+  const unfiled = useRef(false);
+  unfiled.current = !!(basket.items.length || basket.idea.trim() || basket.busy);
   const [examples, showExamples] = useState(false);
   const [status, report] = useState("已保存在本机"),
     [page, setPage] = useState(0),
@@ -296,6 +321,7 @@ function App({ initial }: { initial: Data }) {
   }, [page, settingsPage]);
   function go(next: number, after?: () => void, website = false) {
     const enter = () => {
+      if (next !== notesPage) setClipVisit("");
       setWebWide(false);
       setWebMode(next === 1 && website);
       setPage(next);
@@ -430,13 +456,18 @@ function App({ initial }: { initial: Data }) {
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
             "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。" +
-            (d.github ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
+            (localOnly(n) ? "仅删除本机版本，仓库已有版本保持不变。" : d.github ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: "删除记录",
         danger: true,
       })
     ) {
-      patch({ notes: ref.current.notes.filter((y) => y.id !== n.id) });
+      const live = ref.current;
+      const removed = live.notes.find(y => y.id === n.id);
+      patch({
+        notes: live.notes.filter(y => y.id !== n.id),
+        ...(localOnly(removed) ? { localExclusions: [...new Set([...(live.localExclusions || []), n.id])] } : {}),
+      });
       show("");
       return true;
     }
@@ -463,6 +494,7 @@ function App({ initial }: { initial: Data }) {
           traitWrites.blocked ||
           petWrites.pending ||
           petWrites.blocked ||
+          unfiled.current ||
           unsavedNote.current
         ) {
           e.preventDefault();
@@ -487,6 +519,11 @@ function App({ initial }: { initial: Data }) {
               }))
             )
               return;
+            if (unfiled.current && !(await ask({
+              title: "摘录篮里还有未保存的内容",
+              message: "退出将丢弃尚未保存的摘录和理解。取消退出可返回知识问答继续整理。",
+              danger: true, action: "放弃并退出", icon: Bell,
+            }))) return;
             // A timer or a background reply may have changed the snapshot during confirmation.
             while (saves.pending || traitWrites.pending || petWrites.pending)
               await Promise.all([saves.pending, traitWrites.pending, petWrites.pending]);
@@ -992,7 +1029,7 @@ function App({ initial }: { initial: Data }) {
           key={page}
           className={
             page === 1
-              ? "chat-main"
+              ? "chat-main" + (basket.open ? " ex-open" : "")
               : page === notesPage
                 ? "kn-main"
                 : undefined
@@ -1191,6 +1228,7 @@ function App({ initial }: { initial: Data }) {
 
           {page === 1 && (
             <AnswerModes
+              basket={<BasketButton basket={basket} />}
               web={webMode}
               wide={webWide}
               expand={setWebWide}
@@ -1201,10 +1239,16 @@ function App({ initial }: { initial: Data }) {
               }}
             />
           )}
+          {page === 1 && basket.open && (
+            <BasketPanel basket={basket} web={webMode} notes={d.notes}
+              messages={chats.current.messages}
+              view={(id) => go(notesPage, () => { setClipVisit(id); basket.show(false); })} />
+          )}
           {page === 1 && !webMode && (
             <ChatSpace
               chats={chats}
-              hidden={chatHidden}
+              excerpt={(i) => basket.rounds(chats.current.messages, i)}
+              hidden={chatHidden || basket.open}
               today={today}
               days={days}
               values={values}
@@ -1240,6 +1284,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              initialId={clipVisit}
               github={github}
               chat={d.chat}
               rules={d.filingRules}

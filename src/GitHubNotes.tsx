@@ -44,7 +44,7 @@ export function useGitHubNotes(
           throw Error("本机笔记有变化，稍后重试");
         report("正在读取第 " + ++pulled + " 篇…");
         return call<string>("github_read", { target, hash });
-      });
+      }, ref.current.localExclusions);
       if (ref.current.notes !== local || editor.current() || ref.current.github !== state)
         return report("本机笔记有变化，稍后重试");
       const changed = result.notes !== local;
@@ -149,8 +149,9 @@ export function GitHubNotes({ controls, count }: { controls: Controls; count: nu
         <Github /><h2>GitHub 笔记同步</h2>
         <button aria-label="关闭同步面板" onClick={() => dialog.current?.close()}><X /></button>
       </header>
+      <p>带有摘录的笔记仅存本机。追加摘录后整篇停止同步，仓库中的原版本会保留。</p>
       {!native ? <p>请在 Windows 桌面版中连接 GitHub。</p> : !target ? <>
-        <p>用自己的 GitHub 账号，在电脑之间同步全部知识笔记。请准备一个个人私有仓库，可直接用空仓库。</p>
+        <p>用自己的 GitHub 账号，在电脑之间同步可共享的知识笔记。请准备一个个人私有仓库，可直接用空仓库。</p>
         <label>私有仓库地址
           <input placeholder="https://github.com/用户名/仓库名" value={repo}
             disabled={checking} onChange={(e) => setRepo(e.target.value)}
@@ -170,7 +171,7 @@ export function GitHubNotes({ controls, count }: { controls: Controls; count: nu
           <span>私有 · {target.branch} · zhishi/notes/</span>
         </div>
         {!sync ? <>
-          <b>本机 {count} 篇 · 远端 {Object.keys(preview!.files).length} 个同步文件</b>
+          <b>可同步 {count} 篇 · 远端 {Object.keys(preview!.files).length} 个同步文件</b>
           <p>开启后自动合并两端的知识笔记。正文、已收录的问答、题图、演示和引用会以明文保存在私有仓库。独立对话、其他手记、计时与密钥留在本机。</p>
           <p>在知时删除也会同步。Git 历史保留旧版本。请勿把仓库转为公开或共享给不信任的人。</p>
           <footer>
@@ -179,7 +180,7 @@ export function GitHubNotes({ controls, count }: { controls: Controls; count: nu
           </footer>
         </> : <>
           <b role="status">{error ? <CloudAlert /> : busy ? <RefreshCw /> : <CircleCheck />} {status}</b>
-          <p>本机 {count} 篇知识笔记{sync.last ? " · 最近同步 " + new Date(sync.last).toLocaleString() : ""}</p>
+          <p>可同步 {count} 篇知识笔记{sync.last ? " · 最近同步 " + new Date(sync.last).toLocaleString() : ""}</p>
           <p>开启后，启动、保存和恢复网络时自动同步，运行中约每 90 秒检查一次。删除会同步，旧内容仍可在 Git 历史中找到。</p>
           {!!sync.conflicts && <div className="gh-warn">有 {sync.conflicts} 处冲突。请搜索「本机冲突副本」核对。删除与编辑相遇时保留编辑稿。
             <button disabled={busy} onClick={() => configure({ ...sync, conflicts: 0 })}>已核对</button>

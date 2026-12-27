@@ -29,6 +29,7 @@ import {
   Square,
   X,
   ListPlus,
+  TextQuote,
   MessagesSquare,
   CalendarDays,
   ShieldOff,
@@ -148,6 +149,7 @@ type Props = {
   services: ReactNode;
   screenshot: (f?: File) => void;
   screen: () => void;
+  excerpt: (messageIndex: number) => void;
   saveNote: (messageIndex: number) => void;
   origin?: { threadId: string; messageIndex: number };
   importPlan: (text: string, newBook?: boolean) => void;
@@ -168,6 +170,7 @@ export function ChatSpace({
   screenshot,
   screen,
   saveNote,
+  excerpt,
   origin,
   importPlan,
   collect,
@@ -394,9 +397,9 @@ export function ChatSpace({
   }
 
   // 计时器每半秒刷新，输入和刷新都不需要重绘整段历史。
-  const actions = useRef({ saveNote, importPlan, fork: chats.fork });
+  const actions = useRef({ saveNote, excerpt, importPlan, fork: chats.fork });
   useLayoutEffect(() => {
-    actions.current = { saveNote, importPlan, fork: chats.fork };
+    actions.current = { saveNote, excerpt, importPlan, fork: chats.fork };
   });
   const transcript = useMemo(
     () =>
@@ -501,6 +504,9 @@ export function ChatSpace({
                         {m.action === "note" ? "预览笔记" : "存为笔记"}
                       </span>
                       {multiple && m.action !== "note" && <ChevronDown />}
+                    </button>
+                    <button title="把本轮问答加入摘录篮" onClick={() => actions.current.excerpt(i)}>
+                      <TextQuote /><span>摘录</span>
                     </button>
                     <button
                       title="转为任务"

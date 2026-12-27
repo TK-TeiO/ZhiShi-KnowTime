@@ -1,0 +1,108 @@
+main.chat-main.ex-open {
+  --ex-width: clamp(320px, 29vw, 416px);
+  padding-inline-end: var(--ex-width);
+  position: relative;
+}
+.qa-bar .ex-toggle {
+  margin-left: 6px;
+  border: 1px solid var(--edge);
+  padding-block: 6px;
+}
+.ex-toggle[aria-pressed=true], .ex-tabs button[aria-pressed=true], .ex-toggle b {
+  background: var(--soft);
+  color: var(--green);
+}
+.ex-toggle b { padding: 0 4px; font-size: 12px; border-radius: 5px; }
+.chat-main > .ex-pane {
+  position:absolute;
+  inset:0 0 0 auto;
+  width:var(--ex-width);
+  display:flex;
+  flex-direction:column;
+  margin:0;
+  background:var(--surface);
+  border-left:1px solid var(--edge);
+  color:var(--ink);
+  font-size:13px;
+  z-index:2;
+}
+.ex-pane.is-drag { outline:2px dashed var(--green); outline-offset:-5px; }
+.ex-pane header, .ex-row, .ex-add>div, .ex-lock, .ex-done, .ex-tabs, .ex-sheet header,
+.ex-credit, .ex-quiz>header { display:flex; align-items:center; gap:7px; }
+.ex-pane header, .ex-quiz>header { padding:12px 14px; border-bottom:1px solid var(--edge); font-size:16px; }
+.ex-lock, .ex-quiz>header button, .ex-row select, .ex-done button, .ex-tabs span, .ex-sheet header button { margin-left:auto; }
+.ex-pane fieldset { border:0; padding:0; margin:0; display:flex; flex-direction:column; flex:1; min-width:0; min-height:0; }
+.ex-pane button, .ex-deck button, .ex-credit button {
+  padding:6px 8px; border-radius:8px; font-size:13px; gap:5px;
+}
+.ex-pane svg, .ex-deck svg, .ex-credit svg { width:16px; height:16px; flex:none; }
+.ex-pane header>svg { width:19px; height:19px; color:var(--green); }
+.ex-lock { font-size:12px; color:var(--muted); gap:4px; }
+.ex-lock svg { width:13px; }
+.ex-add, .ex-pane footer { padding:12px 14px; }
+.ex-add { border-bottom:1px solid var(--edge); padding-bottom:7px; }
+.ex-pane .ex-paste {
+  background:var(--soft); color:var(--green); width:100%; padding:12px;
+  font-weight:600; margin-bottom:5px; justify-content:flex-start;
+}
+.ex-paste kbd { margin-left:auto; font-size:12px; opacity:.8; }
+.ex-pane :is(input:not([type=checkbox],[type=file]),select,textarea) {
+  min-width:0; width:100%; font-size:13px; padding:8px 10px;
+  border-radius:8px; line-height:1.55; border:1px solid var(--edge);
+  background:var(--surface); color:var(--ink);
+}
+.ex-compose { flex-direction:column; align-items:stretch!important; margin:6px 0; }
+.ex-compose button { align-self:flex-end; color:var(--green); }
+.ex-pane .ex-row select { width:auto; padding:3px 6px; background:var(--soft); border:none; margin:0 auto 0 0; }
+.ex-row button { padding:4px; }
+.ex-row input[type=checkbox] { margin:0; width:15px; height:15px; accent-color:var(--green); }
+.ex-row strong { font-size:12px; color:var(--muted); }
+.ex-list { min-height:0; overflow:auto; flex:1; overscroll-behavior:contain; padding:0 14px 12px; }
+.ex-empty { display:grid; justify-items:center; text-align:center; padding:clamp(24px,10vh,100px) 6px 12px; gap:10px; }
+.ex-empty>svg { color:var(--green); height:31px; width:31px; margin-bottom:4px; }
+.ex-empty strong { font-size:15px; }
+.ex-empty p, .ex-empty label { color:var(--muted); line-height:1.8; margin:0; }
+.ex-empty label { white-space:nowrap; display:flex; align-items:center; gap:6px; margin-top:10px; }
+.ex-empty label select { width:auto; padding:5px 8px; }
+.ex-list article { background:var(--surface); border:1px solid var(--edge); padding:11px; display:grid; gap:9px; grid-template-columns:minmax(0,1fr); }
+.ex-list article.ex-skip { opacity:.62; }
+.ex-list img { width:100%; max-height:175px; object-fit:contain; background:var(--soft); border-radius:7px; }
+.ex-list details { overflow-wrap:anywhere; }
+.ex-list summary { cursor:pointer; line-height:1.65; }
+.ex-list .ex-info summary, .ex-pane footer small, .ex-pane footer span, .ex-credit, .ex-tabs span { font-size:12px; color:var(--muted); }
+.ex-info :is(select, input, textarea) { margin-top:6px; }
+.ex-preview[open] summary { color:var(--green); font-weight:600; max-height:25px; overflow:hidden; margin-bottom:8px; }
+.ex-preview .nb-markdown { font-size:14px; overflow:auto; max-height:320px; }
+.ex-pane footer { border-top:1px solid var(--edge); display:grid; gap:8px; }
+.ex-pane footer .primary { padding:10px; font-size:14px; }
+.ex-pane footer small { line-height:1.6; text-wrap:pretty; }
+.ex-pane footer .ex-row { justify-content:space-between; }
+.ex-pane .ex-warn, .ex-done { font-size:13px; margin:8px 12px 0; border-radius:8px; padding:9px; background:var(--soft); }
+.ex-pane .ex-warn, .ex-pane .ex-missing { color:var(--ink); border-left:3px solid #db9532; }
+.ex-done { color:var(--green); font-weight:600; }
+.ex-done button { color:inherit; padding:1px; }
+.ex-tabs { padding:6px 0; margin-top:12px; border-bottom:1px solid var(--edge); }
+.ex-tabs button[aria-pressed=true] { font-weight:600; }
+.ex-deck .ex-sheet { background:transparent; border:0; border-radius:0; box-shadow:none; padding:16px 0; border-bottom:1px solid var(--edge); overflow-wrap:anywhere; }
+.ex-deck .ex-sheet > header:first-child { font-size:13px; color:var(--green); font-weight:600; margin-bottom:10px; }
+.ex-sheet img, .ex-quiz img { display:block; max-width:100%; max-height:75vh; object-fit:contain; margin:8px auto; }
+.ex-sheet>pre { white-space:pre-wrap; overflow-wrap:anywhere; max-width:100%; }
+.ex-credit { flex-wrap:wrap; margin-top:10px; gap:8px; }
+.ex-credit blockquote, .ex-credit small { width:100%; overflow-wrap:anywhere; font-size:13px; }
+.ex-credit blockquote { margin:0; padding:8px 12px; border-left:3px solid var(--green); line-height:1.65; white-space:pre-wrap; color:var(--ink); }
+.ex-quiz { width:min(800px,90vw); max-height:88vh; border:1px solid var(--edge); padding:0; background:var(--surface); color:var(--ink); border-radius:16px; }
+.ex-quiz::backdrop { background: color-mix(in srgb,var(--surface) 95%, black); }
+.ex-quiz>div { padding:20px 26px; }
+@container (max-width: 830px) {
+  .ex-open .qa-host b, .ex-open .qa-modes svg { display:none; }
+  .ex-open .qa-bar { gap:1px; flex-wrap:wrap; padding:5px 7px; }
+  .ex-open .qa-bar button { padding-inline:6px; }
+  .ex-open .qa-host { max-width:125px; font-size:12px; }
+}
+@media (max-height: 685px) {
+  .ex-add, .ex-pane footer { padding:7px 12px; }
+  .ex-pane fieldset { overflow:auto; }
+  .ex-pane .ex-list { min-height:145px; }
+  .ex-pane footer { gap:4px; }
+  .ex-pane footer small { line-height:1.35; }
+}
