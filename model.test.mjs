@@ -1086,6 +1086,7 @@ test("桌宠可分接口控制画面，切换到仅文字后不继承其他接�
 import { studyIntent } from "./src/conversations.ts";
 import {
   collectPages,
+  prepareNoteSummary,
   matchingNotePages,
   rememberPicture,
   sequenceFrom,
@@ -3157,4 +3158,91 @@ test("演示的视口尺寸绑定到阅读区，避免随文档高度循环增�
   assert(text.includes("80 * var(--zs-vw)"));
   assert(text.includes("50 * var(--zs-vh)"));
   assert.equal(anchoredViewport(".row100vh{color:#123}"),".row100vh{color:#123}");
+});
+
+test("整段提炼合并追问，题图随原题保留，排除重复整理和仅当次授权的笔记资料", () => {
+  const q = { role: "user", text: "找出算错的一步", imageAttached: true };
+  const second = {
+    role: "user",
+    text: "换一个页框怎么做",
+    imageAttached: true,
+  };
+  const data = "data:image/png;base64,YWJj";
+  rememberPicture(q, data);
+  const messages = [
+    q,
+    { role: "assistant", text: "应先求余数" },
+    { role: "user", text: "整理成笔记" },
+    { role: "assistant", text: "上次概括", action: "note" },
+    { role: "user", text: "摘录的问题", viaNotes: true },
+    { role: "assistant", text: "摘录的答案" },
+    second,
+    { role: "assistant", text: "用新页框乘页大小" },
+  ];
+  const { question, plan, total, pictures, missing, sent, privateRounds } =
+    prepareNoteSummary(messages, true);
+  assert.deepEqual(
+    [total, pictures, missing, sent, privateRounds],
+    [3, 1, 1, 2, 1],
+  );
+  assert.equal(plan.action, "note");
+  assert.equal(plan.usesMemory, false);
+  assert.match(plan.prompt, /应先求余数.*换一个页框怎么做.*新页框/s);
+  assert.doesNotMatch(plan.prompt, /上次概括|摘录的|data:image/);
+  assert.equal(prepareNoteSummary(messages, false).sent, 0);
+  assert.equal(prepareNoteSummary(messages.slice(4, 6), true).sent, 0);
+  const answer = {
+    role: "assistant",
+    action: plan.action,
+    text: "# 分页\n\n先求余数，再合成。",
+  };
+  const note = collectPages(
+    {
+      id: "test",
+      messages: [...messages, { role: "user", text: question }, answer],
+    },
+    "2027-01-01",
+    9,
+  );
+  assert.equal(note.document.title, "分页");
+  assert.equal(note.document.pages.length, 3);
+  assert.equal(note.document.pages[0].picture, data);
+  assert.equal(note.document.pages[1].answer, "摘录的答案");
+  assert.equal(note.document.pages[2].missing, true);
+});
+
+test("超长对话跳过旧摘要后仍按原始问答定位未送出的页", () => {
+  const messages = [
+    { role: "user", text: "最早问题" },
+    { role: "assistant", text: "第一个答案" },
+    { role: "user", text: "整理为笔记" },
+    { role: "assistant", text: "旧摘要", action: "note" },
+    { role: "user", text: "很长的问题" },
+    { role: "assistant", text: "长".repeat(51000) },
+    { role: "user", text: "最后的问题" },
+    { role: "assistant", text: "最后的答案" },
+  ];
+  const { question, plan, sent, total } = prepareNoteSummary(messages, true);
+  assert.equal(sent, 1);
+  assert.equal(total, 3);
+  assert.equal(plan.noteOmitted, 6);
+  assert.equal(prepareNoteSummary(messages.slice(0, 6), true).sent, 0);
+  const n = collectPages(
+    {
+      id: "test",
+      messages: [
+        ...messages,
+        { role: "user", text: question },
+        {
+          role: "assistant",
+          text: "# 本轮",
+          action: "note",
+          noteOmitted: plan.noteOmitted,
+        },
+      ],
+    },
+    "2027-01-01",
+    9,
+  );
+  assert.equal(n.document.summaryOmitted, 2);
 });

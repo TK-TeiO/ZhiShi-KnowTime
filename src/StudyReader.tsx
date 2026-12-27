@@ -887,6 +887,26 @@ function ReaderView({
                 />
               )}
               {metadata}
+              {(pictureSources.length > 0 || missing > 0) && (
+                <div className="ks-originals">
+                  {pictureSources.slice(0, 3).map(({ page, src }) => (
+                    <button
+                      key={page}
+                      title={"查看问答 " + (page + 1) + " 的原图与解答"}
+                      onClick={() => jump(page)}
+                    >
+                      <img src={src} alt={"问答 " + (page + 1) + " 原图"} />
+                    </button>
+                  ))}
+                  <button onClick={() => showPanel("pictures")}>
+                    {pictureSources.length > 0 && (
+                      <>原题图 · {pictureSources.length} 张</>
+                    )}
+                    {missing > 0 && <>{missing} 张原图不可用</>}
+                    <ChevronRight />
+                  </button>
+                </div>
+              )}
               {omitted > 0 && (
                 <div role="note" className="ks-scope">
                   <span>

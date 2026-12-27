@@ -2,7 +2,12 @@ import { retainDemos } from "./noteFormat.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
 import { suggestFiling } from "./noteFiling.ts";
 import type { Entry } from "./model";
-import type { Message, Thread } from "./conversations";
+import {
+  buildPrompt,
+  contextTurns,
+  type Message,
+  type Thread,
+} from "./conversations.ts";
 
 export type StudyPage = {
   layout?: import("./noteLayout").Layout;
@@ -45,6 +50,84 @@ export function heading(text: string) {
     .trim()
     .slice(0, 120);
 }
+// 同一套收录规则用于预览、提炼和保存。普通的重复整理只补演示，
+// 首篇独立笔记或带原图的新错题仍作为原始问答保留。
+function noteRounds(
+  messages: Message[],
+  end = messages.length,
+  single = false,
+) {
+  const rounds: { question?: Message; reply: Message; index: number }[] = [];
+  const priorSummaries: string[] = [];
+  let question: Message | undefined;
+  for (let i = 0; i < end; i++) {
+    const reply = messages[i];
+    if (reply.role === "user") {
+      question = reply;
+      continue;
+    }
+    if (reply.role !== "assistant") continue;
+    if (single) {
+      if (i === end - 1) rounds.push({ question, reply, index: i });
+    } else if (
+      reply.action === "note" &&
+      rounds.length &&
+      !question?.imageAttached
+    ) {
+      priorSummaries.push(reply.text);
+    } else {
+      rounds.push({ question, reply, index: i });
+    }
+    question = undefined;
+  }
+  return { rounds, priorSummaries, pending: question };
+}
+
+export function prepareNoteSummary(messages: Message[], history: boolean) {
+  const { rounds } = noteRounds(messages);
+  const question =
+    "把本对话整理成笔记。合并重复内容，把追问放到对应的知识点下，采用最终确认的更正。";
+  const pictures = rounds.filter(
+    (r) => r.question && pictureFor(r.question),
+  ).length;
+  const missing =
+    rounds.filter((r) => r.question?.imageAttached).length - pictures;
+  // 笔记检索仅授权给原问答。只给模型传入可用轮次的文字，附图在保存时本地组装。
+  const eligible = rounds.filter(
+    (r) => !r.question?.viaNotes && !r.reply.evidence,
+  );
+  const turns = history
+    ? eligible
+        .slice()
+        .reverse()
+        .map(
+          ({ question: q, reply }) => contextTurns(q ? [q, reply] : [reply])[0],
+        )
+    : [];
+  const plan = buildPrompt(turns, question, "", history);
+  let count = 0,
+    sent = 0;
+  for (const turn of turns) {
+    if (count + turn.count > plan.count) break;
+    count += turn.count;
+    sent++;
+  }
+  if (plan.noteOmitted && sent) {
+    // 提炼时过滤过的旧摘要也占原始消息位置。将长度边界映回原对话。
+    const first = eligible[eligible.length - sent];
+    plan.noteOmitted = first.index - (first.question ? 1 : 0);
+  }
+  return {
+    question,
+    plan,
+    total: rounds.length,
+    pictures,
+    missing,
+    sent,
+    privateRounds: rounds.length - eligible.length,
+  };
+}
+
 export function collectPages(
   thread: Thread,
   day: string,
@@ -55,7 +138,6 @@ export function collectPages(
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
   if (summaryIndex !== undefined && summary?.role !== "assistant") return;
   const pages: StudyPage[] = [];
-  const priorSummaries: string[] = [];
   const points = new Set<string>();
   function include(question: Message | undefined, reply: Message, i: number) {
     const picture = question && pictureFor(question);
@@ -88,30 +170,16 @@ export function collectPages(
     summaryIndex === undefined
       ? thread.messages.length
       : summaryIndex + (single ? 1 : 0);
-  let source: Entry["source"], question: Message | undefined;
-  for (let i = 0; i < end; i++) {
-    const message = thread.messages[i];
-    if (message.role === "user") {
-      question = message;
-      continue;
-    }
-    if (message.role !== "assistant") continue;
-    if (
-      (single && i !== summaryIndex) ||
-      // 只合并整理指令产生的重复摘要，保留首篇和用户附图的独立错题。
-      (!single &&
-        message.action === "note" &&
-        pages.length > 0 &&
-        !question?.imageAttached)
-    ) {
-      if (!single) priorSummaries.push(message.text);
-      question = undefined;
-      continue;
-    }
+  const {
+    rounds,
+    priorSummaries,
+    pending: question,
+  } = noteRounds(thread.messages, end, single);
+  let source: Entry["source"];
+  for (const { question: original, reply, index: i } of rounds) {
     if (i < boundary) summaryOmitted++;
-    include(question, message, i);
-    source = { threadId: thread.id, messageIndex: i, at: message.at };
-    question = undefined;
+    include(original, reply, i);
+    source = { threadId: thread.id, messageIndex: i, at: reply.at };
   }
   if (
     !single &&

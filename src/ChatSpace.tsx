@@ -39,6 +39,7 @@ import { AskLibrary, GroundedAnswer } from "./KnowledgeBaseView";
 import { noteRequest } from "./knowledgeBase";
 import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
+import { SaveChatNote } from "./SaveChatNote";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
 import { buildPrompt } from "./conversations";
 import { revealMatch, useChatFind } from "./chatFind";
@@ -219,6 +220,8 @@ export function ChatSpace({
   const omitted = messages.length - plan.count;
   const noNoteContext =
     !!plan.noteOmitted && plan.count === 0 && !image && !share;
+  const [saving, chooseNote] = useState<number>();
+  const multiple = messages.filter((m) => m.role === "assistant").length > 1;
   const [library, showLibrary] = useState<string>();
   const scopeKey = JSON.stringify([
     current.id,
@@ -226,7 +229,10 @@ export function ChatSpace({
     chats.service.model,
     chats.service.endpoint,
   ]);
-  useLayoutEffect(() => showLibrary(undefined), [scopeKey]);
+  useLayoutEffect(() => {
+    showLibrary(undefined);
+    chooseNote(undefined);
+  }, [scopeKey]);
   function consult() {
     if (!editable) return;
     if (image || share || addingImage) {
@@ -433,7 +439,7 @@ export function ChatSpace({
                   <small className="attachment-marker" data-search-ignore>
                     <Picture />
                     {pictureFor(m)
-                      ? "已附图片 · 本次运行可存入笔记"
+                      ? "已附图片 · 退出前存为笔记可保留原图"
                       : "已附图片 · 原图未保存"}
                   </small>
                 )}
@@ -481,10 +487,20 @@ export function ChatSpace({
                   <>
                     <button
                       title="存为笔记"
-                      onClick={() => actions.current.saveNote(i)}
+                      aria-haspopup={
+                        multiple && m.action !== "note" ? "dialog" : undefined
+                      }
+                      onClick={() =>
+                        multiple && m.action !== "note"
+                          ? chooseNote(i)
+                          : actions.current.saveNote(i)
+                      }
                     >
                       <NotebookPen />
-                      <span>存为笔记</span>
+                      <span>
+                        {m.action === "note" ? "预览笔记" : "存为笔记"}
+                      </span>
+                      {multiple && m.action !== "note" && <ChevronDown />}
                     </button>
                     <button
                       title="转为任务"
@@ -515,10 +531,36 @@ export function ChatSpace({
           </div>
         );
       }),
-    [messages, focus, today, current.id, current.bookmarks, chats.notes],
+    [
+      messages,
+      focus,
+      today,
+      current.id,
+      current.bookmarks,
+      chats.notes,
+      multiple,
+    ],
   );
   return (
     <div className="chat-space">
+      {saving !== undefined && messages[saving]?.role === "assistant" && (
+        <SaveChatNote
+          chats={chats}
+          index={saving}
+          close={() => chooseNote(undefined)}
+          single={() => saveNote(saving)}
+          collect={collect}
+          summarize={({ question, plan }) => {
+            searchFor();
+            toggleScope(false);
+            actionRequest.current = {
+              thread: current.id,
+              index: messages.length + 1,
+            };
+            void chats.send(plan, { summary: question });
+          }}
+        />
+      )}
       {library === scopeKey && editable && (
         <AskLibrary chats={chats} close={() => showLibrary(undefined)} />
       )}
@@ -561,7 +603,7 @@ export function ChatSpace({
             <button
               className="ks-collect"
               aria-label="整理整段对话"
-              title="本地预览整段笔记。也可发送「把本对话整理成笔记」让 AI 提炼要点"
+              title="在本机收录原文。要提炼多轮要点，点回答下的「存为笔记」"
               disabled={waiting}
               onClick={collect}
             >

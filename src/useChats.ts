@@ -348,17 +348,28 @@ export function useChats(
       grounding(strict),
     );
     if (!plan.prompt) return false;
-    void send(plan, { refs: rows.map((p) => p.ref), strict });
+    void send(plan, { evidence: { refs: rows.map((p) => p.ref), strict } });
     return true;
   }
   async function send(
     plan: ReturnType<typeof buildPrompt>,
-    evidence?: Evidence,
+    options?: { evidence: Evidence } | { summary: string },
   ) {
+    const summary =
+      options && "summary" in options ? options.summary : undefined;
+    const evidence =
+      options && "evidence" in options ? options.evidence : undefined;
+    if (
+      summary &&
+      (plan.action !== "note" || !draft.includeHistory || !plan.count)
+    )
+      return;
+    // 独立提炼请求不读取、发送或重置输入框内的草稿、图片和附带资料。
+    const outgoing = summary ? { ...empty, q: summary } : draft;
     if (
       active.current.has(current.id) ||
       draft.imageRequest ||
-      !draft.q.trim() ||
+      !outgoing.q.trim() ||
       !plan.prompt ||
       current.archived
     )
@@ -371,6 +382,7 @@ export function useChats(
     // 在发送时固定授权范围，预填、粘贴、拖入及整理指令都不作为本人提问。
     try {
       if (
+        !summary &&
         !evidence &&
         profile?.enabled &&
         !draft.externalText &&
@@ -389,9 +401,9 @@ export function useChats(
       originId,
       role: "user",
       ...(evidence ? { viaNotes: true } : {}),
-      text: draft.q.trim(),
+      text: outgoing.q.trim(),
       at: Date.now(),
-      ...(draft.image ? { imageAttached: true } : {}),
+      ...(outgoing.image ? { imageAttached: true } : {}),
     };
     const messages = [...before, question];
     const route = serviceArgs("chat", service, token);
@@ -428,13 +440,13 @@ export function useChats(
       }),
       lastChatModel: choice,
     });
-    edit(empty);
+    edit(summary ? { error: "" } : empty);
     try {
       const reply = await call<string>("ask", {
         ...route,
         ...(progress ? { progress } : { signal: controller?.signal, receive }),
         prompt: plan.prompt,
-        image: draft.image,
+        image: outgoing.image,
       });
       if (controller?.signal.aborted) throw Error("已停止");
       if (!reply.trim()) throw Error("返回内容为空");
@@ -445,7 +457,7 @@ export function useChats(
         plan.usesMemory && !!capture,
       );
       if (!text.trim()) throw Error("返回内容为空");
-      if (draft.image) rememberPicture(question, draft.image);
+      if (outgoing.image) rememberPicture(question, outgoing.image);
       const at = Date.now();
       // 可能在等待时编辑过旧轮的标签。保留最新消息对象，别覆盖人工修改。
       const latest = ref.current.chat.threads.find((t) => t.id === id);
@@ -483,7 +495,7 @@ export function useChats(
       changeThread(id, { messages: latest.messages.slice(0, -1), updated });
       edit(
         {
-          ...draft,
+          ...(summary ? {} : draft),
           error:
             controller?.signal.aborted || String(e) === "codex_cancelled"
               ? ""

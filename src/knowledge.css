@@ -294,3 +294,28 @@
 .ks-find button:disabled {
   opacity: 0.45;
 }
+
+.ks-originals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 12px 0 16px;
+}
+.ks-originals button {
+  padding: 3px;
+  font-size: 13px;
+  color: var(--green);
+}
+.ks-originals img {
+  display: block;
+  width: 82px;
+  height: 50px;
+  object-fit: contain;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+}
+.ks-originals button:hover img {
+  border-color: var(--green);
+}
