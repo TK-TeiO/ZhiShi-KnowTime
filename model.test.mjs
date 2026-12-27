@@ -1628,6 +1628,105 @@ test("同一任务下一轮待机和重新唤醒的桌宠都不接收旧窗口�
 });
 
 import { previewDeadline, RecentMedia, voiceFrames } from "./src/liveMemory.ts";
+import { ScreenTalk, talkPrompt } from "./src/screenTalk.ts";
+
+function talkFixture(images = true) {
+  let time = 0;
+  const requests = [], shown = [];
+  const talk = new ScreenTalk({
+    images, issue: "",
+    ask: (input, signal) => new Promise((resolve, reject) =>
+      requests.push({ input, signal, resolve, reject })),
+  }, text => shown.push(text), () => time);
+  let encodes = 0;
+  const tick = ms => {
+    time += ms;
+    return talk.tick(() => "data:image/png;base64," + ++encodes);
+  };
+  return { talk, requests, shown, tick, encodes: () => encodes };
+}
+
+test("主动搭话仅在开启且允许看图时生成，首轮等待，完成后再计时，不追赶漏掉的轮次", async () => {
+  const { talk, requests, shown, tick, encodes } = talkFixture();
+  await tick(80000);
+  talk.setInterval(60);
+  await tick(14999);
+  assert.equal(encodes(), 0);
+  const first = tick(1);
+  assert.deepEqual(requests[0].input, {
+    image: "data:image/png;base64,1", count: 1, question: "", initiative: 0,
+  });
+  await tick(190000);
+  assert.equal(encodes(), 1);
+  requests[0].resolve("这个小窗里的计时器快走完一圈了。");
+  await first;
+  assert.equal(shown.length, 1);
+  await tick(59999);
+  assert.equal(requests.length, 1);
+  const next = tick(1);
+  assert.notEqual(talkPrompt(requests[0].input.initiative), talkPrompt(requests[1].input.initiative));
+  requests[1].resolve("这个小窗里的计时器快走完一圈了！");
+  await next;
+  assert.equal(shown.length, 1);
+  const blocked = talkFixture(false);
+  blocked.talk.setInterval(30);
+  await blocked.tick(50000);
+  assert.equal(blocked.encodes(), 0);
+});
+
+test("发言、提问、回放、收起和画面中断都取消主动请求，迟到的搭话不会盖住用户的回答", async () => {
+  for (const reason of ["voice", "manual", "replay", "pet", "source"]) {
+    const { talk, requests, shown, tick } = talkFixture();
+    talk.setInterval(30);
+    const first = tick(15000);
+    talk.hold(reason, true);
+    talk.hold("manual", true);
+    assert(requests[0].signal.aborted);
+    requests[0].resolve("旧回复");
+    await first;
+    await tick(90000);
+    talk.hold("manual", false);
+    if (reason !== "manual") await tick(90000);
+    talk.hold(reason, false);
+    await tick(29999);
+    assert.equal(requests.length, 1);
+    const second = tick(1);
+    talk.setInterval(0);
+    assert(requests[1].signal.aborted);
+    requests[1].resolve("已关闭后的回复");
+    await second;
+    await tick(200000);
+    assert.deepEqual(shown, []);
+    assert.equal(requests.length, 2);
+  }
+});
+
+test("切换节奏不显示旧回复，略过不可读画面，失败后暂停直到重新开启", async () => {
+  const { talk, requests, shown, tick } = talkFixture();
+  talk.setInterval(60);
+  const first = tick(15000);
+  talk.setInterval(180);
+  await tick(179999);
+  assert.equal(requests.length, 1);
+  const next = tick(1);
+  requests[0].resolve("迟到的评论");
+  await first;
+  requests[1].resolve("[略过]");
+  await next;
+  assert.deepEqual(shown, []);
+  const bad = tick(180000);
+  requests[2].reject(Error("test"));
+  await bad;
+  await tick(900000);
+  assert.equal(requests.length, 3);
+  assert.match(talk.status(), /失败/);
+  talk.setInterval(0);
+  talk.setInterval(30);
+  const good = tick(15000);
+  requests[3].resolve("这个图标像个小风车。");
+  await good;
+  assert.deepEqual(shown, ["这个图标像个小风车。"]);
+});
 
 test("语音问答合并连续相同画面，保留最新帧、切换顺序和手动预览原图", () => {
   const frames = ["A", "A", "B", "A", "A"].map((jpeg, time) => ({ jpeg, time }));

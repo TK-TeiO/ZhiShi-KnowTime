@@ -3,6 +3,7 @@ import { RecentMedia, voiceFrames, SEGMENT_MS, WINDOW_MS, LIMIT_BYTES } from "./
 import type { Clip, Sample, LiveSummary } from "./liveMemory";
 
 import type { LiveProvider } from "./liveProvider";
+import { ScreenTalk } from "./screenTalk";
 
 type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean };
 const clock = () => performance.now();
@@ -35,6 +36,7 @@ class CaptureError extends Error {}
 // 每次授权对应一个独立实例。关闭后即使权限弹窗、编码或预览迟到，也丢弃其结果。
 export class CaptureSession {
   readonly service: LiveProvider;
+  readonly talk: ScreenTalk;
   private closed = false;
   private voice?: VoiceLoop;
   private voiceOnly = false;
@@ -50,6 +52,7 @@ export class CaptureSession {
     this.voice?.setPaused(paused);
   }
   playing(value: boolean) {
+    this.talk.hold("replay", value);
     this.voice?.duringPlayback(value);
   }
   private screen?: MediaStream;
@@ -81,7 +84,14 @@ export class CaptureSession {
     this.service = service;
     this.show = show;
     this.fail = fail;
-    this.broadcast = broadcast;
+    this.talk = new ScreenTalk(service, text => {
+      this.voice?.rememberComment(text);
+      broadcast({ stage: "answer", text, proactive: true, manual: !this.microphone });
+    });
+    this.broadcast = event => {
+      this.talk.hold("voice", !["ready", "answer", "error"].includes(event.stage));
+      broadcast(event);
+    };
   }
   private exit(reason: string) {
     if (!this.closed) {
@@ -136,6 +146,7 @@ export class CaptureSession {
     const track = screen.getVideoTracks()[0];
     if (!track && !sound.voiceOnly)
       throw new CaptureError("未取得画面，已取消本次采集。");
+    if (track) track.onmute = () => this.talk.hold("source", true);
     this.source = sound.voiceOnly ? "仅语音 · 未共享屏幕" : surface(track);
     const audioTracks = sound.shared ? screen.getAudioTracks() : [];
     if (!sound.shared) screen.getAudioTracks().forEach((t) => t.stop());
@@ -278,6 +289,7 @@ export class CaptureSession {
     const now = clock(),
       v = this.video;
     const ctx = this.canvas.getContext("2d");
+    const track = this.screen?.getVideoTracks()[0];
     if (
       !this.voiceOnly &&
       this.service.images &&
@@ -285,7 +297,7 @@ export class CaptureSession {
       v.videoHeight &&
       v.readyState >= 2 &&
       ctx &&
-      !this.screen?.getVideoTracks()[0]?.muted
+      track?.readyState === "live" && track.enabled && !track.muted
     ) {
       const scale = Math.min(640 / v.videoWidth, 360 / v.videoHeight);
       const w = v.videoWidth * scale,
@@ -297,6 +309,10 @@ export class CaptureSession {
         { time: now, jpeg: this.canvas.toDataURL("image/jpeg", 0.78) },
         now,
       );
+      this.talk.hold("source", false);
+      void this.talk.tick(() => this.canvas.toDataURL("image/png"));
+    } else {
+      this.talk.hold("source", true);
     }
     let volume = 0;
     if (this.analyser) {
@@ -312,6 +328,7 @@ export class CaptureSession {
       warning: this.warning,
       captions: this.voice?.recent() ?? "",
       voiceOnly: this.voiceOnly,
+      talkStatus: this.talk.status(),
       volume,
       started: this.started,
       elapsed: now - this.started,
@@ -344,6 +361,7 @@ export class CaptureSession {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.talk.setInterval(0);
     this.manual.abort();
     this.voice?.close();
     clearTimeout(this.segmentTimer);

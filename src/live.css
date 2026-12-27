@@ -307,6 +307,47 @@ label.live-option:has(:checked) {
     flex-wrap: wrap;
   }
 }
+.live-talk {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.live-talk.enabled {
+  background: var(--soft);
+  border-color: var(--green);
+}
+.live-talk > div, .live-talk label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.live-talk > div {
+  justify-content: space-between;
+  min-height: 30px;
+}
+.live-talk label {
+  font-weight: 600;
+  cursor: pointer;
+}
+.live-talk input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+}
+.live-talk select, .live-talk button {
+  padding: 4px 9px;
+  font-size: 13px;
+  color: var(--green);
+  width: auto;
+}
+.live-dialog .live-talk p, .live-talk small {
+  display: block;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.live-talk small, .live-dialog .live-talk .live-comment {
+  color: var(--green);
+}
 
 .live-dialog .live-only {
   background: var(--mint);

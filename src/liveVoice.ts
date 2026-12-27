@@ -16,6 +16,7 @@ export type VoiceUpdate = {
   text: string;
   heard?: string;
   manual?: boolean;
+  proactive?: boolean;
 };
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
@@ -162,6 +163,10 @@ export class VoiceLoop {
       .map((c) => c.words)
       .join("　")
       .slice(-540);
+  }
+  rememberComment(answer: string) {
+    if (this.input && !this.ended)
+      this.previous = { time: now(), question: "", answer };
   }
   private async turn(pcm: Int16Array) {
     if (this.working || this.ended || this.paused || this.replay) return;

@@ -21,6 +21,7 @@ export type LiveSummary = {
   samples: number;
   captions: string;
   voiceOnly: boolean;
+  talkStatus: string;
 };
 
 export class RecentMedia {

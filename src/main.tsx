@@ -888,6 +888,7 @@ function App({ initial }: { initial: Data }) {
         </nav>
         <div className="spacer" />
         <LiveCompanion
+          petOpen={pet}
           service={liveService}
           configure={configurePet}
           onActive={setLiveActive}
