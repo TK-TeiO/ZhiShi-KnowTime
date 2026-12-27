@@ -213,3 +213,132 @@ test("等待模型时撤销记忆，作废迟到的联想",async()=>{
   await pending;
   assert.deepEqual(shown,[]);
 });
+
+test("安静保存和搭话分开决策，只接收通过校验的独立经历", () => {
+  const b = emptyBook(), plan = planRecall(b,"",0);
+  const decide = (raw,book=b) => learn(book,"安静观察","",splitReply(raw),plan);
+  const fact="【记忆】计时结束前拼好了最后一块|计时、拼好|7";
+  assert.match(memoryPrompt(plan,true),/只写\[记下\]/);
+  assert.match(memoryPrompt(plan,true,true),/全程不搭话/);
+  const result = decide("[记下]\n"+fact);
+  assert.equal(result.items.length,1);
+  assert.equal(result.items[0].source,"安静观察");
+  assert.equal(result.items[0].kind,"经历");
+  assert.equal(result.items[0].tone,undefined);
+  assert.equal(taste(result.items),taste(b.items));
+  assert.equal(decide("[记下]\n"+fact,result),result);
+  for(const bad of ["[略过]\n"+fact,"[搭话]你好\n"+fact,"[记下]随便\n"+fact,"[记下]",
+      "[记下]\n【记忆】验证码 300211|无效|6","[记下]\n【记忆】无|无|3",
+      "[记下]\n"+fact+"\n【线索】多余信息","[记下]\n"+fact+"\n"+fact])
+    assert.equal(decide(bad),b);
+  const paused = {...b,enabled:false};
+  assert.equal(decide("[记下]\n"+fact,paused),paused);
+  assert.equal(learn(b,"主动搭话","",splitReply("[记下]\n"+fact),plan),b);
+});
+
+test("当时不出声的经历，重开后可在没有提问时联想并接话",async()=>{
+  let book=emptyBook(), now=0;
+  const calls=[], shown=[];
+  const service={
+    images:true,issue:"",sceneBook:()=>({epoch:0,items:book.items}),
+    async ask(input) {
+      calls.push(input);
+      if (input.scene.target)
+        return { text:"[搭话]这个机关又出现了！",accept(){} };
+      const reply=splitReply("[记下]\n【记忆】转盘正好停在缺口前|转盘、缺口|8|1|双环下方带有白色缺口",
+        input.scene.samples);
+      return { text:reply.answer,accept() {
+        book=learn(book,"安静观察","",reply,planRecall(book,"",0));
+      }};
+    },
+  };
+  const create=()=>new ScreenTalk(service,t=>shown.push(t),()=>now);
+  let talk=create();
+  const tick=async seed=>{
+    now+=500;
+    await talk.tick({time:now,jpeg:"local"},pattern(seed),async()=>"data:image/png;base64,fixture");
+  };
+  talk.enable(true);
+  for(let i=0;i<6;i++)await tick(45);
+  for(let i=0;i<4;i++)await tick(77);
+  assert.equal(calls.length,1);
+  assert.equal(book.items.length,1);
+  assert.deepEqual(shown,[]);
+  assert.deepEqual(book.items[0].landmark.points,landmarks(pattern(45)));
+  talk.enable(false);
+  book=readBook(JSON.parse(JSON.stringify(book)));
+  talk=create();talk.enable(true);
+  for(let i=0;i<6;i++)await tick(45);
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].scene.target,book.items[0].id);
+  assert.equal(calls[1].question,"");
+  assert.deepEqual(shown,["这个机关又出现了！"]);
+});
+
+test("静默记住后停在原处不追着说，离开再回来可在同一次共享中接话",async()=>{
+  let book=emptyBook(), now=0;
+  const shown=[];
+  const talk=new ScreenTalk({
+    images:true,issue:"",sceneBook:()=>({epoch:0,items:book.items}),
+    async ask(input) {
+      if (input.scene.target) return {text:"[搭话]绕了一圈又见面了。",accept(){}};
+      if (book.items.length) return {text:"[略过]",accept(){assert.fail()}};
+      assert.equal(input.silentOnly,true);
+      const reply=splitReply("[记下]\n【记忆】实验台旁的闸门打开了|实验台、闸门|7|"+
+        input.count+"|实验台旁边的两道闸门",input.scene.samples);
+      return {text:reply.answer,accept(){
+        book=learn(book,"安静观察","",reply,planRecall(book,"",0));
+      }};
+    }
+  },text=>shown.push(text),()=>now);
+  const stay=async(seed,n)=>{
+    for(let i=0;i<n;i++){
+      now+=500;
+      await talk.tick({time:now,jpeg:"local"},pattern(seed),async()=>"data:image/png;base64,fixture");
+    }
+  };
+  talk.enable(true,true);
+  await stay(22,6);
+  await stay(45,4);
+  assert.equal(book.items.length,1);
+  talk.enable(true);
+  await stay(45,25);
+  assert.deepEqual(shown,[]);
+  await stay(22,24);
+  await stay(45,18);
+  assert.deepEqual(shown,["绕了一圈又见面了。"]);
+});
+
+test("只观察时不为旧事发图，不允许模型自行开口，停用记忆即不再观察",async()=>{
+  let count=0;
+  const {tick,requests,shown,talk}=watcher(()=>({
+    text:"[搭话]不该显示",accept(){count++;}
+  }));
+  talk.enable(true,true);
+  for(let i=0;i<8;i++)await tick(45);
+  assert.equal(requests.length,0);
+  for(let i=0;i<4;i++)await tick(81);
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].silentOnly,true);
+  assert.deepEqual(shown,[]);
+  assert.equal(count,0);
+  const off=new ScreenTalk({images:true,issue:"",ask(){count++;}},()=>{},()=>0);
+  off.enable(true,true);
+  for(const i of [1,1,1,1,1,2,2,2])
+    await off.tick({time:i,jpeg:"local"},pattern(i),async()=>{count++;return "";});
+  assert.equal(count,0);
+});
+
+test("从主动搭话切到安静观察时，旧请求不能弹气泡或写记忆",async()=>{
+  let deliver,accepted=0;
+  const {tick,requests,shown,talk}=watcher(()=>new Promise(resolve=>{deliver=resolve}));
+  await tick(45);await tick(45);
+  const pending=tick(45);
+  await Promise.resolve();
+  assert.equal(requests.length,1);
+  talk.enable(true,true);
+  deliver({text:"[记下]",accept(){accepted++;}});
+  await pending;
+  assert.equal(accepted,0);
+  assert.deepEqual(shown,[]);
+});

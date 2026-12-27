@@ -111,7 +111,7 @@ export class CaptureSession {
         release(stream);
         throw new CaptureError("共享已结束。");
       }
-      t.onended = () => this.exit("共享来源已关闭，已停止采集并清空记忆。");
+      t.onended = () => this.exit("共享来源已关闭，已停止采集并清空临时缓存。已存的桌宠记忆会保留。");
     }
     return true;
   }
@@ -233,7 +233,7 @@ export class CaptureSession {
       try {
         this.sample();
       } catch {
-        this.exit("采集失败，已停止共享并清空记忆。");
+        this.exit("采集失败，已停止共享并清空临时缓存。已存的桌宠记忆会保留。");
       }
     }, 500);
   }
@@ -256,7 +256,7 @@ export class CaptureSession {
       if (this.closed || !e.data.size) return;
       bytes += e.data.size;
       if (bytes > LIMIT_BYTES || clock() - start > WINDOW_MS) {
-        this.exit("编码中断或缓存超过上限，已停止并清空记忆。");
+        this.exit("编码中断或缓存超过上限，已停止并清空临时缓存。已存的桌宠记忆会保留。");
         return;
       }
       chunks.push(e.data);

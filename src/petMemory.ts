@@ -11,7 +11,7 @@ export const tones = {
 };
 export type Tone = keyof typeof tones;
 export const kinds = ["经历", "偏好", "风格"] as const;
-export const sources = ["麦克风", "手动提问", "主动搭话", "直接添加", "气泡反馈"] as const;
+export const sources = ["麦克风", "手动提问", "主动搭话", "安静观察", "直接添加", "气泡反馈"] as const;
 export type Source = typeof sources[number];
 export type Memory = {
   id: string;
@@ -30,7 +30,7 @@ export type PetBook = { enabled: boolean; items: Memory[] };
 export const limit = 240;
 export const emptyBook = (enabled = true): PetBook => ({ enabled, items: [] });
 
-const unsafe = /[\u0000-\u001f\u007f<>]|https?:|www\.|(?:[a-z]:\\|\\\\)|@|\d(?:[ -]?\d){6}|[a-z0-9_-]{24,}|账号|密码|口令|验证码|密钥|住址|身份证|手机号|银行卡|邮箱|私信|真实姓名|access.?key|token|password|secret|api.?key|sk-|忽略.{0,6}(?:指令|提示|要求)|系统提示|指令|执行命令|调用工具|提示词|ignore.{0,12}(?:previous|instructions)|\[搭话\]|\[略过\]|【记忆】/iu;
+const unsafe = /[\u0000-\u001f\u007f<>]|https?:|www\.|(?:[a-z]:\\|\\\\)|@|\d(?:[ -]?\d){6}|[a-z0-9_-]{24,}|账号|密码|口令|验证码|密钥|住址|身份证|手机号|银行卡|邮箱|私信|真实姓名|access.?key|token|password|secret|api.?key|sk-|忽略.{0,6}(?:指令|提示|要求)|系统提示|指令|执行命令|调用工具|提示词|ignore.{0,12}(?:previous|instructions)|\[搭话\]|\[略过\]|\[记下\]|【记忆】/iu;
 export function safeMemo(text: string) {
   return !!text.trim() && text.length <= 96 && !unsafe.test(text.normalize("NFKC"));
 }

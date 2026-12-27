@@ -142,8 +142,8 @@ export function LivePetButton({ text }: { text?: string }) {
       mode === "starting"
         ? "取消授权"
         : mode === "voice"
-          ? "停止麦克风并清空"
-          : "停止共享并清空";
+          ? "停止麦克风并清空临时缓存"
+          : "停止共享并清空临时缓存";
     return (
       <button
         className="live-on pet-end-live"
@@ -229,7 +229,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   // Only preferences are saved. Capture still requires Start and a new source.
   const shared = choices?.shared === true;
   const mic = choices?.mic === true;
-  const wantsTalk = choices?.proactive === true;
+  const mode = choices?.observeOnly ? "silent" : choices?.proactive ? "talk" : "off";
   const [waiting, wait] = useState(false),
     [summary, update] = useState<LiveSummary | null>(null);
   const [clip, replay] = useState<Clip>(),
@@ -240,18 +240,21 @@ export const LiveCompanion = memo(function LiveCompanion({
     [answer, reply] = useState(""),
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
-  const proactive = wantsTalk && selected.images && !issue && !summary?.voiceOnly;
+  const { book } = usePetMemory();
+  const canWatch = selected.images && !issue && !summary?.voiceOnly;
+  const proactive = mode === "talk" && canWatch;
+  const silent = mode === "silent" && canWatch && book.enabled;
+  const watching = proactive || silent;
   const [editing, setEditing] = useState(false);
   const [comment, setComment] = useState("");
   const talk = summary && !summary.voiceOnly ? session.current?.talk : undefined;
   const manual = editing || making || !!sheet || busy;
-  usePetMemory();
   const memories = sheet ? prepareRecall(question) : undefined;
   useLayoutEffect(() => {
     talk?.hold("pet", !petOpen);
     talk?.hold("manual", manual);
-    talk?.enable(proactive);
-  }, [talk, petOpen, manual, proactive]);
+    talk?.enable(watching, silent);
+  }, [talk, petOpen, manual, watching, silent]);
   const previewId = useRef(0);
   const playingClip = useRef<Clip | undefined>(undefined);
   const bus = useRef<BroadcastChannel | null>(null);
@@ -269,8 +272,12 @@ export const LiveCompanion = memo(function LiveCompanion({
     bus.current?.postMessage({ type: "voice", voice: next });
   }
   function quiet() {
+    chooseMode("off");
+  }
+  function chooseMode(next: "off" | "silent" | "talk") {
     session.current?.talk.enable(false);
-    remember({ proactive: false });
+    remember({ proactive: next === "talk", observeOnly: next === "silent" });
+    if (next !== "off" && session.current) wake();
     if (currentVoice.current?.proactive)
       publish(currentVoice.current.manual ? undefined :
         { stage: "ready", text: "已关闭主动搭话，麦克风对话仍开启。" });
@@ -391,7 +398,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       });
       if (session.current === active) {
         shareStatus(voiceOnly ? "voice" : mic ? "both" : "screen");
-        if (mic || proactive) wake();
+        if (mic || watching) wake();
       }
     } catch (e) {
       if (session.current === active) end(captureMessage(e));
@@ -455,26 +462,26 @@ export const LiveCompanion = memo(function LiveCompanion({
   }
   const on = !!summary || waiting;
   const talkControls = !summary?.voiceOnly && (
-    <div className={"live-talk" + (proactive ? " enabled" : "")}>
-      <div>
-        <label>
-          <input type="checkbox" checked={wantsTalk}
-            disabled={waiting || (!wantsTalk && (!selected.images || !!issue))}
-            onChange={e => {
-              if (!e.target.checked) return quiet();
-              remember({ proactive: true });
-              if (summary) wake();
-            }} />
-          主动搭话
-        </label>
-        {proactive && <span>看情况接话</span>}
+    <div className={"live-talk" + (watching ? " enabled" : "")}>
+      <b>自动观察</b>
+      <div role="group" aria-label="自动观察">
+        {(["off", "talk", "silent"] as const).map(option =>
+          <button type="button" key={option} aria-pressed={mode === option}
+            disabled={waiting || (option !== "off" && !canWatch) || (option === "silent" && !book.enabled)}
+            onClick={() => { if (mode !== option) chooseMode(option); }}>
+            {{off:"关闭", talk:"主动搭话", silent:"安静观察"}[option]}
+          </button>)}
       </div>
       <p>
-        {!selected.images
-          ? "当前服务仅发送文字。请在桌宠设置中选择看图模型并允许发图。"
-          : "明显变化或重遇熟悉场景时，自动把前后几帧发给桌宠服务。开启记忆会在本机保存场景特征，不存截图。每分钟最多发 6 次，可能消耗额度。"}
+        {!canWatch ? "请先配置可用的看图服务并允许发图。"
+          : mode === "silent" && !book.enabled ? "安静观察已暂停。开启桌宠记忆后可恢复。"
+          : silent ? "只记有意义的经历，不主动插话。你提问时仍会回答。"
+          : proactive ? (book.enabled ? "桌宠自己判断是否开口，没说话也能记住有意义的经历。" : "只判断是否搭话。开启桌宠记忆后才能记住经历。")
+          : book.enabled ? "主动搭话可说可记，安静观察只记不说。"
+          : "开启桌宠记忆后可选择安静观察。"}
+        {canWatch && " 开启自动观察会向桌宠服务发送画面，每分钟最多 6 次，可能消耗额度。"}
       </p>
-      {proactive && summary && (
+      {watching && summary && (
         <small>
           {summary.talkStatus || "正在准备观察画面…"}
           {summary && !petOpen && <button onClick={wake}>唤醒桌宠</button>}
@@ -504,7 +511,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   ? "暂停对话"
                   : summary.voiceOnly
                     ? "麦克风开"
-                    : proactive ? "主动陪伴" : "共享中"
+                    : silent ? "安静观察" : proactive ? "主动陪伴" : "共享中"
                 : "授权中"
               : "实时陪伴"}
           </span>
@@ -514,7 +521,7 @@ export const LiveCompanion = memo(function LiveCompanion({
             type="button"
             className="live-stop-icon"
             aria-label="立即停止共享"
-            title="停止并清空"
+            title="停止采集并清空临时缓存，保留桌宠记忆"
             onClick={() => end()}
           >
             <Square fill="currentColor" />
@@ -544,9 +551,9 @@ export const LiveCompanion = memo(function LiveCompanion({
           )}
           <div className="spacer" />
           {on && (
-            <button className="live-stop" onClick={() => end()}>
+            <button className="live-stop" title={waiting ? "取消授权" : "清空临时缓存，保留桌宠记忆"} onClick={() => end()}>
               <Square />
-              {waiting ? "取消授权" : "停止并清空"}
+              {waiting ? "取消授权" : "停止采集"}
             </button>
           )}
           <button
@@ -730,6 +737,8 @@ export const LiveCompanion = memo(function LiveCompanion({
                     ? "开启后会将发言转写、" +
                       (selected.images ? "已共享的近期画面、" : "") +
                       "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
+                    : silent
+                      ? "收起桌宠可暂停观察。记下的经历可在记忆图谱中查看和删除。"
                     : proactive
                       ? "点气泡里的「先安静」可随时关闭搭话。"
                       : "先在本机采集和听写，手动提问前可确认发送内容。"}
@@ -741,6 +750,8 @@ export const LiveCompanion = memo(function LiveCompanion({
                 >
                   {waiting
                     ? "等待授权…"
+                    : silent
+                      ? (mic ? "选择画面并开始语音与安静观察" : "选择画面并开始安静观察")
                     : proactive
                       ? (mic ? "选择画面并开始语音与主动陪伴" : "选择画面并开始主动陪伴")
                     : mic
@@ -788,7 +799,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                       {clip
                         ? "回到实时后继续，已暂停的对话需手动恢复。"
                         : voice.stage === "paused"
-                          ? "已暂停自动提问。停止并清空才会关闭采集。"
+                          ? "已暂停自动提问。点「停止采集」可关闭麦克风。"
                           : "说完稍停，自动发送。回答显示后可直接接着说。要改口时点「打断」。"}
                     </small>
                   </div>
@@ -919,8 +930,8 @@ export const LiveCompanion = memo(function LiveCompanion({
         {summary && (
           <footer>
             <span>
-              {proactive
-                ? "收起面板后仍会主动看图。收起桌宠可暂停搭话，停止共享可结束采集。"
+              {watching
+                ? "收起面板仍会看图，收起桌宠可暂停观察。停止采集会清空缓存，保留桌宠记忆。"
                 : voice
                 ? "收起后仍采集。在桌宠上可暂停对话或停止采集。"
                 : "收起后继续采集，可在顶部随时停止。"}
