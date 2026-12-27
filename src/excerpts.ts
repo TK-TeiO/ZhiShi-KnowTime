@@ -4,7 +4,7 @@ import type { StudyPage } from "./studyPages";
 import { readableNote } from "./noteTree.ts";
 
 export const roles = ["知识", "题目", "解答", "纠正", "演示", "理解"] as const;
-export const origins = ["ChatGPT 官网", "其他网页", "内置问答", "我的理解"] as const;
+export const origins = ["ChatGPT 官网", "Gemini 官网", "其他网页", "内置问答", "我的理解"] as const;
 export type Excerpt = {
   source: typeof origins[number];
   role: typeof roles[number];
@@ -97,7 +97,8 @@ export function roundPieces(messages: Message[], picture: (m: Message) => string
 }
 
 export function samePiece(a: Piece, b: Piece) {
-  return !(a.missing && !a.answer) && a.answer === b.answer && a.picture === b.picture && a.question === b.question;
+  return !(a.missing && !a.answer) && a.excerpt.source === b.excerpt.source &&
+    a.answer === b.answer && a.picture === b.picture && a.question === b.question;
 }
 
 export function collectExcerpts(pieces: Piece[], target: Entry | undefined, id: string, day: string, title: string) {

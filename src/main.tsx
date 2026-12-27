@@ -81,6 +81,7 @@ import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
 import { AnswerModes } from "./AnswerModes";
+import { lastWebsite, rememberWebsite, websites } from "./officialLayout";
 import { Hills } from "./Art";
 import {
   CompanionPicker,
@@ -285,6 +286,7 @@ function App({ initial }: { initial: Data }) {
     [settingsPage, selectSettings] = useState(0),
     [settingsCompact, compactSettings] = useState(false),
     [webMode, setWebMode] = useState(false),
+    [website, setWebsite] = useState(lastWebsite),
     [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
@@ -1235,6 +1237,9 @@ function App({ initial }: { initial: Data }) {
 
           {page === 1 && (
             <AnswerModes
+              key={website}
+              website={website}
+              selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
               basket={<BasketButton basket={basket} />}
               web={webMode}
               wide={webWide}
@@ -1247,7 +1252,8 @@ function App({ initial }: { initial: Data }) {
             />
           )}
           {page === 1 && basket.open && (
-            <BasketPanel basket={basket} web={webMode} notes={d.notes} service={chats.service} token={key}
+            <BasketPanel basket={basket} web={webMode} pasteSource={webMode ? websites[website].source : "其他网页"}
+              notes={d.notes} service={chats.service} token={key}
               messages={chats.current.messages}
               view={(id) => go(notesPage, () => { setClipVisit(id); basket.show(false); })} />
           )}

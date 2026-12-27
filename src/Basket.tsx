@@ -96,8 +96,9 @@ export function BasketButton({ basket: b }: {basket: Basket}) {
   </button>;
 }
 
-export function BasketPanel({ basket: b, web, notes, messages, view, service, token }: {
+export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view, service, token }: {
   service: ServiceConfig; token: string;
+  pasteSource: Excerpt["source"];
   basket: Basket; web: boolean; notes: Entry[]; messages: Message[]; view: (id: string) => void;
 }) {
   const [review, openReview] = useState(false);
@@ -105,7 +106,8 @@ export function BasketPanel({ basket: b, web, notes, messages, view, service, to
   const list = useRef<HTMLDivElement>(null);
   const [replaceKey, repair] = useState("");
   const [composing, compose] = useState(!!b.idea);
-  const [source, setSource] = useState<Excerpt["source"]>("ChatGPT 官网");
+  const [source, setSource] = useState(pasteSource);
+  useEffect(() => { setSource(pasteSource); }, [pasteSource]);
   const [frames, record] = useState(false);
   const [drag, hover] = useState(false);
   const selected = b.items.filter(p => p.checked);
@@ -207,7 +209,7 @@ export function BasketPanel({ basket: b, web, notes, messages, view, service, to
           <p>复制一段回答，点击上方粘贴。<br/>也可以把题图拖进来，或写下自己的理解。</p>
           <label>粘贴来源
             <select value={source} onChange={e => setSource(e.target.value as Excerpt["source"])}>
-              <option>ChatGPT 官网</option><option>其他网页</option>
+              {origins.map(s => <option key={s}>{s}</option>)}
             </select>
           </label>
         </div>}

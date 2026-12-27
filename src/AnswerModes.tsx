@@ -5,13 +5,13 @@ import {
   Minimize2, Minus, Plus, X, LoaderCircle, ShieldCheck,
 } from "lucide-react";
 import { call, native } from "./model";
-import { siteFrame, siteQueue } from "./officialLayout";
+import { siteFrame, siteQueue, websiteIds, websites, type Website } from "./officialLayout";
 import "./official.css";
 
-const site = siteQueue((action, frame, zoom) =>
-  call<string>("official", { action, frame, zoom }),
+const site = siteQueue((site, action, frame, zoom) =>
+  call<string>("official", { site, action, frame, zoom }),
 );
-const warning = "官网视图暂时无法使用。请重试，或在系统浏览器中打开 ChatGPT。";
+const zoomBySite = new Map<Website, number>();
 const blocked: Record<string, string> = {
   link: "此链接不在官网范围内，请在系统浏览器访问。",
   popup: "此操作需要新窗口，请在系统浏览器中继续。",
@@ -19,6 +19,8 @@ const blocked: Record<string, string> = {
 };
 
 type Props = {
+  website: Website;
+  selectWebsite: (site: Website) => void;
   basket: React.ReactNode;
   web: boolean;
   change: (web: boolean) => void;
@@ -27,9 +29,11 @@ type Props = {
   busy: boolean;
 };
 
-export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) {
+export function AnswerModes({ website, selectWebsite, basket, web, change, wide, expand, busy }: Props) {
+  const { name, host: defaultHost, home } = websites[website];
+  const warning = "官网视图暂时无法使用。请重试，或在系统浏览器中打开 " + name + "。";
   const area = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(100);
+  const [zoom, setZoom] = useState(() => zoomBySite.get(website) ?? 100);
   const [host, setHost] = useState("");
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState("");
@@ -43,21 +47,21 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
     if (!native) return;
     let active = true;
     const listeners = [
-      listen<[string, boolean]>("official-page", ({ payload }) => {
-        if (!active) return;
-        setHost(payload[0]);
-        setLoading(payload[1]);
+      listen<[Website, string, boolean]>("official-page", ({ payload }) => {
+        if (!active || payload[0] !== website) return;
+        setHost(payload[1]);
+        setLoading(payload[2]);
         setOutside(false);
       }),
-      listen<string>("official-blocked", ({ payload }) => {
-        if (active) setHint(blocked[payload] ?? blocked.link);
+      listen<[Website, string]>("official-blocked", ({ payload }) => {
+        if (active && payload[0] === website) setHint(blocked[payload[1]] ?? blocked.link);
       }),
     ];
     return () => {
       active = false;
       for (const listener of listeners) void listener.then((off) => off()).catch(() => {});
     };
-  }, []);
+  }, [website]);
 
   useEffect(() => {
     if (!loading || !web) return;
@@ -71,9 +75,10 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
   const zoomRef = useRef(zoom);
   const measure = useRef<() => void>(() => {});
   useLayoutEffect(() => {
+    zoomBySite.set(website, zoom);
     zoomRef.current = zoom;
     measure.current();
-  }, [zoom, wide]);
+  }, [zoom, wide, website]);
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -90,7 +95,7 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
       const key = frame ? frame.join(",") + "/" + zoomRef.current : "hidden";
       if (key === previous) return;
       previous = key;
-      void site.layout(frame, zoomRef.current, (domain) => {
+      void site.layout(website, frame, zoomRef.current, (domain) => {
         if (!active) return;
         setHost(domain);
         setOpening(false);
@@ -123,18 +128,18 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
       overlays.disconnect();
       window.removeEventListener("resize", sync);
       document.removeEventListener("visibilitychange", sync);
-      void site.layout(undefined, 100, () => {}).catch(() => {});
+      void site.layout(website, undefined, 100, () => {}).catch(() => {});
     };
-  }, [web, attempt, problem]);
+  }, [website, web, attempt, problem, warning]);
 
   async function external() {
     try {
-      if (native) await call("official", { action: "external" });
-      else window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
+      if (native) await call("official", { site: website, action: "external" });
+      else window.open(home, "_blank", "noopener,noreferrer");
       setOutside(true);
-      setHint("已请求用系统浏览器打开 ChatGPT 首页，登录状态相互独立。");
+      setHint("已请求用系统浏览器打开 " + name + " 首页，登录状态相互独立。");
     } catch {
-      setHint("无法启动浏览器，请手动打开 https://chatgpt.com/");
+      setHint("无法启动浏览器，请手动打开 " + home);
     }
   }
   function visit(action: "home" | "reload") {
@@ -145,7 +150,7 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
       retry(n => n + 1);
       return;
     }
-    void site.visit(action).catch(() => setProblem(warning));
+    void site.visit(website, action).catch(() => setProblem(warning));
   }
   const loginHelp = host === "accounts.google.com" && !dismissGoogle && !problem
     ? "若 Google 要求另开窗口获取验证码，请保留此页，在常用浏览器按 Google 提示操作，再回到此页填写。"
@@ -163,19 +168,26 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
             {busy && <i aria-label="内置问答正在生成" title="内置问答正在生成" />}
           </button>
         </div>
-        {!web && <div className="spacer" />}
-        {basket}
+        {web ? (
+          <div className="qa-sites" role="group" aria-label="选择官方网站">
+            {websiteIds.map(id => (
+              <button key={id} aria-pressed={id === website} title={websites[id].host}
+                onClick={() => selectWebsite(id)}>{websites[id].name}</button>
+            ))}
+          </div>
+        ) : <div className="spacer" />}
+        {!web && basket}
         {web && (
           <>
             <div className="qa-host" title="登录和对话由官网管理，与内置问答相互独立">
               {wait ? <LoaderCircle className="qa-spin" /> : <ShieldCheck />}
-              <b>ChatGPT</b>
-              <span>{host || (problem ? "连接失败" : "chatgpt.com")}</span>
+              <span title={host || defaultHost}>{host || (problem ? "连接失败" : defaultHost)}</span>
             </div>
             <div className="spacer" />
+            {basket}
             {native && (
               <>
-                <button title="回到 ChatGPT 首页" aria-label="官网首页" disabled={!!problem || opening}
+                <button title={"回到 " + name + " 首页"} aria-label="官网首页" disabled={!!problem || opening}
                   onClick={() => visit("home")}><House /></button>
                 <button title="刷新官网" aria-label="刷新官网" disabled={opening && !problem}
                   onClick={() => visit("reload")}><RotateCw /></button>
@@ -188,7 +200,7 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
                 </div>
               </>
             )}
-            <button title="用系统浏览器打开 ChatGPT 首页" aria-label="用系统浏览器打开官网"
+            <button title={"用系统浏览器打开 " + name + " 首页"} aria-label="用系统浏览器打开官网"
               onClick={external}><ExternalLink /><span className="qa-external">{outside ? "已外部打开" : "浏览器打开"}</span></button>
             {native && (
               <button title={wide ? "恢复主导航" : "收起主导航，扩大网页区域"}
@@ -210,7 +222,7 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
           {(!native || problem) ? (
             <div className="qa-fallback">
               <Globe />
-              <h2>ChatGPT 官网</h2>
+              <h2>{name} 官网</h2>
               <p>{problem || "在 Windows 版知时中可直接使用官网。当前预览请在浏览器中打开。"}</p>
               <div>
                 {native && <button onClick={() => visit("reload")}><RotateCw /> 重试</button>}
@@ -218,7 +230,7 @@ export function AnswerModes({ basket, web, change, wide, expand, busy }: Props) 
                 <button onClick={() => change(false)}>使用内置问答</button>
               </div>
             </div>
-          ) : opening && <span role="status"><LoaderCircle className="qa-spin" /> 正在打开 ChatGPT 官网…</span>}
+          ) : opening && <span role="status"><LoaderCircle className="qa-spin" /> 正在打开 {name} 官网…</span>}
         </div>
       )}
     </>

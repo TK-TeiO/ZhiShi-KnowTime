@@ -3,12 +3,46 @@
 use super::R;
 use tauri::{Emitter, Manager, Webview};
 
-const HOME: &str = "https://chatgpt.com/";
+// The renderer can select an ID, never a URL or a profile directory.
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+enum Website {
+    ChatGpt,
+    Gemini,
+}
+
+impl Website {
+    fn parse(id: &str) -> Option<Self> {
+        match id {
+            "chatgpt" => Some(Self::ChatGpt),
+            "gemini" => Some(Self::Gemini),
+            _ => None,
+        }
+    }
+    fn id(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "chatgpt",
+            Self::Gemini => "gemini",
+        }
+    }
+    fn profile(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "ChatGPT",
+            Self::Gemini => "Gemini",
+        }
+    }
+    fn home(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "https://chatgpt.com/",
+            Self::Gemini => "https://gemini.google.com/app",
+        }
+    }
+}
+
 const UNAVAILABLE: &str = "无法打开官网视图，请重试或使用系统浏览器。";
 
 // The host is the only part of a navigation that may reach the local UI.
 // Never pass a login callback, query, fragment or conversation ID to it.
-fn allowed_host(raw: &str) -> Option<String> {
+fn allowed_host(website: Website, raw: &str) -> Option<String> {
     let url = tauri::Url::parse(raw).ok()?;
     if url.scheme() != "https"
         || url.port().is_some()
@@ -18,24 +52,32 @@ fn allowed_host(raw: &str) -> Option<String> {
         return None;
     }
     let host = url.host_str()?;
-    let accepted = [
-        "chatgpt.com",
-        "openai.com",
-        "oaistatic.com",
-        "oaiusercontent.com",
-    ]
-    .iter()
-    .any(|base| host == *base || host.ends_with(&format!(".{base}")))
-        || matches!(
+    let accepted = match website {
+        Website::Gemini => matches!(
             host,
-            "accounts.google.com"
-                | "openai.auth0.com"
-                | "appleid.apple.com"
-                | "account.apple.com"
-                | "login.live.com"
-                | "login.microsoftonline.com"
-                | "challenges.cloudflare.com"
-        );
+            "gemini.google.com" | "accounts.google.com" | "consent.google.com"
+        ),
+        Website::ChatGpt => {
+            [
+                "chatgpt.com",
+                "openai.com",
+                "oaistatic.com",
+                "oaiusercontent.com",
+            ]
+            .iter()
+            .any(|base| host == *base || host.ends_with(&format!(".{base}")))
+                || matches!(
+                    host,
+                    "accounts.google.com"
+                        | "openai.auth0.com"
+                        | "appleid.apple.com"
+                        | "account.apple.com"
+                        | "login.live.com"
+                        | "login.microsoftonline.com"
+                        | "challenges.cloudflare.com"
+                )
+        }
+    };
     accepted.then(|| host.to_owned())
 }
 
@@ -52,7 +94,7 @@ fn valid_frame([x, y, width, height]: [i32; 4], zoom: u32) -> bool {
 #[cfg(windows)]
 mod host {
     use super::*;
-    use std::cell::RefCell;
+    use std::{cell::RefCell, collections::HashMap};
     use wry::{
         dpi::{PhysicalPosition, PhysicalSize},
         NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext,
@@ -67,26 +109,43 @@ mod host {
         visible: bool,
     }
     thread_local! {
-        static SITE: RefCell<Option<Site>> = const { RefCell::new(None) };
+        static SITES: RefCell<HashMap<Website, Site>> = RefCell::new(HashMap::new());
     }
     fn failure<T>(_: T) -> String {
         UNAVAILABLE.to_owned()
     }
     pub(super) fn discard() {
-        SITE.with(|slot| {
-            let old = slot.borrow_mut().take();
+        SITES.with(|slot| {
+            let old = slot.take();
             drop(old);
         });
     }
 
-    fn create(parent: &Webview) -> R<Site> {
+    pub(super) fn remove(website: Website) {
+        SITES.with(|slot| {
+            let old = slot.borrow_mut().remove(&website);
+            drop(old);
+        });
+    }
+
+    impl Site {
+        fn hide(&mut self) -> R<()> {
+            if self.visible {
+                self.view.set_visible(false).map_err(failure)?;
+                self.visible = false;
+            }
+            Ok(())
+        }
+    }
+
+    fn create(parent: &Webview, website: Website) -> R<Site> {
         let folder = parent
             .app_handle()
             .path()
             .app_local_data_dir()
             .map_err(failure)?
             .join("WebAccounts")
-            .join("ChatGPT");
+            .join(website.profile());
         std::fs::create_dir_all(&folder).map_err(failure)?;
         let mut context = WebContext::new(Some(folder));
         let window = parent.window();
@@ -108,30 +167,30 @@ mod host {
                 _ => PermissionResponse::Deny,
             })
             .with_new_window_req_handler(move |_, _| {
-                let _ = popup.emit_to("main", "official-blocked", "popup");
+                let _ = popup.emit_to("main", "official-blocked", (website.id(), "popup"));
                 NewWindowResponse::Deny
             })
             .with_download_started_handler(move |_, _| {
-                let _ = download.emit_to("main", "official-blocked", "download");
+                let _ = download.emit_to("main", "official-blocked", (website.id(), "download"));
                 false
             })
             .with_navigation_handler(move |url| {
-                if allowed_host(&url).is_some() {
+                if allowed_host(website, &url).is_some() {
                     return true;
                 }
-                let _ = link.emit_to("main", "official-blocked", "link");
+                let _ = link.emit_to("main", "official-blocked", (website.id(), "link"));
                 false
             })
             .with_on_page_load_handler(move |event, url| {
-                if let Some(host) = allowed_host(&url) {
+                if let Some(host) = allowed_host(website, &url) {
                     let _ = status.emit_to(
                         "main",
                         "official-page",
-                        (host, matches!(event, PageLoadEvent::Started)),
+                        (website.id(), host, matches!(event, PageLoadEvent::Started)),
                     );
                 }
             })
-            .with_url(HOME)
+            .with_url(website.home())
             .build_as_child(&window)
             .map_err(failure)?;
         Ok(Site {
@@ -144,17 +203,26 @@ mod host {
 
     pub(super) fn update(
         parent: &Webview,
+        website: Website,
         action: &str,
         frame: Option<[i32; 4]>,
         zoom: u32,
     ) -> R<String> {
-        if action == "prepare" && SITE.with(|s| s.borrow().is_none()) {
-            let site = create(parent)?;
-            SITE.with(|s| *s.borrow_mut() = Some(site));
+        if action == "prepare" && SITES.with(|s| !s.borrow().contains_key(&website)) {
+            // Creation pumps the Windows message loop. Do not hold a borrow here.
+            let site = create(parent, website)?;
+            SITES.with(|s| s.borrow_mut().insert(website, site));
         }
-        SITE.with(|slot| {
-            let mut state = slot.try_borrow_mut().map_err(failure)?;
-            let Some(site) = state.as_mut() else {
+        SITES.with(|slot| {
+            let mut sites = slot.try_borrow_mut().map_err(failure)?;
+            if action == "position" {
+                for (other, view) in sites.iter_mut() {
+                    if *other != website {
+                        view.hide()?;
+                    }
+                }
+            }
+            let Some(site) = sites.get_mut(&website) else {
                 return if action == "hide" {
                     Ok(String::new())
                 } else {
@@ -184,13 +252,10 @@ mod host {
                     }
                 }
                 "hide" => {
-                    if site.visible {
-                        site.view.set_visible(false).map_err(failure)?;
-                        site.visible = false;
-                    }
+                    site.hide()?;
                     return Ok(String::new());
                 }
-                "home" => site.view.load_url(HOME).map_err(failure)?,
+                "home" => site.view.load_url(website.home()).map_err(failure)?,
                 "reload" => site.view.reload().map_err(failure)?,
                 _ => return Err("不支持的网页操作".into()),
             }
@@ -198,7 +263,7 @@ mod host {
                 .view
                 .url()
                 .ok()
-                .and_then(|url| allowed_host(&url))
+                .and_then(|url| allowed_host(website, &url))
                 .unwrap_or_default())
         })
     }
@@ -212,6 +277,7 @@ pub fn discard() {
 #[tauri::command]
 pub async fn official(
     webview: Webview,
+    site: String,
     action: String,
     frame: Option<[i32; 4]>,
     zoom: Option<u32>,
@@ -219,22 +285,23 @@ pub async fn official(
     if webview.label() != "main" {
         return Err("请从知识问答打开官网。".into());
     }
+    let website = Website::parse(&site).ok_or("不支持的官网")?;
     #[cfg(windows)]
     {
         if action == "external" {
             std::process::Command::new("explorer.exe")
-                .arg(HOME)
+                .arg(website.home())
                 .spawn()
-                .map_err(|_| "请在系统浏览器中打开 chatgpt.com")?;
+                .map_err(|_| "请在系统浏览器中手动打开官网")?;
             return Ok(String::new());
         }
         let (tx, rx) = tokio::sync::oneshot::channel();
         let parent = webview.clone();
         webview
             .run_on_main_thread(move || {
-                let result = host::update(&parent, &action, frame, zoom.unwrap_or(100));
+                let result = host::update(&parent, website, &action, frame, zoom.unwrap_or(100));
                 if result.is_err() {
-                    host::discard();
+                    host::remove(website);
                 }
                 let _ = tx.send(result);
             })
@@ -243,7 +310,7 @@ pub async fn official(
     }
     #[cfg(not(windows))]
     {
-        let _ = (action, frame, zoom);
+        let _ = (website, action, frame, zoom);
         Err("请在 Windows 版知时中使用官网视图。".into())
     }
 }
@@ -253,6 +320,7 @@ mod tests {
     use super::*;
     #[test]
     fn site_scope_and_redaction() {
+        let allowed_host = |raw: &str| super::allowed_host(Website::ChatGpt, raw);
         assert_eq!(
             allowed_host("https://chatgpt.com/c/sample?q=demo#chapter").as_deref(),
             Some("chatgpt.com")
@@ -261,7 +329,7 @@ mod tests {
             allowed_host("https://auth.openai.com/start").as_deref(),
             Some("auth.openai.com")
         );
-        let mut with_user = tauri::Url::parse(HOME).unwrap();
+        let mut with_user = tauri::Url::parse(Website::ChatGpt.home()).unwrap();
         with_user.set_username("sample").unwrap();
         assert_eq!(allowed_host(with_user.as_str()), None);
         assert_eq!(
@@ -281,6 +349,48 @@ mod tests {
             "data:text/plain,sample",
         ] {
             assert_eq!(allowed_host(url), None);
+        }
+    }
+    #[test]
+    fn isolated_sites_and_login_navigation() {
+        use Website::*;
+        for site in [ChatGpt, Gemini] {
+            assert_eq!(Website::parse(site.id()), Some(site));
+            assert!(allowed_host(site, site.home()).is_some());
+            assert_eq!(
+                allowed_host(site, "https://accounts.google.com/signin?continue=sample").as_deref(),
+                Some("accounts.google.com")
+            );
+        }
+        let mut with_user = tauri::Url::parse(Gemini.home()).unwrap();
+        with_user.set_username("sample").unwrap();
+        assert_eq!(allowed_host(Gemini, with_user.as_str()), None);
+        assert_eq!(ChatGpt.profile(), "ChatGPT");
+        assert_ne!(ChatGpt.profile(), Gemini.profile());
+        assert_eq!(Website::parse("https://gemini.google.com/"), None);
+        assert_eq!(Website::parse("other"), None);
+        assert_eq!(allowed_host(ChatGpt, Gemini.home()), None);
+        assert_eq!(allowed_host(Gemini, ChatGpt.home()), None);
+        assert_eq!(
+            allowed_host(
+                Gemini,
+                "https://gemini.google.com/app/example?query=sample#test"
+            )
+            .as_deref(),
+            Some("gemini.google.com")
+        );
+        for url in [
+            "https://google.com",
+            "http://gemini.google.com",
+            "https://gemini.google.com:8080/",
+            "https://gemini.google.com.example.org",
+            "https://mail.google.com",
+            "https://auth.openai.com",
+            "https://tauri.localhost/",
+            "file:///local",
+            "https://accounts.google.com.example.org",
+        ] {
+            assert_eq!(allowed_host(Gemini, url), None);
         }
     }
     #[test]

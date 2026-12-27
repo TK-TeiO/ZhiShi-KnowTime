@@ -93,12 +93,6 @@ main.chat-main.ex-open {
 .ex-quiz { width:min(800px,90vw); max-height:88vh; border:1px solid var(--edge); padding:0; background:var(--surface); color:var(--ink); border-radius:16px; }
 .ex-quiz::backdrop { background: color-mix(in srgb,var(--surface) 95%, black); }
 .ex-quiz>div { padding:20px 26px; }
-@container (max-width: 830px) {
-  .ex-open .qa-host b, .ex-open .qa-modes svg { display:none; }
-  .ex-open .qa-bar { gap:1px; flex-wrap:wrap; padding:5px 7px; }
-  .ex-open .qa-bar button { padding-inline:6px; }
-  .ex-open .qa-host { max-width:125px; font-size:12px; }
-}
 @media (max-height: 685px) {
   .ex-add, .ex-pane footer { padding:7px 12px; }
   .ex-pane fieldset { overflow:auto; }

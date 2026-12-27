@@ -127,6 +127,16 @@ test("web excerpts cannot opt into runnable program fences or save sensitive lin
     assert.equal(referenceUrl(link),"");
   assert.throws(()=>savedPiece([{...p,excerpt:{...p.excerpt,url:"file:///local"}}]));
 });
+test("same text from Gemini and ChatGPT keeps both sources in a local note", () => {
+  const a = pieceFor("观察波形", sourceName);
+  const b = copyPieces(a.answer, "", "Gemini 官网")[0];
+  assert.ok(!samePiece(a,b));
+  assert.ok(samePiece(b, pieceFor(a.answer,"Gemini 官网")));
+  const noteWithSources = decodeNote(encodeNote(savedPiece([a,b])), note.day);
+  assert.deepEqual(noteWithSources.document.pages.map(p=>p.excerpt.source),[sourceName,"Gemini 官网"]);
+  assert.ok(localOnly(noteWithSources));
+  assert.throws(() => encodeSync(noteWithSources.id,noteWithSources));
+});
 test("new excerpts preserve order, annotations, clean URLs, and local-only scope through zsn and backup", () => {
   const item = stage();
   const disabled = {...pieceFor("排除这项", sourceName), checked:false};

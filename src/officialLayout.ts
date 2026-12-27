@@ -1,6 +1,25 @@
+export const websites = {
+  chatgpt: { name: "ChatGPT", host: "chatgpt.com", home: "https://chatgpt.com/", source: "ChatGPT 官网" },
+  gemini: { name: "Gemini", host: "gemini.google.com", home: "https://gemini.google.com/app", source: "Gemini 官网" },
+} as const;
+export type Website = keyof typeof websites;
+export const websiteIds = Object.keys(websites) as Website[];
+
+const preference = "zhishi.official.website";
+export function lastWebsite(): Website {
+  try {
+    const id = localStorage.getItem(preference);
+    return websiteIds.find(key => key === id) ?? "chatgpt";
+  } catch { return "chatgpt"; }
+}
+
+export function rememberWebsite(site: Website) {
+  try { localStorage.setItem(preference, site); } catch { /* Session only. */ }
+}
+
 export type Frame = [number, number, number, number];
 export type SiteAction = "prepare" | "position" | "hide" | "home" | "reload";
-export type PresentSite = (action: SiteAction, frame?: Frame, zoom?: number) => Promise<string>;
+export type PresentSite = (site: Website, action: SiteAction, frame?: Frame, zoom?: number) => Promise<string>;
 
 // Use the local renderer's CSS-to-device scale, including fractional Windows
 // DPI and any independent zoom of the local UI. Never cover a toolbar pixel.
@@ -23,33 +42,33 @@ export function siteFrame(
 export function siteQueue(send: PresentSite) {
   let tail = Promise.resolve();
   let revision = 0;
-  let ready = false;
-  function run(task: () => Promise<void>) {
+  const ready = new Set<Website>();
+  function run(site: Website, task: () => Promise<void>) {
     const result = tail.then(task);
-    tail = result.catch(() => { ready = false; });
+    tail = result.catch(() => { ready.delete(site); });
     return result;
   }
   return {
-    layout(frame: Frame | undefined, zoom: number, report: (host: string) => void) {
+    layout(site: Website, frame: Frame | undefined, zoom: number, report: (host: string) => void) {
       const token = ++revision;
-      return run(async () => {
+      return run(site, async () => {
         if (!frame) {
-          await send("hide");
+          await send(site, "hide");
           return;
         }
         if (token !== revision) return;
-        if (!ready) {
-          await send("prepare");
-          ready = true;
+        if (!ready.has(site)) {
+          await send(site, "prepare");
+          ready.add(site);
         }
         if (token !== revision) return;
-        const host = await send("position", frame, zoom);
+        const host = await send(site, "position", frame, zoom);
         if (token === revision) report(host);
       });
     },
-    visit(action: "home" | "reload") {
-      return run(async () => {
-        if (ready) await send(action);
+    visit(site: Website, action: "home" | "reload") {
+      return run(site, async () => {
+        if (ready.has(site)) await send(site, action);
       });
     },
   };

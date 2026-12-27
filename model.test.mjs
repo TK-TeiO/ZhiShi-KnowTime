@@ -3342,6 +3342,32 @@ test("超长对话跳过旧摘要后仍按原始问答定位未送出的页", ()
 
 import { siteFrame, siteQueue } from "./src/officialLayout.ts";
 
+test("官网切换会取消过期定位，保留各站点，单站故障不影响另一站", async () => {
+  const calls = [];
+  let finish;
+  const hold = new Promise(resolve => { finish = resolve; });
+  const queue = siteQueue(async (site, action) => {
+    calls.push(site + "/" + action);
+    if (site === "chatgpt" && action === "prepare") await hold;
+    if (site === "gemini" && action === "reload") throw Error("offline");
+    return site;
+  });
+  const frame = [0, 128, 900, 600];
+  const first = queue.layout("chatgpt", frame, 100, () => assert.fail("不应覆盖 Gemini"));
+  await Promise.resolve();
+  const hide = queue.layout("chatgpt", undefined, 100, () => {});
+  const show = queue.layout("gemini", frame, 100, site => assert.equal(site, "gemini"));
+  finish();
+  await Promise.all([first, hide, show]);
+  assert.deepEqual(calls, ["chatgpt/prepare","chatgpt/hide","gemini/prepare","gemini/position"]);
+  await queue.visit("gemini", "home");
+  await assert.rejects(queue.visit("gemini", "reload"), /offline/);
+  await queue.layout("chatgpt", frame, 90, site => assert.equal(site, "chatgpt"));
+  await queue.layout("chatgpt", undefined, 90, () => {});
+  await queue.layout("gemini", frame, 100, () => {});
+  assert.deepEqual(calls.slice(4), ["gemini/home","gemini/reload","chatgpt/position","chatgpt/hide","gemini/prepare","gemini/position"]);
+});
+
 test("官网对齐物理像素，放大或跨屏后不盖住工具栏", () => {
   const box = { left: 0, top: 128.5, right: 1100.4, bottom: 739.8 };
   assert.deepEqual(siteFrame(box, 1180, 740, 1.25), [0, 161, 1375, 763]);
@@ -3354,22 +3380,22 @@ test("官网创建期间切页时只隐藏，重开只定位，不重新加载�
   const actions = [];
   let finish;
   const hold = new Promise(resolve => { finish = resolve; });
-  const queue = siteQueue(async (action) => {
+  const queue = siteQueue(async (_site, action) => {
     actions.push(action);
     if (action === "prepare") await hold;
     return "chatgpt.com";
   });
   const frame = [0, 128, 900, 600];
-  const stale = queue.layout(frame, 100, () => assert.fail("过期视图"));
+  const stale = queue.layout("chatgpt", frame, 100, () => assert.fail("过期视图"));
   await Promise.resolve();
-  const close = queue.layout(undefined, 100, () => {});
+  const close = queue.layout("chatgpt", undefined, 100, () => {});
   finish();
   await Promise.all([stale, close]);
   assert.deepEqual(actions, ["prepare", "hide"]);
   const hosts = [];
-  await queue.layout(frame, 100, host => hosts.push(host));
-  await queue.layout(undefined, 100, () => {});
-  await queue.layout(frame, 90, host => hosts.push(host));
+  await queue.layout("chatgpt", frame, 100, host => hosts.push(host));
+  await queue.layout("chatgpt", undefined, 100, () => {});
+  await queue.layout("chatgpt", frame, 90, host => hosts.push(host));
   assert.deepEqual(hosts, ["chatgpt.com", "chatgpt.com"]);
   assert.deepEqual(actions, ["prepare", "hide", "position", "hide", "position"]);
 });
@@ -3377,21 +3403,21 @@ test("官网创建期间切页时只隐藏，重开只定位，不重新加载�
 test("弹窗和缩放同时发生时只显示最新尺寸，失败后可以重新准备", async () => {
   const calls = [];
   let offline = true;
-  const queue = siteQueue(async (action, frame, zoom) => {
+  const queue = siteQueue(async (_site, action, frame, zoom) => {
     calls.push([action, frame, zoom]);
     if (offline) throw Error("unavailable");
     return "chatgpt.com";
   });
   const frame = [0, 129, 900, 520];
-  await assert.rejects(queue.layout(frame, 100, () => {}), /unavailable/);
+  await assert.rejects(queue.layout("chatgpt", frame, 100, () => {}), /unavailable/);
   offline = false;
   await Promise.all([
-    queue.layout(frame, 100, () => assert.fail()),
-    queue.layout(undefined, 90, () => {}),
-    queue.layout(frame, 80, () => {}),
+    queue.layout("chatgpt", frame, 100, () => assert.fail()),
+    queue.layout("chatgpt", undefined, 90, () => {}),
+    queue.layout("chatgpt", frame, 80, () => {}),
   ]);
   assert.deepEqual(calls.map(c => c[0]), ["prepare", "hide", "prepare", "position"]);
   assert.deepEqual(calls.at(-1), ["position", frame, 80]);
-  await queue.visit("reload");
+  await queue.visit("chatgpt", "reload");
   assert.equal(calls.at(-1)[0], "reload");
 });
