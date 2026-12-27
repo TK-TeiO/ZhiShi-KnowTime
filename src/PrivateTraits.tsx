@@ -239,7 +239,7 @@ export function TraitsSettings({
 }) {
   const error = t.state === "unavailable" || t.state === "failed";
   return (
-    <section className="zs-traits" aria-label="AI 记忆管理">
+    <section className="zs-traits privacy-card" aria-label="AI 记忆管理">
       <header>
         <span className="privacy-emblem">
           <BrainCircuit />

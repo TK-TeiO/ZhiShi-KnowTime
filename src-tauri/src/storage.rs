@@ -132,7 +132,7 @@ pub fn db() -> R<Connection> {
     connect(&data_dir().map_err(err)?)
 }
 
-fn current_path() -> R<PathBuf> {
+pub(crate) fn current_path() -> R<PathBuf> {
     let base = data_dir().map_err(err)?;
     Ok(location(&base)?.unwrap_or_else(|| base.join(DB)))
 }

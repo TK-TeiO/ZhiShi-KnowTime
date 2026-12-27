@@ -70,6 +70,7 @@ import {
 } from "./model";
 import type { Data, Item, Entry } from "./model";
 import { loadChats, byTime, headline, type Message } from "./conversations";
+import { CoachSettings } from "./CoachSettings";
 import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
@@ -1312,7 +1313,12 @@ function App({ initial }: { initial: Data }) {
               <div className="review" hidden={settingsPage !== 1}>
                 <Services {...services} settings />
               </div>
-              {settingsPage === 3 && <TraitsSettings traits={traits} />}
+              {settingsPage === 3 && (
+                <>
+                  <TraitsSettings traits={traits} />
+                  <CoachSettings />
+                </>
+              )}
               {settingsPage === 4 && (
                 <StorageSettings
                   ready={readyForMigration}

@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod brand;
+mod coach;
 mod codex_reply;
 mod deepseek;
 mod local_protection;
@@ -480,9 +481,14 @@ async fn voice_output(text: String) -> R<String> {
 }
 
 fn main() {
+    if let Some(status) = coach::handle_args() {
+        std::process::exit(status);
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             brand::set_brand_icon,
+            coach::coach_settings,
+            coach::coach_preview,
             save,
             load,
             companion,
