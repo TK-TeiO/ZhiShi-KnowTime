@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { native, uid, type Entry } from "./model";
 import { DemoDeck, NoteEditor } from "./NoteBlocks";
+import { usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
 import { exportNotebookFile } from "./NoteFiles";
 import { StudyContent } from "./StudyContent";
@@ -232,6 +233,8 @@ function ReaderView({
     setText([...recovered.map((c) => c.fence), text].join("\n\n"));
     jump(-1);
   }
+  const [assets, attach] = useState<Assets>(doc.assets ?? {});
+  const [loadingImage, setLoadingImage] = useState(false);
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
@@ -241,6 +244,15 @@ function ReaderView({
   );
   const omitted = doc.summaryOmitted ?? 0;
   const included = doc.pages.filter((p, i) => p.picture && !hidden.includes(i));
+  const pictureSources = doc.pages.flatMap((p, i) =>
+    p.picture && !hidden.includes(i) ? [{ page: i, src: p.picture }] : [],
+  );
+  const imageProps = {
+    assets,
+    attach,
+    pictures: pictureSources,
+    busy: setLoadingImage,
+  };
   const missing = doc.pages.filter((p) => p.missing).length;
   const incomplete = doc.pages.findIndex(
     (p) => !p.question.trim() || !p.answer.trim(),
@@ -417,6 +429,7 @@ function ReaderView({
       question: question.trim() || undefined,
       document: {
         ...doc,
+        assets: usedAssets(text, pages, assets),
         title: doc.title.trim(),
         section: sectionPath(doc.section),
         links: links.length ? links : undefined,
@@ -781,6 +794,7 @@ function ReaderView({
               )}
               {editing ? (
                 <NoteEditor
+                  {...imageProps}
                   key={index}
                   label="解答"
                   value={page.answer}
@@ -789,7 +803,11 @@ function ReaderView({
               ) : (
                 <div className="nb-markdown">
                   {panel !== "demos" && (
-                    <StudyContent key={index} text={page.answer} />
+                    <StudyContent
+                      key={index}
+                      text={page.answer}
+                      assets={assets}
+                    />
                   )}
                 </div>
               )}
@@ -829,6 +847,7 @@ function ReaderView({
                     onChange={(e) => setQuestion(e.target.value)}
                   />
                   <NoteEditor
+                    {...imageProps}
                     label="核心笔记正文"
                     value={text}
                     change={setText}
@@ -843,7 +862,9 @@ function ReaderView({
                   {extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
-                  {panel !== "demos" && <StudyContent text={text} />}
+                  {panel !== "demos" && (
+                    <StudyContent text={text} assets={assets} />
+                  )}
                 </div>
               )}
             </>
@@ -863,14 +884,16 @@ function ReaderView({
           </button>
         )}
         <small role="status">
-          {invalid
-            ? "请补全" +
-              (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
-              invalid
-            : (included.length
-                ? included.length + " 张截图将写入本机笔记和导出文件"
-                : "仅在本机保存") +
-              (missing ? " · " + missing + " 张原图不可用" : "")}
+          {loadingImage
+            ? "正在处理图片…"
+            : invalid
+              ? "请补全" +
+                (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
+                invalid
+              : (included.length
+                  ? included.length + " 张截图将写入本机笔记和导出文件"
+                  : "仅在本机保存") +
+                (missing ? " · " + missing + " 张原图不可用" : "")}
         </small>
         {invalid && (
           <button type="button" onClick={locateMissing}>
@@ -883,7 +906,9 @@ function ReaderView({
         )}
         <button
           className="primary"
-          disabled={!!invalid || (!!inline && !!note.id && !changed)}
+          disabled={
+            loadingImage || !!invalid || (!!inline && !!note.id && !changed)
+          }
           onClick={() => {
             if (!invalid) commit(prepare());
           }}

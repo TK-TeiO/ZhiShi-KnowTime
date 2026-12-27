@@ -1,0 +1,239 @@
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import gfm from "remark-gfm";
+import math from "remark-math";
+
+const parser = unified().use(remarkParse).use(gfm).use(math).freeze();
+export const richTree = (s: string) => parser.parse(s);
+
+// 兼容模型常用的反斜线定界符。只转换阅读副本，跳过源码和智能 UI 的 JSON。
+export function mathText(s: string) {
+  if (!/\\[([]|\$\$|\$\d/.test(s)) return s;
+  const skip: { start: number; end: number }[] = [];
+  const visit = (
+    n:
+      | ReturnType<typeof richTree>
+      | ReturnType<typeof richTree>["children"][number],
+  ) => {
+    if (
+      n.type === "code" ||
+      n.type === "inlineCode" ||
+      n.type === "math" ||
+      n.type === "html"
+    ) {
+      const start = n.position?.start.offset,
+        end = n.position?.end.offset;
+      if (start !== undefined && end !== undefined) skip.push({ start, end });
+    } else if ("children" in n) for (const c of n.children) visit(c);
+  };
+  visit(richTree(s));
+  const convert = (part: string) =>
+    part
+      .replace(
+        /(^|[^\\])\\\[([\s\S]+?)\\\]/g,
+        (_, lead, tex) => lead + "\n\n$$\n" + tex.trim() + "\n$$\n\n",
+      )
+      .replace(
+        /(^|[^\\])\\\((.+?)\\\)/g,
+        (_, lead, tex) => lead + "$" + tex + "$",
+      )
+      .replace(
+        /^[ \t]{0,3}\$\$([^\n$]+)\$\$[ \t]*$/gm,
+        (_, tex) => "$$\n" + tex.trim() + "\n$$",
+      )
+      .replace(/\$(?=\d+(?:[,.]\d+)*\s+[^\n$]*\$\d)/g, "\\$");
+  let result = "",
+    start = 0;
+  for (const span of skip) {
+    result +=
+      convert(s.slice(start, span.start)) + s.slice(span.start, span.end);
+    start = span.end;
+  }
+  return result + convert(s.slice(start));
+}
+
+export function displayTex(source: string) {
+  const s = source.trim();
+  const tex =
+    s.match(/^\$\$([\s\S]*?)\$\$$/)?.[1] ??
+    s.match(/^\\\[([\s\S]*?)\\\]$/)?.[1];
+  if (tex !== undefined && !tex.includes("$$") && !tex.includes("\\]"))
+    return tex.replace(/^\r?\n|\r?\n$/g, "");
+}
+
+export type CellAlignment = "left" | "center" | "right" | null;
+export type Grid = { rows: string[][]; align: CellAlignment[] };
+export const maxRows = 200,
+  maxCols = 32;
+export const emptyGrid = (r = 3, c = 3): Grid => ({
+  rows: Array.from({ length: r }, () => Array<string>(c).fill("")),
+  align: Array<CellAlignment>(c).fill(null),
+});
+
+export function readGrid(s: string): Grid | undefined {
+  if (!s.includes("|") || !s.includes("\n") || s.length > 500000) return;
+  const tree = richTree(s);
+  const table = tree.children[0];
+  if (
+    tree.children.length !== 1 ||
+    table?.type !== "table" ||
+    !table.align?.length ||
+    table.children.length > maxRows ||
+    table.align.length > maxCols
+  )
+    return;
+  const align = table.align;
+  const rows: string[][] = [];
+  for (const row of table.children) {
+    if (row.children.length > align.length) return;
+    const cells = row.children.map((cell) => {
+      const first = cell.children[0]?.position?.start.offset;
+      const last = cell.children.at(-1)?.position?.end.offset;
+      return first === undefined || last === undefined
+        ? ""
+        : s.slice(first, last).replace(/\\\|/g, "|");
+    });
+    rows.push(align.map((_, i) => cells[i] ?? ""));
+  }
+  return { rows, align };
+}
+export function gridSource(grid: Grid) {
+  const row = (values: string[]) =>
+    "| " +
+    values
+      .map((v) => v.replace(/\r?\n/g, " ").replace(/\|/g, "\\|"))
+      .join(" | ") +
+    " |";
+  const divider = grid.align.map((a) =>
+    a === "center"
+      ? ":---:"
+      : a === "right"
+        ? "---:"
+        : a === "left"
+          ? ":---"
+          : "---",
+  );
+  return [row(grid.rows[0]), row(divider), ...grid.rows.slice(1).map(row)].join(
+    "\n",
+  );
+}
+
+// 电子表格复制的 TSV 可以包含 Excel 的双引号与引号内换行。单元格统一为一行。
+export function pasteGrid(
+  grid: Grid,
+  r: number,
+  c: number,
+  raw: string,
+): Grid | undefined {
+  if (raw.length > 500000) return;
+  const s = raw.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  const lines: string[][] = [[]];
+  let value = "",
+    quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const t = s[i];
+    if (t === '"' && quoted && s[i + 1] === '"') {
+      value += '"';
+      i++;
+    } else if (t === '"' && (quoted || !value)) {
+      quoted = !quoted;
+    } else if (!quoted && (t === "\t" || t === "\n")) {
+      lines.at(-1)!.push(value);
+      value = "";
+      if (t === "\n") lines.push([]);
+      if (lines.length + r > maxRows || lines.at(-1)!.length + c >= maxCols)
+        return;
+    } else value += t === "\n" ? " " : t;
+  }
+  if (quoted) return;
+  lines.at(-1)!.push(value);
+  const width = Math.max(
+    grid.align.length,
+    c + Math.max(...lines.map((a) => a.length)),
+  );
+  const height = Math.max(grid.rows.length, r + lines.length);
+  if (width > maxCols || height > maxRows) return;
+  const next = emptyGrid(height, width);
+  next.align.splice(0, grid.align.length, ...grid.align);
+  grid.rows.forEach((cells, i) =>
+    next.rows[i].splice(0, cells.length, ...cells),
+  );
+  lines.forEach((cells, i) =>
+    next.rows[r + i].splice(c, cells.length, ...cells),
+  );
+  return next;
+}
+
+export type Assets = Record<string, string>;
+export type Photo = {
+  id: string;
+  width: number;
+  position: number;
+  caption: string;
+  alt: string;
+};
+export const assetId = (x: unknown): x is string =>
+  typeof x === "string" &&
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(x);
+export const photoBlock = (p: Photo) =>
+  "~~~zhishi-image\n" + JSON.stringify(p) + "\n~~~";
+export function photoData(raw: string): Photo | undefined {
+  if (raw.length > 4096) return;
+  try {
+    const { id, width, position, caption, alt } = JSON.parse(raw);
+    if (
+      assetId(id) &&
+      Number.isInteger(width) &&
+      width >= 15 &&
+      width <= 100 &&
+      Number.isInteger(position) &&
+      position >= 0 &&
+      position <= 100 &&
+      typeof caption === "string" &&
+      caption.length <= 360 &&
+      typeof alt === "string" &&
+      alt.length <= 240
+    )
+      return { id, width, position, caption, alt };
+  } catch {
+    /* 未识别图片块保持源码 */
+  }
+}
+export function readPhoto(source: string) {
+  const m = source.trim().match(/^(~~~+|```+)zhishi-image\s*\n([\s\S]+?)\n\1$/);
+  return m ? photoData(m[2]) : undefined;
+}
+export function usedAssets(
+  text: string,
+  pages: { answer: string }[],
+  assets?: Assets,
+) {
+  if (!assets) return;
+  const keep: Assets = {};
+  for (const s of [text, ...pages.map((p) => p.answer)]) {
+    if (!s.includes("zhishi-image")) continue;
+    const pending = [...richTree(s).children];
+    while (pending.length) {
+      const node = pending.pop()!;
+      if ("children" in node)
+        for (const child of node.children) pending.push(child);
+      if (node.type !== "code" || node.lang !== "zhishi-image") continue;
+      const img = photoData(node.value);
+      if (img && assets[img.id]) keep[img.id] = assets[img.id];
+    }
+  }
+  if (Object.keys(keep).length) return keep;
+}
+export function photoSummary(s: string) {
+  return s.replace(
+    /^~~~zhishi-image\r?\n([^\n]+)\r?\n~~~[ \t]*$/gm,
+    (block, data) => {
+      const p = photoData(data);
+      return p
+        ? "[图片" +
+            (p.caption || p.alt ? " · " + (p.caption || p.alt) : "") +
+            "]"
+        : block;
+    },
+  );
+}

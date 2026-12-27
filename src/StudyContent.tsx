@@ -1,6 +1,10 @@
 import { memo } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
+import math from "remark-math";
+import { mathText, photoData, type Assets } from "./richBlocks";
+import { Equation } from "./Equation";
+import { NoteImage } from "./NoteImage";
 import { SmartUI } from "./SmartUI";
 import { readDiagram } from "./diagramSpec";
 import { StudyCode } from "./StudyCode";
@@ -73,14 +77,27 @@ export const sampleSequence = [
 // 仅将通过结构校验的数据交给本机组件，其他代码块保持原文。
 export const StudyContent = memo(function StudyContent({
   text,
+  assets,
 }: {
   text: string;
+  assets?: Assets;
 }) {
   return (
     <Markdown
-      remarkPlugins={[gfm]}
+      remarkPlugins={[gfm, math]}
       components={{
         img: () => null,
+        table: ({ children }) => (
+          <div className="nr-table">
+            <table>{children}</table>
+          </div>
+        ),
+        code: ({ className, children }) =>
+          className?.split(" ").includes("math-inline") ? (
+            <Equation tex={String(children)} />
+          ) : (
+            <code className={className}>{children}</code>
+          ),
         a: ({ children }) => <span>{children}</span>,
         pre: ({ node, children }) => {
           const code = node?.children[0];
@@ -92,6 +109,19 @@ export const StudyContent = memo(function StudyContent({
           const language = Array.isArray(classes)
             ? classes.find((name) => String(name).startsWith("language-"))
             : undefined;
+          if (language === "language-math")
+            return <Equation block tex={raw.value.trim()} />;
+          if (language === "language-zhishi-image" && assets) {
+            const photo = photoData(raw.value);
+            if (photo)
+              return (
+                <NoteImage
+                  key={photo.id}
+                  photo={photo}
+                  src={assets[photo.id]}
+                />
+              );
+          }
           const spec = readDiagram(
             String(language ?? "").slice("language-".length),
             raw.value,
@@ -107,7 +137,7 @@ export const StudyContent = memo(function StudyContent({
         },
       }}
     >
-      {text}
+      {mathText(text)}
     </Markdown>
   );
 });

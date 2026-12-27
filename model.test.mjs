@@ -2674,3 +2674,153 @@ test("旧笔记只补同一会话、同一来源且本篇缺少的演示，不�
   thread.id = "B";
   assert.deepEqual(find(), []);
 });
+
+import {
+  emptyGrid,
+  readGrid,
+  gridSource,
+  pasteGrid,
+  mathText,
+  richTree,
+  displayTex,
+  photoBlock,
+  readPhoto,
+  usedAssets,
+  photoSummary,
+} from "./src/richBlocks.ts";
+
+test("公式仅在正文排版，保留代码、链接示例与智能 UI 的源数据", () => {
+  const sample = stepDiagram("第 $n$ 次");
+  const code = "`\\(x^2\\)`\n\n~~~js\n\\[a+b\\]\n~~~";
+  const text =
+    "\\(a_1\\) 与 $b_2$，价格 $5 和 $9。\n\n\\[\\frac{a}{b}\\]\n\n$$t^2$$\n\n" +
+    code +
+    "\n\n" +
+    sample;
+  const copy = mathText(text);
+  const tree = richTree(copy);
+  assert.deepEqual(
+    tree.children.filter((c) => c.type === "math").map((c) => c.value),
+    ["\\frac{a}{b}", "t^2"],
+  );
+  assert.equal(
+    tree.children[0].children.filter((c) => c.type === "inlineMath").length,
+    2,
+  );
+  assert(copy.includes(code) && copy.includes(sample));
+  assert.equal(displayTex("$$\n\\sqrt{2}\n$$"), "\\sqrt{2}");
+  assert.equal(displayTex("\\[A\\]"), "A");
+  assert.equal(displayTex("$$x$$ 和 $$y$$"), undefined);
+  assert.equal(
+    parseBody(text, true)
+      .blocks.map((b) => b.source)
+      .join(""),
+    text,
+  );
+});
+
+test("已有 Markdown 表格的对齐、转义竖线、公式和空列可在编辑后重开", () => {
+  const source =
+    "项目 | 公式 | 备注\n:--- | :---: | ---:\n**示例** | $x_i$ | A\\|B\n甲 |  |  ";
+  const g = readGrid(source);
+  assert.deepEqual(g.align, ["left", "center", "right"]);
+  assert.equal(g.rows[1][2], "A|B");
+  assert.equal(g.rows[2][2], "");
+  g.rows[1][1] = "\\(\\frac{1}{2}\\)";
+  assert.deepEqual(readGrid(gridSource(g)), g);
+  assert.equal(readGrid("~~~text\n" + source + "\n~~~"), undefined);
+  assert.equal(readGrid("段落 | 分隔符\n后面是正文"), undefined);
+  assert.deepEqual(readGrid(gridSource(emptyGrid(1, 1))), emptyGrid(1, 1));
+});
+
+test("二维粘贴从指定单元格扩展，保留其他单元格并拒绝超限输入", () => {
+  const g = emptyGrid(2, 2);
+  g.rows[0][0] = "保留";
+  g.align[0] = "center";
+  const pasted = pasteGrid(
+    g,
+    1,
+    1,
+    '横\t纵\r\n1\t2\r\n3\t"引号""和\n换行"\r\n',
+  );
+  assert.deepEqual(pasted.rows, [
+    ["保留", "", ""],
+    ["", "横", "纵"],
+    ["", "1", "2"],
+    ["", "3", '引号"和 换行'],
+  ]);
+  assert.equal(pasted.align[0], "center");
+  assert.equal(pasteGrid(g, 0, 31, "1\t2"), undefined);
+  assert.equal(pasteGrid(g, 199, 0, "1\n2"), undefined);
+  assert.equal(pasteGrid(g, 0, 0, '"不完整'), undefined);
+  assert.deepEqual(g.rows, [
+    ["保留", ""],
+    ["", ""],
+  ]);
+});
+
+test("图片跨页复用只写一份，移除末处引用才从文件移除，外链与孤立附件不被导入", () => {
+  const id = "00000000-0000-4000-8000-000000000001",
+    other = "00000000-0000-4000-8000-000000000002";
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const photo = { id, position: 34, width: 55, caption: "插图", alt: "图解" };
+  const block = photoBlock(photo);
+  assert.deepEqual(readPhoto(block), photo);
+  assert(!readPhoto(photoBlock({ ...photo, position: 101 })));
+  assert(!readPhoto(photoBlock({ ...photo, id: "../other" })));
+  const n = {
+    id: "note",
+    kind: "知识笔记",
+    day: "2025-05-20",
+    text: block,
+    document: {
+      version: 1,
+      title: "演示",
+      section: "资料",
+      pages: [{ question: "问", answer: block }],
+      assets: { [id]: png, [other]: png },
+    },
+  };
+  assert.equal(photoSummary(block), "[图片 · 插图]");
+  const raw = encodeNote(n);
+  const obj = JSON.parse(raw);
+  assert.equal(obj.version, 2);
+  assert.deepEqual(obj.assets, { [id]: png });
+  assert.equal(encodeNote(decodeNote(raw, n.day)), raw);
+  assert.deepEqual(usedAssets("", n.document.pages, n.document.assets), {
+    [id]: png,
+  });
+  assert.equal(usedAssets("正文", [], n.document.assets), undefined);
+  const read = (assets) =>
+    decodeNote(JSON.stringify({ ...obj, assets }), n.day);
+  assert.throws(() => read({ [id]: "https://example.invalid/image.png" }));
+  assert.throws(() => read({ [id]: png, [other]: png }));
+  assert.throws(() => read({ bad: png }));
+  n.text = "移除后";
+  n.document.pages = [];
+  assert.equal(JSON.parse(encodeNote(n)).version, 1);
+});
+
+test("旧稿加入新块，富文本、公式、表格和演示可以一起往返", () => {
+  const text =
+    "计算 $x^2$。\n\n$$\n\\int_0^1 x\\,dx\n$$\n\n" +
+    gridSource(emptyGrid()) +
+    "\n\n" +
+    stepDiagram("动画");
+  const n = {
+    id: "test",
+    kind: "知识笔记",
+    day: "2025-05-25",
+    text,
+    document: { version: 1, title: "混排", section: "", pages: [] },
+  };
+  const fresh = decodeNote(encodeNote(n), n.day);
+  assert.equal(fresh.text, text);
+  assert.equal(demoIndex(fresh.text, []).demos.length, 1);
+  const b = parseBody(fresh.text, true).blocks.filter((b) => b.source.trim());
+  assert.equal(b.length, 4);
+  assert.equal(displayTex(b[1].source), "\\int_0^1 x\\,dx");
+  assert(readGrid(b[2].source));
+  assert.equal(b[3].kind, "interactive");
+});

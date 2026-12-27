@@ -1,3 +1,4 @@
+import { photoSummary } from "./richBlocks.ts";
 import type { Entry, Data } from "./model";
 import type { ChatBook } from "./conversations";
 
@@ -71,7 +72,7 @@ export function sharedNotes(notes: Entry[], days: string[]) {
     .map(({ kind, day, text, question }) => ({
       kind,
       day,
-      text,
+      text: photoSummary(text),
       ...(question ? { question } : {}),
     }));
 }

@@ -43,10 +43,16 @@ const knowledge = "知识笔记";
 const scopes = ["当天", "全部记录", knowledge];
 const kinds = ["每日总结", "每周总结", "随手记", knowledge];
 
-const NoteText = memo(function NoteText({ text }: { text: string }) {
+const NoteText = memo(function NoteText({
+  text,
+  assets,
+}: {
+  text: string;
+  assets?: import("./richBlocks").Assets;
+}) {
   return (
     <div className="nb-markdown">
-      <StudyContent text={text} />
+      <StudyContent text={text} assets={assets} />
     </div>
   );
 });
@@ -139,7 +145,7 @@ function NoteItem({
           </small>
         </button>
       )}
-      {doc && needle && <ListPreview note={note} term={needle} onlyPage/>}
+      {doc && needle && <ListPreview note={note} term={needle} onlyPage />}
       {doc && <NoteChips note={note} term={needle} search={filterTag} />}
       {!doc && long && (
         <button
@@ -173,7 +179,7 @@ function NoteItem({
           <b>{question ? "展开答案" : "展开全文"}</b>
         </button>
       ) : (
-        <NoteText text={note.text} />
+        <NoteText text={note.text} assets={note.document?.assets} />
       )}
     </article>
   );
@@ -287,7 +293,7 @@ export function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
               <h3 className="nb-question">{card.question}</h3>
               {shown ? (
                 <div className="nb-answer" tabIndex={-1} ref={answer}>
-                  <NoteText text={card.text} />
+                  <NoteText text={card.text} assets={card.document?.assets} />
                 </div>
               ) : (
                 <p>先自己回想一下，再对照笔记。</p>

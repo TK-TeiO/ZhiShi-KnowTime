@@ -1,3 +1,10 @@
+import {
+  assetId,
+  richTree,
+  photoSummary,
+  usedAssets,
+  type Assets,
+} from "./richBlocks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { readDiagram, type Diagram } from "./diagramSpec.ts";
 import type { Entry } from "./model";
@@ -19,7 +26,7 @@ export function parseBody(text: string, split = false) {
   };
   let offset = 0;
   if (split || /zhishi/i.test(text)) {
-    const root = fromMarkdown(text);
+    const root = split ? richTree(text) : fromMarkdown(text);
     for (const node of root.children) {
       const start = node.position?.start.offset,
         end = node.position?.end.offset;
@@ -170,8 +177,13 @@ export function notePreview(n: Entry) {
     : n.text;
   const result = {
     count: demos.length,
-    excerpt: excerpt
+    excerpt: photoSummary(excerpt)
       .slice(0, 1200)
+      .replace(
+        /(^|\n)\s*(?:\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])(?=\s*(?:\n|$))/g,
+        (_, lead) => lead + "[公式]",
+      )
+      .replace(/\$([^$\n]+)\$|\\\((.+?)\\\)/g, (_, a, b) => a ?? b)
       .replace(/^\s*\|?:?---+:?\s*\|.*$/gm, "")
       .replace(/\|/g, " ")
       .replace(/\s+/g, " ")
@@ -237,9 +249,11 @@ function image(s: unknown) {
 // 便携文件只收录这一篇的内容。库内记录 ID、来源会话、跨笔记链接和配置均不出库。
 export function encodeNote(entry: Entry) {
   const { document: d, text, question } = readableNote(entry);
+  const assets = usedAssets(text, d.pages, d.assets);
   const data = JSON.stringify({
     format: "zhishi-note",
-    version: 1,
+    version: assets ? 2 : 1,
+    assets,
     title: d.title,
     section: d.section,
     tags: d.tags,
@@ -267,7 +281,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
     throw Error("无法读取文件，请选择知时导出的 .zsn 笔记。");
   }
   check(file?.format === "zhishi-note");
-  if (file.version !== 1)
+  if (file.version !== 1 && file.version !== 2)
     throw Error("当前版本无法打开这种知时笔记，请检查版本。");
   check(Array.isArray(file.pages) && file.pages.length <= 2048);
   const pages: StudyPage[] = [];
@@ -285,16 +299,37 @@ export function decodeNote(raw: string, day: string): SavedNote {
       missing: p.missing,
     });
   }
+  const text = body(file.blocks);
+  let assets: Assets | undefined;
+  if (file.version === 2) {
+    check(
+      file.assets &&
+        typeof file.assets === "object" &&
+        !Array.isArray(file.assets),
+    );
+    const pairs = Object.entries(file.assets);
+    check(pairs.length > 0 && pairs.length <= 256);
+    assets = {};
+    for (const [key, bytes] of pairs) {
+      check(assetId(key) && typeof bytes === "string");
+      assets[key] = image(bytes)!;
+    }
+    check(
+      Object.keys(usedAssets(text, pages, assets) ?? {}).length ===
+        pairs.length,
+    );
+  }
   const section = sectionPath(str(file.section, false, 1024));
   check(section.split("/").length <= 64);
   return {
     id: "",
     kind: "知识笔记",
     day,
-    text: body(file.blocks),
+    text,
     question: file.question === undefined ? undefined : str(file.question),
     document: {
       version: 1,
+      ...(assets ? { assets } : {}),
       title: str(file.title, true, 240),
       section,
       tags: strings(file.tags),

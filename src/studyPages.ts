@@ -13,6 +13,7 @@ export type StudyPage = {
   missing?: boolean;
 };
 export type StudyDocument = {
+  assets?: import("./richBlocks").Assets;
   tags?: string[];
   points?: string[];
   originIds?: string[];
