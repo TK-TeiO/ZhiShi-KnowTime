@@ -61,7 +61,9 @@ fn connect(base: &Path) -> R<Connection> {
     } else {
         // 即使首次运行也不可把残留日志关联到新建的空库。
         check_unused(base, DB)?;
-        open(&path)?
+        let mut created = open(&path)?;
+        crate::coach::initialize_new_library(&mut created)?;
+        created
     };
     protect_upgrade(&connection, &path).map_err(|e| {
         format!(
@@ -293,6 +295,58 @@ mod tests {
     use super::*;
     use crate::save_to;
     use serde_json::json;
+
+    #[test]
+    fn coach_access_is_initialized_only_for_a_new_library() {
+        let base = tempfile::tempdir().unwrap();
+        let read = || {
+            connect(base.path())
+                .unwrap()
+                .query_row(
+                    "SELECT enabled,details,reviews FROM coach_access WHERE id=1",
+                    [],
+                    |row| {
+                        Ok((
+                            row.get::<_, i32>(0)?,
+                            row.get::<_, i32>(1)?,
+                            row.get::<_, i32>(2)?,
+                        ))
+                    },
+                )
+                .unwrap()
+        };
+        assert_eq!(read(), (1, 1, 1));
+        connect(base.path())
+            .unwrap()
+            .execute("UPDATE coach_access SET reviews=0 WHERE id=1", [])
+            .unwrap();
+        assert_eq!(read(), (1, 1, 0));
+        connect(base.path())
+            .unwrap()
+            .execute("UPDATE coach_access SET enabled=0,details=0 WHERE id=1", [])
+            .unwrap();
+        assert_eq!(read(), (0, 0, 0));
+        let moved = tempfile::tempdir().unwrap();
+        migrate(base.path(), moved.path().to_str().unwrap(), 0).unwrap();
+        assert_eq!(read(), (0, 0, 0));
+    }
+
+    #[test]
+    fn an_existing_library_without_access_is_not_silently_shared() {
+        let base = tempfile::tempdir().unwrap();
+        let db = open(&base.path().join(DB)).unwrap();
+        save_to(&db, 0, json!({"notes":[]})).unwrap();
+        drop(db);
+        let db = connect(base.path()).unwrap();
+        let tables: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name='coach_access'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0);
+    }
 
     #[test]
     fn backs_up_custom_location_once_including_wal() {

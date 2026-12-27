@@ -67,6 +67,17 @@ impl Access {
         tx.commit().map_err(|_| UNAVAILABLE)
     }
 }
+/// 只在桌面程序创建全新学习库时初始化。已有库、导入和只读查询不改变授权。
+pub(crate) fn initialize_new_library(db: &mut Connection) -> crate::R<()> {
+    Access {
+        enabled: true,
+        details: true,
+        reviews: true,
+    }
+    .save(db)
+    .map_err(String::from)
+}
+
 fn open_read_only(path: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| UNAVAILABLE)?;

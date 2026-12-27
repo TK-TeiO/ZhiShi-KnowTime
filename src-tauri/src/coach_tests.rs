@@ -32,7 +32,7 @@ fn access() -> Access {
     }
 }
 #[test]
-fn read_scope_is_off_by_default_and_revoked_between_calls() {
+fn read_only_queries_do_not_grant_access_and_respect_revocation() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("sample.db");
     assert!(open_read_only(&path).is_err());

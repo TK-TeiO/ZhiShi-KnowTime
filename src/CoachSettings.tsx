@@ -45,6 +45,13 @@ export function CoachSettings() {
   const [copied, mark] = useState("");
   const [today, preview] = useState<Overview>();
   const access = settings?.access;
+  const scopes = [
+    "学习统计",
+    access?.details && "任务明细",
+    access?.reviews && "总结正文",
+  ]
+    .filter(Boolean)
+    .join("、");
   async function sync(update?: Access) {
     wait(true);
     fail("");
@@ -132,16 +139,20 @@ export function CoachSettings() {
         <div>
           <h2>AI 学习监督</h2>
           <small>
-            {access?.enabled
-              ? "已开放学习统计 · 本机只读"
-              : "默认关闭，授权与 AI 记忆相互独立。"}
+            {!access
+              ? busy
+                ? "正在读取设置…"
+                : "授权状态未确认"
+              : access.enabled
+                ? "已开放" + scopes + " · 本机只读"
+                : "已关闭，与 AI 记忆相互独立。"}
           </small>
         </div>
         {toggle("enabled", "AI 学习监督")}
       </header>
-      {!access?.enabled && (
+      {access && !access.enabled && (
         <small className="coach-hint">
-          开启后，本机程序能读取专注时长、计时状态、当前目标、计划匹配时长和总结篇数。任务名和总结原文需另行开启。
+          重新开启仅恢复学习统计。如需读取任务明细或每日总结正文，请再打开对应开关。
         </small>
       )}
       {settings && access?.enabled && (
@@ -254,7 +265,7 @@ export function CoachSettings() {
             </div>
           </details>
           <small className="coach-hint">
-            仅连接你信任的助手。本机程序都能调用已开放的范围，助手可能将结果交给在线模型。接口不提供聊天、密钥、附件或个人记忆。关闭后新查询立即停止，已复制或已读取的数据不会撤回。
+            新建学习库默认开放三项。关闭总开关会清除两项附加授权。本机程序都能调用已开放的范围，助手可能将结果交给在线模型。接口不提供聊天、密钥、附件或个人记忆。关闭后新查询立即停止，已复制或已读取的数据不会撤回。
           </small>
         </>
       )}
