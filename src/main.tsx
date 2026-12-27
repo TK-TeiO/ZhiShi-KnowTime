@@ -1288,7 +1288,7 @@ function App({ initial }: { initial: Data }) {
               website={website}
               selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
               basket={<>
-                <IntakeButton web={webMode} website={website} undo={undoIntake}
+                <IntakeButton service={chats.service} token={key} web={webMode} website={website} undo={undoIntake}
                   addPieces={pieces=>{if(basket.busy)throw Error("摘录篮正在处理，请稍后重试。");basket.add(pieces);}}
                   data={d} source={websites[website].source} save={saveIntake}
                   view={id=>go(notesPage,()=>{setClipVisit(id);basket.show(false);})}
@@ -1352,6 +1352,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              filingService={{service:chats.service,token:key}}
               initialId={clipVisit}
               github={github}
               chat={d.chat}

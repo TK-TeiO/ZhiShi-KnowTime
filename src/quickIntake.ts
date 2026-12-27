@@ -1,4 +1,4 @@
-import { localKnowledge } from "./answerKnowledge.ts";
+import { localKnowledge, withoutAddresses } from "./answerKnowledge.ts";
 import { copyPieces } from "./excerptPaste.ts";
 import { firstLine, staticText } from "./excerpts.ts";
 import { readZS, type Intake } from "./noteIntake.ts";
@@ -7,7 +7,7 @@ import { richTree } from "./richBlocks.ts";
 type Source = "ChatGPT 官网" | "Gemini 官网";
 
 // “收藏”可能直接写入，遇到常见凭据时不回显正文，也不将它截成标题。
-function checkSecrets(text: string) {
+export function checkSecrets(text: string) {
   if (/\b(?:sk-[\w-]{16,}|AIza[\w-]{30,}|gh[pousr]_\w{20,}|github_pat_\w{15,}|Bearer\s+[\w.+/=-]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----/i.test(text) ||
       /(?:api[ _-]?key|token|password|secret|密钥|密码|口令)["']?\s*[:=：]\s*["']?[\w.+/=-]{8,}(?![\w.+/=(-])/i.test(text))
     throw Error("内容疑似包含密钥或密码，请移除后再收藏。");
@@ -34,15 +34,23 @@ function label(node: Block): string {
 function plainIntake(text: string, html: string, source: Source, root?: ParentNode): Intake {
   // 官网“复制回答”可能同时给出 Markdown 原文和失去公式定界符的富文本。
   const preferText = /\\[([]|\$\$|\*\*.+?\*\*|\x60[^\x60\n]+\x60|\]\(|^[ \t]*(?:[-*+]|\d+\.) /m.test(text);
-  const pieces = copyPieces(text, preferText ? "" : html, source, root);
+  let pieces = copyPieces(text, preferText ? "" : html, source, root);
+  // A clipboard producer can supply a stale HTML fragment beside the current plain text.
+  // Prefer the explicit text when the fragment shares neither its opening nor its ending.
+  if (text && html && !preferText) {
+    const words=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+    const raw=words(text), formatted=words(pieces.map(p=>p.answer).join(""));
+    if (raw && !formatted.includes(raw.slice(0,10)) && !formatted.includes(raw.slice(-10)))
+      pieces=copyPieces(text,"",source);
+  }
   if (!text && pieces.length === 1 && draftText(pieces[0].answer))
     return readZS(pieces[0].answer, source);
 
   const sample = pieces.map(p => p.answer).join("\n\n").slice(0, 36000);
   const blocks = richTree(sample).children;
   const lead = blocks.find(b => b.type === "heading") ?? blocks.find(b => b.type === "paragraph") ?? blocks[0];
-  const title = firstLine(staticText(lead ? label(lead) : "")) || source + "摘录";
-  return { title, category: "", tags: localKnowledge(title, sample).tags, pieces };
+  const title = firstLine(withoutAddresses(staticText(lead ? label(lead) : "")).trim()) || source + "摘录";
+  return { collected: true, title, category: "", tags: localKnowledge(title, sample).tags, pieces };
 }
 
 // 浏览器由 copyPieces 在分离的 template 中解析。测试可传入已分离的 DOM。

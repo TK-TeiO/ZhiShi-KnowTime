@@ -27,6 +27,7 @@ import type { Entry } from "./model";
 import "./knowledgeNotes.css";
 
 type Props = {
+  filingService?: import("./CollectionFiling").FilingService;
   initialId?: string;
   github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
@@ -43,6 +44,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  filingService,
   initialId,
   github,
   chat,
@@ -319,7 +321,7 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
-          inline={{ onVisit: setActive, onSource, canOpen, chat }}
+          inline={{ filingService, onVisit: setActive, onSource, canOpen, chat }}
           close={cancel}
           save={commit}
           remove={deleteEntry}

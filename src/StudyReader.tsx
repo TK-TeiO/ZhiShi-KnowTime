@@ -1,3 +1,4 @@
+import { RefileExcerpt, type FilingService } from "./CollectionFiling";
 import { ExcerptDeck, ExcerptInfo } from "./ExcerptDeck";
 import {
   useMemo,
@@ -71,6 +72,7 @@ type ReaderProps = {
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    filingService?: FilingService;
     chat: import("./conversations").ChatBook;
     onVisit: (id: string) => void;
     canOpen: (n: Entry) => boolean;
@@ -596,6 +598,10 @@ function ReaderView({
         {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
         {changed && <small>未保存</small>}
         <span className="spacer" />
+        {inline?.filingService && doc.localOnly && !!note.id && !editing && !changed &&
+          <RefileExcerpt doc={doc} route={inline.filingService} apply={metadata=>{
+            setManual(true); selectRule([]); setDoc({...doc,...metadata});
+          }}/>}
         {inline &&
           note.source &&
           (inline.canOpen(note) ? (

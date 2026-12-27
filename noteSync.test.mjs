@@ -410,3 +410,60 @@ test("收藏拒绝空白、纯占位符、超长内容和明显凭据，外部�
   assert.doesNotMatch(input.pieces[0].answer, /zhishi-app|unused/);
   assert.equal(parseBody(input.pieces[0].answer, true).clips.length, 0);
 });
+
+import {collectionSample, filingPrompt, withFiling, filingKey} from "./src/collectionAI.ts";
+import {draftCommand, draftPrompt, draftArguments, draftReceipt} from "./src/chatNoteDraft.ts";
+
+test("收藏忽略参考网址中的学科、协议和参数，同时保留正文中的协议",()=>{
+  for(const link of ["[资料](https://example.org/HTTP?query=TCP)","https://example.org/微积分","HTTP://example.org/HTTPS"]){
+    const input=quickIntake("透视线与消失点 "+link,"",sourceName);
+    const saved=compileNote(input,[],[],"perspective",note.day);
+    assert.equal(saved.document.section,"待整理");
+    assert.deepEqual(saved.document.tags,[]);
+    assert.doesNotMatch(collectionSample(input),/example\.org|\bhttps?\b/i);
+  }
+  const current=quickHTML("<h2>微积分</h2><p>HTTPS</p>","素描的方法");
+  assert.equal(current.title,"素描的方法");
+  assert.deepEqual(current.tags,[]);
+  const page=quickIntake("HTTPS 为什么要验证证书？ [资料](https://example.org)","",sourceName);
+  assert.ok(page.tags.includes("HTTPS"));
+});
+
+test("收藏归档创建全新分区，替换错误标签，同一原文更名后仍去重",()=>{
+  const raw="## 月相\n\n月球的亮面为何会变化？ [图](https://example.org/space)";
+  const item=quickIntake(raw,"",sourceName);
+  const wrong={...item,title:"微积分",tags:["HTTPS"],category:"计算机网络/HTTPS"};
+  const json=JSON.stringify({title:"月相成因",category:["天文学","月球"],tags:["月相","月球","月相"],content:"不允许替换"});
+  const prompt=filingPrompt(collectionSample(wrong));
+  assert.doesNotMatch(prompt,/微积分|example\.org|HTTPS|计算机网络/);
+  const input=withFiling(wrong,"~~~json\n"+json+"\n~~~");
+  const saved=compileNote(input,[],[],"moon",note.day);
+  assert.deepEqual(saved.document.tags,["月相","月球"]);
+  assert.equal(saved.document.section,"天文学/月球");
+  assert.equal(saved.document.pages[0].answer,item.pieces[0].answer);
+  assert.equal(saved.document.title,"月相成因");
+  assert.throws(()=>compileNote({...input,title:"月亮"},[saved],[],"another",note.day),/已有/);
+  for(const bad of ["{}","not json",json.replace("天文学",".."),json.replace("月球","HTTP"),json.replace("天文学","a/b"),json.replace("月相成因","")])
+    assert.throws(()=>withFiling(item,bad));
+  const long=quickIntake("开头"+"日".repeat(9000)+"中间"+"星".repeat(9000)+"结尾","",sourceName);
+  assert.match(collectionSample(long),/^开头[\s\S]*中间[\s\S]*结尾$/);
+});
+
+test("自动归档授权按服务和自定义地址、模型隔离，不把地址留在键名",async()=>{
+ const route={provider:"api",model:"demo",endpoint:"https://example.org/chat"};
+ const key=await filingKey(route);
+ assert.doesNotMatch(key,/example|demo/);
+ for(const change of [{model:"second"},{endpoint:"https://example.org/chat2"},{provider:"codex"},{provider:"deepseek"}])
+   assert.notEqual(key,await filingKey({...route,...change}));
+});
+
+test("内置问答只有显式用户命令可提交单份草稿，且必须使用收件箱回执",()=>{
+ for (const command of ["/create_note 记录星空","请调用知时（zhishi）的 create_note 工具","使用 zhishi.create_note 保存"])assert.ok(draftCommand(command));
+ for (const question of ["解释 create_note","如何调用知时的 create_note","正文\n/create_note test","/create_note_extra a"])assert.ok(!draftCommand(question));
+ assert.match(draftPrompt("观察"),/观察/);
+ const args={title:"月亮",category:["天文"],tags:["观察"],blocks:[{type:"qa",question:"甲",answer:"乙"},{type:"qa",question:"丙",answer:"丁"}]};
+ assert.deepEqual(draftArguments(JSON.stringify({...args,action:"append",tool:"other",draftId:"fake"})),args);
+ assert.throws(()=>draftArguments("{}"));
+ assert.throws(()=>draftReceipt({status:"queued",draftId:"fake"}));
+ assert.match(draftReceipt({status:"queued",draftId:"a".repeat(32)}),/等待确认/);
+});

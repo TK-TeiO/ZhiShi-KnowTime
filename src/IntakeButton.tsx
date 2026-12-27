@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, BookmarkPlus, Check, ClipboardPaste, Copy, FileArchive, Inbox, LockKeyhole, NotebookPen, RefreshCw, X } from "lucide-react";
+import { filingKey } from "./collectionAI";
+import { classify, FilingDialog, filingDestination, type FilingChoice } from "./CollectionFiling";
+import type { ServiceConfig } from "./serviceConfig";
+import { ChevronDown, ArrowRight, BookmarkPlus, Check, ClipboardPaste, Copy, FileArchive, Inbox, LockKeyhole, NotebookPen, RefreshCw, X } from "lucide-react";
 import { call, native, type Entry, type Data } from "./model";
 import { readZS, zsPrompt, compileNote, type Intake } from "./noteIntake";
 import { combine, historyFrom } from "./historyImport";
@@ -16,7 +19,7 @@ type Draft = {title:string;targetId?:string;format:string;action?:string};
 type Queue = {access:Grant; executable:string; pending:{id:string;draft:Draft}[]};
 const readDraft = (draftId:string)=>call<Draft>("note_inbox",{draftId});
 type Props = {
-  data:Data; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
+  data:Data; service:ServiceConfig; token:string; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
   undo:(entry:Entry)=>Promise<void>; addPieces:(pieces:Intake["pieces"])=>void;
   save:(input:Intake[],target:string,quiet?:boolean)=>Promise<{id:string;count:number;entry:Entry}>;
   view:(id:string)=>void; plan:(text:string,id?:string)=>void;
@@ -94,6 +97,46 @@ export function IntakeButton(props:Props) {
     return ()=>{stopped=true;clearInterval(timer);window.removeEventListener("focus",poll);document.removeEventListener("visibilitychange",poll);};
   },[!!open]);
 
+  const [filing,selectFiling]=useState<{input?:Intake; key:string; choice?:FilingChoice; owner:Props}>();
+  const [job,showJob]=useState<AbortController>();
+  async function file(input:Intake,owner:Props,choice?:FilingChoice) {
+    let prefix="已收藏至 ";
+    let draft=input;
+    if(choice==="ai"){
+      // Check identical saved clips before spending a model request. Recheck on commit.
+      compileNote(input,owner.data.notes,undefined,"preview","");
+      const controller=new AbortController();
+      if(active.current)showJob(controller);
+      try {
+        draft=await classify(input,owner.service,owner.token,controller);
+        prefix="AI 已归档至 ";
+      } catch {
+        draft={...input,category:"待整理",tags:[]};
+        prefix=controller.signal.aborted?"已停止或超时，原文已保存至 ":"AI 未能分类，原文已保存至 ";
+      } finally {if(active.current)showJob(undefined);}
+    }
+    const {entry}=await owner.save([draft],"",true);
+    if(active.current) tell({entry,text:prefix+entry.document?.section+" · "+entry.document?.title});
+  }
+  async function choose(choice:FilingChoice){
+    if(!filing || working.current)return;
+    const {input,owner,key}=filing;
+    working.current=true;spin(true);selectFiling(undefined);
+    try {
+      try{localStorage.setItem(key,choice);}catch{/* One collection only. */}
+      if(input) await file(input,owner,choice);
+      else tell({text:choice==="ai"?"下次收藏将由 "+filingDestination(owner.service)+" 归档":"下次收藏将仅在本机分类"});
+    }catch(e){if(active.current)tell({text:errorText(e)});}
+    finally{working.current=false;if(active.current)spin(false);}
+  }
+  async function selectMode(owner:Props,input?:Intake){
+    const key=await filingKey(owner.service);
+    let mode:string|null=null;
+    try{mode=localStorage.getItem(key);}catch{/* Ask again if storage is disabled. */}
+    const choice=mode==="ai"||mode==="local"?mode:undefined;
+    if(choice && input) return file(input,owner,choice);
+    if(active.current)selectFiling({owner,key,input,choice});
+  }
   async function collect(action:"save"|"basket"|"copy", selected="",html="") {
     if(working.current || latest.current.open || !latest.current.props.web ||
       document.querySelector("dialog[open], .shade")) return;
@@ -108,8 +151,8 @@ export function IntakeButton(props:Props) {
       const input=quickIntake(selected,html,now.source);
       if(input.plan || input.append){set({draft:input});return;}
       if(action==="basket"){now.addPieces(input.pieces);return;}
-      const {entry}=await now.save([input],"",true);
-      if(active.current) tell({entry,text:"已收藏至 "+entry.document?.section+" · "+entry.document?.title});
+      if(input.collected)await selectMode(now,input);
+      else await file(input,now);
     } catch(e) { if(active.current)tell({text:errorText(e),paste:action==="copy"}); }
     finally {working.current=false;if(active.current)spin(false);}
   }
@@ -138,12 +181,20 @@ export function IntakeButton(props:Props) {
   }
   return <>
     <div className="zs-collect">
-      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里直接存为摘录笔记。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
-        onClick={()=>collect("copy")}><BookmarkPlus/><span>收藏<span className="zs-copy-label">复制内容</span></span></button>}
+      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里收藏。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
+        onClick={()=>collect("copy")}><BookmarkPlus/><span>{job?"归档中":"收藏"}<span className="zs-copy-label">复制内容</span></span></button>}
+      {showWeb && <button className="zs-options" title="收藏归档方式" aria-label="收藏归档方式" disabled={saving}
+        onClick={()=>void selectMode(props).catch(()=>tell({text:"无法读取归档设置"}))}><ChevronDown/></button>}
       <button title="MCP 收件箱、历史文件和高级导入" aria-label="打开 MCP 收件箱" disabled={saving} onClick={()=>{tell(undefined);set({});}}>
         <Inbox/>MCP{!!summary?.count && <b>{summary.count}</b>}
       </button>
     </div>
+    {filing && createPortal(<FilingDialog destination={filingDestination(filing.owner.service)}
+      choice={filing.choice} preview={filing.input?.pieces[0]?.answer.slice(0,160)} choose={choose}
+      close={()=>selectFiling(undefined)}/>,document.querySelector(".shell") || document.body)}
+    {job && surface && createPortal(<div className="qa-hint zs-feedback" role="status">
+      <span>AI 正在整理本次收藏…</span><button onClick={()=>job.abort()}>停止并保存原文</button>
+    </div>,surface)}
     {receipt && surface && createPortal(<div className="qa-hint zs-feedback" role="status">
       {receipt.entry && <Check/>}<span title={receipt.text}>{receipt.text}</span>
       {receipt.entry ? <>
@@ -185,8 +236,8 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
   function reset() {setDiscard("");preview(undefined);choose("");selectDraft("");warn("");say("");fallback("");copyOK("");}
   const sync=(flags?:Grant,id?:string)=>recover(async()=>update(await manageInbox(flags,id)));
   function go(t:Tab){ reset();show(t);write(""); }
-  function setup(addCodex:boolean){
-    void recover(async()=>say(await call<string>("note_mcp_setup",{addCodex})));
+  function setup(addCodex:boolean,inspect=false){
+    void recover(async()=>say(await call<string>("note_mcp_setup",{addCodex,inspect})));
   }
   useEffect(()=>{
     if(tab==="MCP 收件箱" && !draft && native && !busy)void sync();
@@ -303,7 +354,7 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
       {queue && <>
         {!queue.pending.length && <div className="zs-empty">
           <strong>{queue.access.drafts?"等待助手发来草稿":"让本机助手直接把对话整理成笔记"}</strong>
-          <p>{queue.access.drafts?"在已连接的助手中说「请把这段对话整理成知时笔记，保留例题和解析」。新草稿会自动出现。":
+          <p>{queue.access.drafts?"在「内置问答」发送「/create_note 标题和正文」或以「请调用知时的 create_note」开头。只整理本条消息，可附图。外部助手需单独接入。":
             "开启接收后，助手可以提交草稿。你确认后才会写入笔记或计划书。"}</p>
         </div>}
         {queue.pending.map(({id,draft:row})=>{
@@ -340,10 +391,12 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
             onChange={e=>sync({...queue.access,[key]:e.target.checked})}/>{name}</label>)}
         </section>
         <section className="zs-setup">
-          <strong>连接助手</strong>
-          <p>添加会将当前知时路径写入本机 Codex 的全局 MCP 配置。仅适用于本机客户端，官网聊天无法直接调用。</p>
+          <strong>连接本机 Codex</strong>
+          {!queue.access.drafts && <p>当前未开启接收草稿。即使已注册，提交也会被拒绝。</p>}
+          <p>ChatGPT 和 Gemini 官网页面不能直接调用本机工具，请用「收藏」。在本机 Codex 中使用时，先检查接入。添加会将程序路径写入 Codex 的全局 MCP 配置。</p>
           <div className="zs-row">
             <button className="primary" disabled={busy} onClick={()=>setup(true)}>添加到 Codex</button>
+            <button disabled={busy} onClick={()=>setup(false,true)}>检查 Codex 接入</button>
             <button disabled={busy} onClick={()=>setup(false)}>本机自检</button>
             <button disabled={busy} onClick={()=>copy(JSON.stringify({mcpServers:{zhishi:{command:queue.executable,args:["--notes-mcp"]}}},null,2),"mcp")}>
               <Copy/>{copied==="mcp"?"配置已复制":"复制通用配置"}</button>

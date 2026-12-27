@@ -20,7 +20,7 @@ export const zsPrompt = [
 type Source = Excerpt["source"];
 export type Intake = {
   title: string; category: string; tags: string[]; pieces: Piece[];
-  append?: boolean; plan?: string;
+  append?: boolean; plan?: string; collected?: boolean;
 };
 const clean = (v: unknown, max = 500_000) => {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw Error("内容为空或过长，请检查标题、分区与各块的文字。");
@@ -89,14 +89,14 @@ export function compileNote(input: Intake, notes: Entry[], rules: FilingRule[] |
   if (target && input.pieces.every(p=>target.document?.pages.some(q=>q.answer===p.answer && (!p.question || q.question===p.question))))
     throw Error("这些内容已经在目标笔记中。");
   const n = collectExcerpts(input.pieces, target, id, day, input.title);
-  const tags = input.tags.length ? input.tags : localKnowledge(input.title, input.pieces.slice(0,5).map(p=>p.answer.slice(0,1000)).join("\n")).tags;
+  const tags = input.collected || input.tags.length ? input.tags : localKnowledge(input.title, input.pieces.slice(0,5).map(p=>p.answer.slice(0,1000)).join("\n")).tags;
   n.document.tags = normalizeTags([...(n.document.tags || []), ...tags]);
   if (!target) {
     n.document.section = input.category || suggestFiling({...n.document,section:""}, library.map(readableNote), rules).section || "待整理";
-    if (library.some(item=>item.document?.title===n.document.title &&
+    if (library.some(item=>item.document && (item.document.title===n.document.title || (input.collected && item.document.localOnly)) &&
         item.document.pages.length===n.document.pages.length &&
         item.document.pages.every((p,i)=>p.question===n.document.pages[i].question && p.answer===n.document.pages[i].answer)))
-      throw new DuplicateIntake("已有相同笔记「" + n.document.title + "」。");
+      throw new DuplicateIntake(input.collected ? "已有相同收藏，无需重复保存。" : "已有相同笔记「" + n.document.title + "」。");
   }
   return n;
 }

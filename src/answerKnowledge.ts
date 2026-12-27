@@ -170,10 +170,15 @@ function keyPoints(lines: string[], terms: string[]) {
   return [...points];
 }
 
+// 链接中的协议名、域名、路径和查询参数都不是主题。保留链接文字与中文标点后的正文。
+export function withoutAddresses(text: string) {
+  return text.replace(/(?:(?:https?|ftp):\/\/|\bwww\.)[^\s<>"'，。！？；、）】》]+/gi, " ");
+}
+
 export function localKnowledge(question: string, answer: string): Knowledge {
   const q = plainLines(question).join("\n");
   const lines = plainLines(answer);
-  const sample = (q + "\n" + lines.join("\n")).normalize("NFKC").toLowerCase();
+  const sample = withoutAddresses(q + "\n" + lines.join("\n")).normalize("NFKC").toLowerCase();
   const terms: string[] = [],
     subjects: string[] = [];
   for (const [subject, pattern, words] of topics) {

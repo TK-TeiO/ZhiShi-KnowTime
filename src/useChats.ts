@@ -1,3 +1,4 @@
+import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
 import { localOnly } from "./excerpts";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
@@ -378,11 +379,13 @@ export function useChats(
     const id = current.id,
       before = current.messages,
       updated = current.updated;
+    const createDraft = !summary && !evidence && draftCommand(outgoing.q);
     const originId = crypto.randomUUID();
     let capture: ReturnType<Profile["capture"]>;
     // 在发送时固定授权范围，预填、粘贴、拖入及整理指令都不作为本人提问。
     try {
       if (
+        !createDraft &&
         !summary &&
         !evidence &&
         profile?.enabled &&
@@ -421,7 +424,7 @@ export function useChats(
           stage: event,
           compatibility: live.compatibility || event === "compatibility",
         });
-      } else buffer.receive(event);
+      } else if (!createDraft) buffer.receive(event);
     };
     if (progress) progress.onmessage = receive;
     mark(id, {
@@ -443,14 +446,23 @@ export function useChats(
     });
     edit(summary ? { error: "" } : empty);
     try {
-      const reply = await call<string>("ask", {
+      if (createDraft) await call<boolean>("chat_note_draft", {});
+      let reply = await call<string>("ask", {
         ...route,
         ...(progress ? { progress } : { signal: controller?.signal, receive }),
-        prompt: plan.prompt,
+        prompt: createDraft ? draftPrompt(question.text) : plan.prompt,
         image: outgoing.image,
       });
       if (controller?.signal.aborted) throw Error("已停止");
       if (!reply.trim()) throw Error("返回内容为空");
+      if (createDraft) {
+        if (active.current.get(id)?.stopping ||
+            ref.current.chat.threads.find(t=>t.id===id)?.messages.at(-1)!==question)
+          throw Error("codex_cancelled");
+        const draft = draftArguments(reply);
+        const result = await call<{status:string; draftId:string}>("chat_note_draft", {draft});
+        reply = draftReceipt(result);
+      }
       const { text, knowledge, memory } = readKnowledge(
         question.text,
         reply,
@@ -474,7 +486,7 @@ export function useChats(
             text,
             at,
             serviceLabel,
-            action: plan.action,
+            action: createDraft ? undefined : plan.action,
             noteOmitted: plan.noteOmitted,
           },
         ],

@@ -116,3 +116,10 @@
 .zs-inbox .zs-row button.primary:hover { filter:brightness(.93); }
 .zs-inbox .zs-row button { white-space:nowrap; }
 .zs-result { padding:11px 24px; color:var(--green); background:var(--soft); overflow-wrap:anywhere; }
+.zs-inbox.zs-filing { width:min(460px,94vw); }
+.zs-inbox.zs-filing .zs-inbox-body { padding-block:16px 8px; }
+.zs-filing .zs-sample { background:var(--soft); padding:12px; border-radius:10px; margin-bottom:14px; white-space:pre-wrap; max-height:110px; overflow:auto; }
+.zs-inbox.zs-filing footer { justify-content:flex-end; flex-wrap:wrap; }
+.zs-inbox.zs-filing footer .primary { background:var(--green); color:var(--surface); }
+.qa-bar .zs-collect button.zs-options { padding:4px; border-radius:3px; min-width:22px; }
+.qa-bar .zs-collect button.zs-options svg { display:block; width:14px; }

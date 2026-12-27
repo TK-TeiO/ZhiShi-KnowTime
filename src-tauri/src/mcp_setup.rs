@@ -57,7 +57,7 @@ async fn configured(cli: &Path, exe: &Path) -> Result<bool, &'static str> {
 async fn register(exe: &Path) -> Result<&'static str, &'static str> {
     let cli = crate::find_codex().ok_or("未找到 Codex CLI，请展开手动配置。")?;
     if configured(&cli, exe).await? {
-        return Ok("已核对 Codex 配置，指向当前知时。");
+        return Ok("已注册到本机 Codex。请完全退出 Codex 后重开新会话，旧对话与官网不会自动获得工具。");
     }
     let result = child(&cli)
         .args(["mcp", "add", "zhishi", "--"])
@@ -109,13 +109,14 @@ async fn check(exe: &Path) -> Result<&'static str, &'static str> {
     {
         return Err(CHECK_ERROR);
     }
-    Ok("本机握手成功，7 个工具可用。未读取笔记，未测试外部客户端。")
+    Ok("知时服务握手成功，已列出 7 个工具。未检查外部客户端或写入草稿。")
 }
 
 #[tauri::command]
 pub async fn note_mcp_setup(
     webview: tauri::Webview,
     add_codex: bool,
+    inspect: Option<bool>,
 ) -> Result<&'static str, &'static str> {
     if webview.label() != "main" {
         return Err("仅限知时主窗口。");
@@ -125,7 +126,14 @@ pub async fn note_mcp_setup(
     let exe = std::env::current_exe().map_err(|_| CHECK_ERROR)?;
     tokio::time::timeout(Duration::from_secs(15), async {
         let reply = check(&exe).await?;
-        if add_codex {
+        if inspect == Some(true) {
+            let cli = crate::find_codex().ok_or("知时握手成功，但未找到 Codex CLI。")?;
+            if configured(&cli, &exe).await? {
+                Ok("知时握手成功，本机 Codex 已注册到当前程序。若对话中找不到工具，请完全退出 Codex 并新开本机会话。此检查无法验证正在使用的会话。")
+            } else {
+                Ok("知时握手成功，但本机 Codex 尚未注册。请点「添加到 Codex」。")
+            }
+        } else if add_codex {
             register(&exe).await
         } else {
             Ok(reply)

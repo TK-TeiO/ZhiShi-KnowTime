@@ -152,6 +152,25 @@ fn inbox_count(db: &Connection) -> Result<Value> {
     Ok(json!({"count":count,"latest":latest}))
 }
 
+// The embedded chat has a narrow, explicit draft action. Never pass through
+// a model-selected tool name, the user's other MCP servers or read grants.
+#[tauri::command]
+pub fn chat_note_draft(window: tauri::Webview, draft: Option<Value>) -> crate::R<Value> {
+    if window.label() != "main" {
+        return Err("仅限知时主窗口。".into());
+    }
+    let _gate = crate::STORAGE_GATE.lock().map_err(|_| UNAVAILABLE)?;
+    let _lock = storage::lock().map_err(|_| UNAVAILABLE)?;
+    let mut db = connect()?;
+    if !flags(&db)?[0] {
+        return Err("请在「知识问答 → MCP」开启接收草稿后再试。".into());
+    }
+    match draft {
+        None => Ok(json!(true)),
+        Some(data) => request(&mut db, "create_note", &data).map_err(Into::into),
+    }
+}
+
 #[tauri::command]
 pub fn note_inbox(
     window: tauri::Webview,
