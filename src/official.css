@@ -1,0 +1,112 @@
+.chat-main > .qa-bar,
+.chat-main > .qa-surface,
+.chat-main > .qa-hint {
+  max-width: none;
+  margin: 0;
+  flex: none;
+}
+.qa-bar, .qa-modes, .qa-host, .qa-zoom, .qa-hint, .qa-surface > span {
+  display: flex;
+  align-items: center;
+}
+.qa-bar {
+  padding: 7px clamp(12px, 1.4vw, 22px);
+  border-bottom: 1px solid var(--edge);
+  background: var(--surface);
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--muted);
+  user-select: none;
+}
+.qa-bar button, .qa-hint button {
+  padding: 7px 9px;
+  font-size: inherit;
+  border-radius: 7px;
+}
+.qa-bar svg, .qa-hint svg, .qa-surface svg {
+  height: 16px;
+  width: 16px;
+  flex: none;
+}
+.qa-modes {
+  padding: 3px;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  gap: 3px;
+}
+.qa-modes button { padding: 6px 13px; }
+.qa-modes button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--green);
+  box-shadow: 0 1px 4px #121b3017, 0 0 0 1px var(--edge);
+  font-weight: 650;
+}
+.qa-modes i {
+  background: var(--green);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.qa-host {
+  margin-left: 14px;
+  gap: 7px;
+  min-width: 0;
+}
+.qa-host b { color: var(--ink); font-weight: 600; }
+.qa-host span { overflow: hidden; text-overflow: ellipsis; }
+.qa-host svg { color: var(--green); }
+.qa-zoom {
+  border-inline: 1px solid var(--edge);
+  margin-inline: 5px;
+  padding-inline: 5px;
+}
+.qa-zoom button { padding: 6px; font-variant-numeric: tabular-nums; }
+.qa-zoom button:nth-child(2) { min-width: 49px; }
+.qa-zoom svg { width: 14px; }
+.qa-hint {
+  justify-content: space-between;
+  background: var(--soft);
+  color: var(--ink);
+  padding: 3px 16px;
+  font-size: 13px;
+}
+.chat-main > .qa-surface {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+}
+.qa-surface > span { gap: 8px; }
+.qa-fallback {
+  max-width: 500px;
+  text-align: center;
+  line-height: 1.7;
+  padding: 18px;
+}
+.qa-fallback > svg { width: 36px; height: 36px; color: var(--green); }
+.qa-fallback h2 { margin: 10px 0; color: var(--ink); }
+.qa-fallback > div { display: flex; gap: 8px; justify-content: center; }
+.qa-spin { animation: qa-rotate 1.1s linear infinite; }
+@keyframes qa-rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qa-spin { animation: none; } }
+@container (max-width: 925px) {
+  .qa-external { display: none; }
+  .qa-host { margin-left: 6px; }
+  .qa-modes button { padding-inline: 9px; }
+}
+@container (max-width: 720px) {
+  .qa-host b, .qa-modes svg { display: none; }
+  .qa-bar { gap: 0; padding-inline: 6px; }
+}
+@container (max-width: 560px) {
+  .qa-bar { flex-wrap: wrap; row-gap: 4px; }
+  .qa-bar .spacer { flex-basis: 100%; }
+}
+.shell.qa-wide > .topbar { display: none; }
+.shell.qa-web > .topbar .sideToggle { visibility: hidden; }

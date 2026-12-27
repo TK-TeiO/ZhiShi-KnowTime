@@ -3339,3 +3339,59 @@ test("超长对话跳过旧摘要后仍按原始问答定位未送出的页", ()
   );
   assert.equal(n.document.summaryOmitted, 2);
 });
+
+import { siteFrame, siteQueue } from "./src/officialLayout.ts";
+
+test("官网对齐物理像素，放大或跨屏后不盖住工具栏", () => {
+  const box = { left: 0, top: 128.5, right: 1100.4, bottom: 739.8 };
+  assert.deepEqual(siteFrame(box, 1180, 740, 1.25), [0, 161, 1375, 763]);
+  assert.deepEqual(siteFrame({ ...box, left: -3 }, 900, 650, 1.5), [0, 193, 1350, 782]);
+  assert.equal(siteFrame(box, 0, 0, 1), undefined);
+  assert.equal(siteFrame(box, 1100, 700, NaN), undefined);
+});
+
+test("官网创建期间切页时只隐藏，重开只定位，不重新加载网站", async () => {
+  const actions = [];
+  let finish;
+  const hold = new Promise(resolve => { finish = resolve; });
+  const queue = siteQueue(async (action) => {
+    actions.push(action);
+    if (action === "prepare") await hold;
+    return "chatgpt.com";
+  });
+  const frame = [0, 128, 900, 600];
+  const stale = queue.layout(frame, 100, () => assert.fail("过期视图"));
+  await Promise.resolve();
+  const close = queue.layout(undefined, 100, () => {});
+  finish();
+  await Promise.all([stale, close]);
+  assert.deepEqual(actions, ["prepare", "hide"]);
+  const hosts = [];
+  await queue.layout(frame, 100, host => hosts.push(host));
+  await queue.layout(undefined, 100, () => {});
+  await queue.layout(frame, 90, host => hosts.push(host));
+  assert.deepEqual(hosts, ["chatgpt.com", "chatgpt.com"]);
+  assert.deepEqual(actions, ["prepare", "hide", "position", "hide", "position"]);
+});
+
+test("弹窗和缩放同时发生时只显示最新尺寸，失败后可以重新准备", async () => {
+  const calls = [];
+  let offline = true;
+  const queue = siteQueue(async (action, frame, zoom) => {
+    calls.push([action, frame, zoom]);
+    if (offline) throw Error("unavailable");
+    return "chatgpt.com";
+  });
+  const frame = [0, 129, 900, 520];
+  await assert.rejects(queue.layout(frame, 100, () => {}), /unavailable/);
+  offline = false;
+  await Promise.all([
+    queue.layout(frame, 100, () => assert.fail()),
+    queue.layout(undefined, 90, () => {}),
+    queue.layout(frame, 80, () => {}),
+  ]);
+  assert.deepEqual(calls.map(c => c[0]), ["prepare", "hide", "prepare", "position"]);
+  assert.deepEqual(calls.at(-1), ["position", frame, 80]);
+  await queue.visit("reload");
+  assert.equal(calls.at(-1)[0], "reload");
+});

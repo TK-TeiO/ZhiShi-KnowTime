@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.19.2"
+version="0.20.0"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -15,6 +15,7 @@ base64="0.22"
 tempfile="3"
 zeroize="1.9"
 [target.'cfg(windows)'.dependencies]
+wry={version="0.58.2",default-features=false}
 sherpa-onnx={version="=2.0.4",default-features=false,features=["shared"]}
 sha2="0.11"
 windows={version="0.62.2",features=["Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_Foundation","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_Security_Cryptography"]}

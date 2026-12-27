@@ -7,6 +7,7 @@ mod codex_stream;
 mod deepseek;
 mod github;
 mod local_protection;
+mod official;
 mod pet_codex;
 mod private_store;
 mod storage;
@@ -516,6 +517,7 @@ fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             brand::set_brand_icon,
+            official::official,
             coach::coach_settings,
             coach::coach_preview,
             save,
@@ -551,13 +553,23 @@ fn main() {
             std::fs::create_dir_all(&dir)?;
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(dir.join("WebView"))
+                .on_page_load(|_, payload| {
+                    #[cfg(windows)]
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                        official::discard();
+                    }
+                })
                 .build()?;
             Ok(())
         })
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 match window.label() {
-                    "main" => window.app_handle().exit(0),
+                    "main" => {
+                        #[cfg(windows)]
+                        official::discard();
+                        window.app_handle().exit(0);
+                    }
                     "pet" => {
                         let _ = window.app_handle().emit("pet-closed", ());
                     }

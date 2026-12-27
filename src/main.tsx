@@ -76,6 +76,7 @@ import { CoachSettings } from "./CoachSettings";
 import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
+import { AnswerModes } from "./AnswerModes";
 import { Hills } from "./Art";
 import {
   CompanionPicker,
@@ -251,6 +252,8 @@ function App({ initial }: { initial: Data }) {
     [choosing, choosePet] = useState(false),
     [settingsPage, selectSettings] = useState(0),
     [settingsCompact, compactSettings] = useState(false),
+    [webMode, setWebMode] = useState(false),
+    [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
     [key, secret] = useState(""),
@@ -291,8 +294,10 @@ function App({ initial }: { initial: Data }) {
   React.useLayoutEffect(() => {
     if (page === 3) document.querySelector("main")?.scrollTo(0, 0);
   }, [page, settingsPage]);
-  function go(next: number, after?: () => void) {
+  function go(next: number, after?: () => void, website = false) {
     const enter = () => {
+      setWebWide(false);
+      setWebMode(next === 1 && website);
       setPage(next);
       after?.();
     };
@@ -845,7 +850,7 @@ function App({ initial }: { initial: Data }) {
   };
   return (
     <div
-      className="shell"
+      className={"shell" + (webMode ? " qa-web" : "") + (webWide ? " qa-wide" : "")}
       data-scheme={
         d.theme === "day" || d.theme === "night" ? d.theme : undefined
       }
@@ -889,7 +894,7 @@ function App({ initial }: { initial: Data }) {
                 className={page === i ? "on" : ""}
                 aria-current={page === i ? "page" : undefined}
                 onClick={() => {
-                  go(i);
+                  go(i, undefined, i === 1 && (page === 1 ? webMode : native));
                   expand(false);
                 }}
               >
@@ -1185,6 +1190,18 @@ function App({ initial }: { initial: Data }) {
           )}
 
           {page === 1 && (
+            <AnswerModes
+              web={webMode}
+              wide={webWide}
+              expand={setWebWide}
+              busy={busy}
+              change={(web) => {
+                if (!web) setWebWide(false);
+                setWebMode(web);
+              }}
+            />
+          )}
+          {page === 1 && !webMode && (
             <ChatSpace
               chats={chats}
               hidden={chatHidden}
