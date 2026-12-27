@@ -1,12 +1,20 @@
 # 知时 · ZhiShi-KnowTime
 
-知时是一款 Windows 本地学习工具，提供专注计时、多级计划、手记、知识问答、知识笔记与可选桌宠。当前源码版本为 0.18.5。Windows 用户可在仓库 Releases 中选择已发布的 Windows x64 便携包，解压到可写目录后启动。下载源码后自行构建的步骤见下方「开发与验证」。
+知时是一款 Windows 本地学习工具，提供专注计时、多级计划、手记、知识问答、知识笔记与可选桌宠。当前源码版本为 0.19.0。Windows 用户可在仓库 Releases 中选择已发布的 Windows x64 便携包，解压到可写目录后启动。下载源码后自行构建的步骤见下方「开发与验证」。
 
 构建后，双击 **知时.exe** 可以使用全部试用功能。开始一次新计时时会自动唤醒当前伙伴（默认 deepseek1号机），可在「设置 → 桌面伙伴」关闭自动唤醒。手动收起后暂停再继续不会弹出。不想使用桌宠时，关闭自动唤醒即可。Windows x64 需要 WebView2 运行时。此版本为未签名的本地开发构建。
 
 ![知时首页](./界面预览.png)
 
 ![桌宠陪伴](./桌宠预览.png) ![点击互动](./桌宠互动.png)
+
+## 可选的 GitHub 知识笔记同步
+
+1. 安装 [Git for Windows](https://git-scm.com/download/win)，保留 Git Credential Manager 和 PATH 选项。到 [GitHub 新建仓库](https://github.com/new)，选择个人账号和 **Private**。建议单独建一个空仓库。
+2. 打开「知识笔记 → GitHub」，粘贴自己的仓库首页地址，点「登录并检查仓库」。已有登录可复用，首次使用按浏览器提示授权。检查仓库不会发送笔记。
+3. 确认仓库、分支和数量后点「开启双向同步」。其他电脑用相同仓库重复以上连接操作。启动、保存后和联网时自动同步，运行时约每 90 秒检查一次。面板可立即同步、暂停或断开。断开保留笔记和 Git 登录。
+
+同步将全部已保存的知识笔记按篇写入默认分支的 `zhishi/notes/`。每篇上限 32 MB。正文、已收录的问答和图片、演示、自测与页间引用以明文保存。请勿公开仓库。独立对话、每日总结、计时、模型及账号配置不参与。请在知时内编辑、删除与撤销。删除同步后 Git 历史仍保留旧内容。如果两端分别修改了同一篇，可搜索「本机冲突副本」核对两个版本。删除与修改同时发生时保留修改稿。同步不能代替离线备份。
 
 ## 使用说明
 
@@ -152,7 +160,7 @@ Windows x64 的语音包独立于问答服务。语音包与数据库分开存�
 ```powershell
 if (Test-Path .tools\cargo\bin\cargo.exe) { . .\环境.ps1 }
 npm run build
-node --experimental-strip-types --test model.test.mjs
+node --experimental-strip-types --test model.test.mjs noteSync.test.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
 .\构建试用版.ps1
 ```

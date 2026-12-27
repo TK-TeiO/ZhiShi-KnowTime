@@ -44,6 +44,7 @@ export type Entry = {
   source?: { threadId: string; messageIndex: number; at?: number };
 };
 export type Data = ChatSettings & {
+  github?: import("./noteSync").GitHubSync;
   items: Item[];
   book: string;
   task: string;

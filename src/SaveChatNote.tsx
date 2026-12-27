@@ -99,7 +99,7 @@ export function SaveChatNote({
         {!reason && sent < total && (
           <p>
             {privateRounds > 0 && (
-              <>其中 {privateRounds} 轮查笔记问答只在本机收录。</>
+              <>其中 {privateRounds} 轮查笔记问答会收录到笔记，不发给提炼模型。</>
             )}
             {sent + privateRounds < total && (
               <>对话较长，仅提炼最近可发送的 {sent} 轮。</>

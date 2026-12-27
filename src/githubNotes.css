@@ -1,0 +1,52 @@
+.gh-entry, .gh-dialog header, .gh-dialog footer, .gh-links, .gh-dialog b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kn-list-head .gh-entry {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  margin: -4px 0;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  font-size: 13px;
+}
+.gh-entry span {
+  margin-left: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--green);
+}
+.gh-dialog {
+  width: min(465px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 22px;
+  margin: auto;
+  box-shadow: 0 20px 75px #101c2636;
+  text-align: left;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.gh-dialog[open], .gh-dialog label, .gh-target { display: grid; gap: 14px; }
+.gh-dialog::backdrop { background: #14282055; }
+.gh-dialog h2 { font-size: 18px; }
+.gh-dialog header button { margin-left: auto; }
+.gh-dialog p, .gh-target span { color: var(--muted); margin: 0; line-height: 1.65; }
+.gh-dialog label { gap: 7px; }
+.gh-dialog input { width: 100%; min-width: 0; padding: 10px; }
+.gh-dialog footer { flex-wrap: wrap; justify-content: flex-end; }
+.gh-dialog footer button { font-size: 14px; }
+.gh-links { justify-content: space-between; flex-wrap: wrap; }
+.gh-links button { color: var(--green); padding: 0; font-size: 13px; }
+.gh-target { gap: 5px; padding: 14px; background: var(--soft); border-radius: 12px; }
+.gh-dialog .gh-warn, .gh-entry span[data-warn="true"] { color: var(--red, #b55235); }
+.gh-dialog .gh-warn { line-height: 1.6; }
+.gh-dialog button:disabled { opacity: .55; cursor: default; }

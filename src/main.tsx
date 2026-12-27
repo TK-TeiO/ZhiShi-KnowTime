@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
+import { useGitHubNotes } from "./GitHubNotes";
 import { Examples } from "./SmartExamples";
 import { collectPages } from "./studyPages";
 import { snapshotQueue } from "./snapshotQueue";
@@ -203,7 +204,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download(data: Data) {
+function download({ github: _connection, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -252,6 +253,9 @@ function App({ initial }: { initial: Data }) {
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
+  const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
+    unsavedNote.current || modal === "journal" || !!document.querySelector(".zs-prompt[open]"),
+  );
   const changingPet = useRef(false);
   const petSession = useRef(0);
   useEffect(() => {
@@ -416,7 +420,8 @@ function App({ initial }: { initial: Data }) {
         detail: n.day,
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
-            "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。"
+            "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。" +
+            (d.github ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: "删除记录",
         danger: true,
@@ -1210,6 +1215,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              github={github}
               chat={d.chat}
               rules={d.filingRules}
               onRules={(filingRules) => patch({ filingRules })}
@@ -1454,6 +1460,7 @@ function App({ initial }: { initial: Data }) {
       )}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
+          syncEnabled={github.sync?.enabled}
           rules={d.filingRules}
           onRules={(filingRules) => patch({ filingRules })}
           key={note.id}

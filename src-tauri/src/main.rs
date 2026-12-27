@@ -5,6 +5,7 @@ mod coach;
 mod codex_reply;
 mod codex_stream;
 mod deepseek;
+mod github;
 mod local_protection;
 mod pet_codex;
 mod private_store;
@@ -531,6 +532,11 @@ fn main() {
             deepseek::deepseek_status,
             deepseek::verify_deepseek,
             deepseek::remove_deepseek,
+            github::github_hint,
+            github::github_open,
+            github::github_scan,
+            github::github_read,
+            github::github_write,
             private_store::trait_load,
             private_store::trait_save,
             storage::storage_info,

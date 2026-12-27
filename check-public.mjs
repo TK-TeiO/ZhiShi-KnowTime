@@ -12,6 +12,7 @@ const approved = new Set([
   "README.md",
   "index.html",
   "model.test.mjs",
+  "noteSync.test.mjs",
   "package.json",
   "package-lock.json",
   "rust-toolchain",

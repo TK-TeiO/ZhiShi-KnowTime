@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
 import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
 import { notePreview } from "./noteFormat";
 import {
@@ -25,6 +26,7 @@ import type { Entry } from "./model";
 import "./knowledgeNotes.css";
 
 type Props = {
+  github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
   onRules?: (rules: import("./noteFiling").FilingRule[]) => void;
   chat: import("./conversations").ChatBook;
@@ -39,6 +41,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  github,
   chat,
   rules,
   onRules,
@@ -94,6 +97,18 @@ export function KnowledgeNotes({
   function open(entry?: Entry, query = "") {
     setReader((old) => ({ entry, query, revision: old.revision + 1 }));
   }
+  const applied = useRef(github.refresh);
+  useLayoutEffect(() => {
+    if (applied.current === github.refresh) return;
+    applied.current = github.refresh;
+    if (unsaved.current || (reader.entry && !active)) return;
+    const incoming = entries.find((n) => n.id === active);
+    if (!incoming || incoming !== reader.entry) {
+      const next = incoming ?? matches[0];
+      setActive(next?.id ?? "");
+      open(next, reader.query);
+    }
+  }, [github.refresh]);
   async function switchTo(entry: Entry) {
     if (entry.id === active && reader.query === needle) return;
     if (unsaved.current && !(await confirmDiscardNote())) return;
@@ -179,6 +194,7 @@ export function KnowledgeNotes({
             </button>
             <ImportNote day={today} preview={importDraft} />
           </div>
+          <GitHubNotes controls={github} count={entries.length} />
           <label className="nb-search">
             <Search />
             <input
@@ -291,6 +307,7 @@ export function KnowledgeNotes({
       </div>
       {current ? (
         <StudyReader
+          syncEnabled={github.sync?.enabled}
           rules={rules}
           onRules={onRules}
           key={reader.revision}

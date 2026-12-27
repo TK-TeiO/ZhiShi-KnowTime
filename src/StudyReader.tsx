@@ -59,6 +59,7 @@ import {
 } from "./NoteFilingPanel";
 
 type ReaderProps = {
+  syncEnabled?: boolean;
   rules?: FilingRule[];
   onRules?: (rules: FilingRule[]) => void;
   note: Entry;
@@ -166,6 +167,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
 }
 
 function ReaderView({
+  syncEnabled,
   note,
   unsaved,
   rules: originalRules,
@@ -985,9 +987,12 @@ function ReaderView({
               ? "请补全" +
                 (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
                 invalid
-              : (included.length
-                  ? included.length + " 张截图将写入本机笔记和导出文件"
-                  : "仅在本机保存") +
+              : (syncEnabled !== undefined
+                  ? (included.length ? "含 " + included.length + " 张题图 · " : "") +
+                    (syncEnabled ? "保存后将同步到 GitHub" : "GitHub 同步已暂停")
+                  : included.length
+                    ? included.length + " 张截图将写入本机笔记和导出文件"
+                    : "仅在本机保存") +
                 (missing ? " · " + missing + " 张原图不可用" : "")}
         </small>
         {invalid && (
