@@ -112,6 +112,22 @@ export function readDiagram(lang: string, raw: string): Diagram | undefined {
   }
 }
 
+// 一个值在前后两行均能唯一定位时，才可以把它当作同一个元素。
+// 重复值、分组合并或不完整的快照只原样显示，不能猜测它们的对应关系。
+export function sequenceMoves(before?: string[], after?: string[]) {
+  if (!before || !after || before.length !== after.length || !before.length)
+    return;
+  const keys = new Map(before.map((v, i) => [v, i]));
+  if (
+    keys.size !== before.length ||
+    new Set(after).size !== after.length ||
+    !after.every((v) => keys.has(v))
+  )
+    return;
+  const positions = after.map((v) => keys.get(v)!);
+  return positions.some((from, to) => from !== to) ? positions : undefined;
+}
+
 export function scaleAmounts(spec: Scale, quantity: number) {
   return spec.items.map((item) => ({
     ...item,

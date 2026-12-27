@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -25,7 +26,12 @@ import {
   Shuffle,
   X,
 } from "lucide-react";
-import { handshake, scaleAmounts, type Diagram } from "./diagramSpec";
+import {
+  handshake,
+  scaleAmounts,
+  sequenceMoves,
+  type Diagram,
+} from "./diagramSpec";
 import type { Sequence } from "./studyPages";
 import "./smartUI.css";
 
@@ -171,7 +177,39 @@ function ProcessView({
     [speed, rate] = useState(1);
   const step = s.steps[index],
     last = s.steps.length - 1;
-  const start = Math.max(0, Math.min(index - 2, last - 3));
+  const [expanded, showAll] = useState(false);
+  const long = s.steps.length > 8;
+  const inRows = !s.left && s.steps.some((x) => x.cells?.length);
+  const moves = inRows
+    ? s.steps.map((x, i) => sequenceMoves(s.steps[i - 1]?.cells, x.cells))
+    : [];
+  // 只滚动演示内的长列表，不能让历史消息跟着跳。放大切换时也会重新定位。
+  const follow = useCallback(
+    (list: HTMLDivElement | null) => {
+      if (!list || !long || expanded) return;
+      const row = list.querySelector<HTMLElement>('[aria-current="step"]');
+      if (!row) return;
+      const reveal = () => {
+        const area = list.getBoundingClientRect(),
+          pos = row.getBoundingClientRect();
+        const pad = 10;
+        if (index === 0) list.scrollTop = 0;
+        else if (
+          pos.top < area.top + pad ||
+          pos.height >= list.clientHeight - pad * 2
+        )
+          list.scrollTop += pos.top - area.top - pad;
+        else if (pos.bottom > area.bottom - pad)
+          list.scrollTop += pos.bottom - area.bottom + pad;
+      };
+      // 原生对话框在 showModal 之前宽高为零，等到布局完成再测量。
+      const observer = new ResizeObserver(reveal);
+      observer.observe(list);
+      observer.observe(row);
+      return () => observer.disconnect();
+    },
+    [index, long, expanded],
+  );
 
   useEffect(() => {
     if (!playing) return;
@@ -229,6 +267,19 @@ function ProcessView({
         </button>
       ))}
     </div>
+  ) : last >= 4 ? (
+    <div className="si-count">
+      <span>共 {last + 1} 步</span>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => showAll((v) => !v)}
+        >
+          {expanded ? "收起" : "展开全部"}
+        </button>
+      )}
+    </div>
   ) : undefined;
   return (
     <Frame title={spec.title} summary={summary} extra={options}>
@@ -246,7 +297,12 @@ function ProcessView({
           if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             e.stopPropagation();
             e.preventDefault();
-            jump(index + (e.key === "ArrowLeft" ? -1 : 1));
+            const next = index + (e.key === "ArrowLeft" ? -1 : 1);
+            jump(next);
+            if (e.target instanceof Element && e.target.closest(".si-step"))
+              e.currentTarget
+                .querySelectorAll<HTMLButtonElement>(".si-step")
+                [next]?.focus({ preventScroll: true });
           }
         }}
       >
@@ -263,53 +319,109 @@ function ProcessView({
             ))}
           </div>
         )}
-        <div className={s.left ? "si-wires" : "si-steps"}>
-          {s.steps.slice(start, start + 4).map((x, j) => {
-            const k = start + j;
-            return (
-              <button
-                key={k}
-                type="button"
-                className="si-step"
-                aria-current={k === index ? "step" : undefined}
-                data-state={k > index ? "future" : k === index ? "now" : "past"}
-                data-lost={x.lost || undefined}
-                data-reverse={x.from === "right" || undefined}
-                onClick={() => jump(k)}
-                aria-label={[
-                  k + 1,
-                  x.from &&
-                    (x.from === "right"
-                      ? s.right + " 发往 " + s.left
-                      : s.left + " 发往 " + s.right),
-                  x.label,
-                  x.meta,
-                  x.lost && "丢失",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              >
-                <span className="si-num" aria-hidden>
-                  {k + 1}
-                </span>
-                <span className="si-message">
-                  <b>
-                    {x.label}
-                    {x.lost && " · 丢失"}
-                  </b>
-                  {x.meta && <span>{x.meta}</span>}
-                </span>
-                {s.left && (
-                  <span className="si-wire" aria-hidden>
-                    {k === index && <i key={seeds.join() + String(loss)} />}
+        <div
+          ref={follow}
+          className={long && !expanded ? "si-window" : undefined}
+        >
+          <div
+            className={
+              s.left ? "si-wires" : inRows ? "si-steps si-table" : "si-steps"
+            }
+          >
+            {s.steps.map((x, k) => {
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  className="si-step"
+                  aria-current={k === index ? "step" : undefined}
+                  data-state={
+                    k > index ? "future" : k === index ? "now" : "past"
+                  }
+                  data-lost={x.lost || undefined}
+                  data-reverse={x.from === "right" || undefined}
+                  onClick={() => jump(k)}
+                  aria-label={[
+                    k + 1,
+                    x.from &&
+                      (x.from === "right"
+                        ? s.right + " 发往 " + s.left
+                        : s.left + " 发往 " + s.right),
+                    x.label,
+                    x.meta,
+                    inRows && x.cells?.join("，"),
+                    x.lost && "丢失",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                >
+                  <span className="si-num" aria-hidden>
+                    {k + 1}
                   </span>
-                )}
-              </button>
-            );
-          })}
+                  <span className="si-message">
+                    <b>
+                      {x.label}
+                      {x.lost && " · 丢失"}
+                    </b>
+                    {x.meta && <span>{x.meta}</span>}
+                  </span>
+                  {inRows && !!x.cells?.length && (
+                    <span className="si-snapshot">
+                      {moves[k] && (
+                        <svg
+                          aria-hidden="true"
+                          viewBox={"0 0 " + x.cells.length + " 1"}
+                          preserveAspectRatio="none"
+                        >
+                          {moves[k]!.map(
+                            (from, to) =>
+                              from !== to && (
+                                <line
+                                  key={to}
+                                  x1={from + 0.5}
+                                  y1="0"
+                                  x2={to + 0.5}
+                                  y2="1"
+                                  vectorEffect="non-scaling-stroke"
+                                  data-direction={
+                                    from > to ? "back" : "forward"
+                                  }
+                                />
+                              ),
+                          )}
+                        </svg>
+                      )}
+                      {x.cells.map((value, to) => {
+                        const from = moves[k]?.[to] ?? to;
+                        return (
+                          <span
+                            key={to}
+                            data-direction={
+                              from === to
+                                ? undefined
+                                : from > to
+                                  ? "back"
+                                  : "forward"
+                            }
+                          >
+                            {value}
+                          </span>
+                        );
+                      })}
+                    </span>
+                  )}
+                  {s.left && (
+                    <span className="si-wire" aria-hidden>
+                      {k === index && <i key={seeds.join() + String(loss)} />}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
         {step.status && <div className="si-status">{step.status}</div>}
-        {!!step.cells?.length && (
+        {!inRows && !!step.cells?.length && (
           <div className="ks-cells">
             {step.cells.map((c, i) => (
               <span key={i} data-state={c.split("\n")[1]}>

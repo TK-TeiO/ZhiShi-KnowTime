@@ -209,6 +209,7 @@
   --wash: var(--si-coral);
 }
 .si-body .si-step {
+  background: transparent;
   position: relative;
   width: 100%;
   color: var(--source);
@@ -381,13 +382,141 @@
   color: var(--ink);
   gap: 13px;
 }
-.si-steps .si-step[aria-current="step"] {
+.si-steps .si-step[aria-current="step"],
+.si-steps .si-step[aria-current="step"]:hover {
   background: var(--wash);
   color: var(--source);
 }
 .si-steps .si-message {
   justify-content: flex-start;
 }
+/* 全程保留所有行。长演示有独立视口，也可以展开成完整列表。 */
+.si-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.si-body .si-count button {
+  background: var(--si-fog);
+  color: var(--si-blue);
+  padding: 4px 10px;
+}
+.si-window {
+  max-height: clamp(246px, 43dvh, 452px);
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--si-hair) transparent;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--edge);
+}
+.si-steps.si-table {
+  gap: 0;
+  padding-top: 9px;
+}
+.si-table button.si-step {
+  display: grid;
+  grid-template-columns: 23px minmax(0, 32%) minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  padding: 0 8px;
+  min-height: 43px;
+  align-items: stretch;
+  white-space: normal;
+}
+.si-table .si-num {
+  align-self: center;
+}
+.si-table .si-message {
+  align-self: center;
+  padding: 8px 0;
+}
+.si-table .si-message b {
+  font-size: 1em;
+  font-weight: 500;
+}
+.si-table [aria-current] .si-message b {
+  font-weight: 650;
+}
+.si-snapshot {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  position: relative;
+  margin-block: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-line;
+}
+.si-snapshot > span {
+  display: grid;
+  place-items: center;
+  overflow-wrap: anywhere;
+  padding: 4px 2px;
+  margin-inline: 3px;
+  min-width: 0;
+  line-height: 1.45;
+  text-align: center;
+  background: var(--soft);
+  border-radius: 6px;
+}
+.si-body button .si-snapshot svg {
+  position: absolute;
+  width: 100%;
+  height: 16px;
+  top: -16px;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  fill: none;
+  stroke-width: 1.6px;
+  opacity: 0.74;
+}
+.si-snapshot [data-direction="back"] {
+  --line: var(--si-blue);
+  --fill: var(--si-fog);
+}
+.si-snapshot [data-direction="forward"] {
+  --line: var(--si-teal);
+  --fill: var(--si-sea);
+  stroke-dasharray: 4 2;
+}
+.si-snapshot line {
+  stroke: var(--line);
+}
+.si-snapshot > span[data-direction] {
+  color: var(--line);
+  background: var(--fill);
+  font-weight: 650;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 22%, transparent);
+}
+.si-table [aria-current] .si-snapshot > span:not([data-direction]) {
+  background: var(--surface);
+}
+@container (max-width:540px) {
+  .si-table button.si-step {
+    grid-template-columns: 23px minmax(0, 1fr);
+    padding: 4px;
+  }
+  .si-table .si-message {
+    padding-block: 3px;
+  }
+  .si-body button .si-snapshot svg {
+    display: none;
+  }
+  .si-snapshot {
+    grid-column: 1/-1;
+    margin: 2px 0 4px;
+    font-size: 12px;
+  }
+  .si-snapshot > span {
+    margin-inline: 1px;
+  }
+}
+
 .si-status,
 .si-card .ks-cells {
   margin: 10px var(--si-padding) 0;

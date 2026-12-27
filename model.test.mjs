@@ -2071,3 +2071,54 @@ test("列表和历史摘要隐藏演示格式，普通 JSON 保持原文", () =>
   }
   assert(diagramAbstract('~~~json\n{"other":1}\n~~~').includes("other"));
 });
+
+import { sequenceMoves } from "./src/diagramSpec.ts";
+test("分步快照只连接身份唯一的同一组元素", () => {
+  assert.deepEqual(
+    sequenceMoves(["4A", "4B", "1"], ["1", "4B", "4A"]),
+    [2, 1, 0],
+  );
+  assert.deepEqual(
+    sequenceMoves(["甲", "乙", "丙"], ["丙", "甲", "乙"]),
+    [2, 0, 1],
+  );
+  for (const [before, after] of [
+    [undefined, ["1"]],
+    [[], []],
+    [
+      ["3", "3"],
+      ["3", "3"],
+    ],
+    [
+      ["1", "2"],
+      ["1", "1"],
+    ],
+    [
+      ["1", "1"],
+      ["1", "2"],
+    ],
+    [["甲", "乙"], ["甲"]],
+    [
+      ["1", "2"],
+      ["3", "1"],
+    ],
+    [["2"], ["2"]],
+  ])
+    assert.equal(sequenceMoves(before, after), undefined);
+});
+test("通用演示保留首尾步骤和快照，知识问答按需要提示展示过程", () => {
+  for (const count of [6, 8, 40]) {
+    const steps = Array.from({ length: count }, (_, i) => ({
+      label: "记录" + i,
+      detail: "说明",
+      cells: [String(i)],
+    }));
+    const spec = readDiagram(
+      "zhishi-ui",
+      JSON.stringify({ zhishi: 1, kind: "steps", title: "实验", steps }),
+    );
+    assert.deepEqual(spec.sequence.steps, steps);
+  }
+  assert.match(buildPrompt([], "如何观察变化", "").prompt, /完整快照/);
+  assert.doesNotMatch(buildPrompt([], "整理成笔记", "").prompt, /完整快照/);
+});
