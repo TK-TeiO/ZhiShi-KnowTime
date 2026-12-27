@@ -33,6 +33,7 @@ import {
 import { StudyReader } from "./StudyReader";
 import { sampleSequence } from "./StudyContent";
 import { collectPages } from "./studyPages";
+import { snapshotQueue } from "./snapshotQueue";
 import { Notebook } from "./Notebook";
 import { PlanImport } from "./PlanImport";
 import {
@@ -119,30 +120,26 @@ const fullDay = (d: string) =>
     day: "numeric",
     weekday: "long",
   });
-let revision = 0,
-  queue = Promise.resolve(),
-  pending = 0,
-  blocked = false;
+let revision = 0;
+let discarding = false;
 let updateStatus = (v: string) => {};
+const saves = snapshotQueue<Data>(
+  async (body) => {
+    revision = await call<number>("save", { revision, body });
+  },
+  () => updateStatus("已保存在本机"),
+  (error) => {
+    updateStatus(String(error));
+    inform("未能保存修改", "请先在设置里导出备份。\n" + String(error));
+  },
+);
 function persist(data: Data) {
-  pending++;
+  if (saves.blocked) return;
   updateStatus("保存中");
-  queue = queue
-    .then(async () => {
-      if (blocked) return;
-      try {
-        revision = await call<number>("save", { revision, body: data });
-        if (pending === 1) updateStatus("已保存在本机");
-      } catch (e) {
-        blocked = true;
-        updateStatus(String(e));
-        inform("未能保存修改", "请先在设置里导出备份。\n" + String(e));
-      }
-    })
-    .finally(() => pending--);
+  saves.push(data);
 }
 window.onbeforeunload = (e) => {
-  if (pending || blocked) {
+  if (saves.pending || (saves.blocked && !discarding)) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -174,8 +171,8 @@ function WindowCard({
   );
 }
 async function readyForMigration() {
-  await queue;
-  if (blocked || pending)
+  while (saves.pending) await saves.pending;
+  if (saves.blocked)
     throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
@@ -365,7 +362,7 @@ function App({ initial }: { initial: Data }) {
     let closing = false;
     if (native)
       getCurrentWindow().onCloseRequested(async (e) => {
-        if (closing || blocked || pending || unsavedNote.current) {
+        if (closing || saves.blocked || saves.pending || unsavedNote.current) {
           e.preventDefault();
           if (
             closing ||
@@ -374,7 +371,7 @@ function App({ initial }: { initial: Data }) {
             return;
           closing = true;
           try {
-            await queue;
+            while (saves.pending) await saves.pending;
             if (
               unsavedNote.current &&
               !(await ask({
@@ -386,8 +383,10 @@ function App({ initial }: { initial: Data }) {
               }))
             )
               return;
+            // A timer or a background reply may have changed the snapshot during confirmation.
+            while (saves.pending) await saves.pending;
             if (
-              !blocked ||
+              !saves.blocked ||
               (await ask({
                 title: "放弃未保存的修改？",
                 message:
@@ -397,10 +396,11 @@ function App({ initial }: { initial: Data }) {
                 icon: Bell,
               }))
             ) {
-              blocked = false;
+              discarding = saves.blocked;
               await getCurrentWindow().destroy();
             }
           } finally {
+            discarding = false;
             closing = false;
           }
         }

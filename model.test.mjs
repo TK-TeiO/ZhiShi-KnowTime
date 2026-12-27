@@ -1571,3 +1571,63 @@ test("回放只取所选片段的帧，切到近六秒不混入旧帧", () => {
   media.clear();
   assert.deepEqual(media.select(21000, 30), []);
 });
+
+import { snapshotQueue } from "./src/snapshotQueue.ts";
+
+test("整库保存只写入正在处理和最新的快照，关闭等待最后一次确认", async () => {
+  const writes = [];
+  const complete = [];
+  const states = [];
+  const queue = snapshotQueue(
+    (value) => new Promise((resolve) => {
+      writes.push(value);
+      complete.push(resolve);
+    }),
+    () => states.push("saved"),
+    () => states.push("failed"),
+  );
+  queue.push({ notes: ["图文"] });
+  await Promise.resolve();
+  const closing = queue.pending;
+  queue.push({ notes: ["图文", "练习"] });
+  const latest = { notes: ["图文", "练习"], logs: [1] };
+  queue.push(latest);
+  assert.equal(queue.pending, closing);
+  assert.equal(writes.length, 1);
+  complete.shift()();
+  await Promise.resolve();
+  assert.equal(writes[1], latest);
+  assert.deepEqual(states, []);
+  assert.equal(queue.pending, closing);
+  complete.shift()();
+  await closing;
+  assert.equal(queue.pending, undefined);
+  assert.deepEqual(states, ["saved"]);
+  queue.push({ notes: ["新笔记"] });
+  await Promise.resolve();
+  complete.shift()();
+  await queue.pending;
+  assert.deepEqual(states, ["saved", "saved"]);
+});
+
+test("存储拒绝旧版本后停止写入，保留失败状态并释放等待退出的调用", async () => {
+  let fail;
+  const states = [];
+  const queue = snapshotQueue(
+    ({ revision }) => new Promise((_, reject) => {
+      states.push(revision);
+      fail = reject;
+    }),
+    () => states.push("saved"),
+    (error) => states.push(error.message),
+  );
+  queue.push({ revision: 7 });
+  await Promise.resolve();
+  queue.push({ revision: 8 });
+  fail(new Error("版本冲突"));
+  await queue.pending;
+  assert.equal(queue.blocked, true);
+  queue.push({ revision: 9 });
+  assert.equal(queue.pending, undefined);
+  assert.deepEqual(states, [7, "版本冲突"]);
+});
