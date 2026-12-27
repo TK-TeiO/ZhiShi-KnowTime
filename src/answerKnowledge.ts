@@ -225,10 +225,23 @@ function plainLines(text: string) {
   return scanLines(text.slice(0, 36000), true).lines;
 }
 
-function parseKnowledge(json: string): Knowledge | undefined {
+function parseKnowledge(
+  json: string,
+): { knowledge?: Knowledge; memory?: unknown } | undefined {
   if (json.length > 2048) return;
   try {
     const data = JSON.parse(json);
+    const memory = data?.memory;
+    if (memory !== undefined) delete data.memory;
+    if (
+      memory !== undefined &&
+      Array.isArray(data.tags) &&
+      !data.tags.length &&
+      Array.isArray(data.points) &&
+      !data.points.length &&
+      Object.keys(data).length === 2
+    )
+      return { memory };
     const valid = (s: unknown, limit: number): s is string =>
       typeof s === "string" &&
       !!s.trim() &&
@@ -256,7 +269,7 @@ function parseKnowledge(json: string): Knowledge | undefined {
       ...new Set<string>(data.points.map((s: string) => s.trim())),
     ];
     if (tags.includes("标签") || points.includes("要点。")) return;
-    return { tags, points, source: "ai" };
+    return { knowledge: { tags, points, source: "ai" }, memory };
   } catch {
     return;
   }
@@ -268,7 +281,8 @@ export function readKnowledge(
   question: string,
   reply: string,
   marker?: string,
-) {
+  allowMemory = false,
+): { text: string; knowledge: Knowledge | undefined; memory?: unknown } {
   if (!marker) return { text: reply, knowledge: undefined };
   let text = reply;
   const trimmed = reply.trimEnd();
@@ -282,8 +296,15 @@ export function readKnowledge(
     const body = trimmed.slice(0, start).replace(/\r?\n$/, "");
     if (!scanLines(body).fence) {
       text = body;
-      const knowledge = parseKnowledge(last.slice(marker.length + 1));
-      if (knowledge) return { text, knowledge };
+      const parsed = parseKnowledge(last.slice(marker.length + 1));
+      if (parsed)
+        return {
+          text,
+          knowledge: parsed.knowledge ?? localKnowledge(question, text),
+          ...(allowMemory && parsed.memory !== undefined
+            ? { memory: parsed.memory }
+            : {}),
+        };
     }
   }
   return { text, knowledge: localKnowledge(question, text) };

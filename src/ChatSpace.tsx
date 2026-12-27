@@ -170,9 +170,19 @@ export function ChatSpace({
     current,
     focus !== undefined,
   );
+  const personal =
+    profile?.enabled &&
+    !paused &&
+    !draft.externalText &&
+    !draft.skipProfile &&
+    !image &&
+    !share &&
+    includeHistory
+      ? profile.guide(q)
+      : undefined;
   const plan = useMemo(
-    () => buildPrompt(chats.turns, q, reference, includeHistory),
-    [chats.turns, q, reference, includeHistory],
+    () => buildPrompt(chats.turns, q, reference, includeHistory, personal),
+    [chats.turns, q, reference, includeHistory, personal],
   );
   const omitted = messages.length - plan.count;
   const noNoteContext =
@@ -469,17 +479,17 @@ export function ChatSpace({
           {profile?.enabled && (
             <button
               className="chat-private"
-              aria-pressed={paused}
-              aria-label="本对话不计入特征"
+              aria-pressed={!paused}
+              aria-label="本对话的 AI 记忆"
               title={
                 paused
-                  ? "本对话已暂停记录特征，点击恢复"
-                  : "本对话会记录已授权的特征，点击暂停"
+                  ? "本对话不使用和更新记忆，点击恢复"
+                  : "本对话启用本机记忆，用于个性化回答。点击暂停"
               }
               onClick={() => profile.toggle(current.id)}
             >
               {paused ? <ShieldOff /> : <Shield />}
-              <span>本对话不计入特征</span>
+              <span>{paused ? "记忆已暂停" : "AI 记忆"}</span>
               <i aria-hidden="true" />
             </button>
           )}
@@ -842,7 +852,7 @@ export function ChatSpace({
                                 " 条"
                               : "带上当前会话 " + plan.count + " 条历史"}
                       {profile?.enabled && draft.skipProfile && !paused && (
-                        <span> · 本次不计入特征</span>
+                        <span> · 本次不用记忆</span>
                       )}
                       <ChevronDown />
                     </button>
@@ -896,7 +906,7 @@ export function ChatSpace({
                     </button>
                     {profile?.enabled && !paused && (
                       <button
-                        aria-label="本次不计入特征"
+                        aria-label="本次不用记忆"
                         aria-pressed={draft.skipProfile}
                         onClick={() => {
                           edit({ skipProfile: !draft.skipProfile });
@@ -904,8 +914,8 @@ export function ChatSpace({
                           focusInput();
                         }}
                       >
-                        本次不计入特征
-                        <span>仅跳过本轮记录，发送范围不变</span>
+                        本次不用记忆
+                        <span>本轮不使用或更新记忆，发送范围不变</span>
                       </button>
                     )}
                   </div>

@@ -87,6 +87,7 @@ import {
 import { Services } from "./Services";
 import { defaultService, type ServiceConfig } from "./serviceConfig";
 import { petProvider } from "./liveProvider";
+import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
@@ -234,6 +235,8 @@ function App({ initial }: { initial: Data }) {
     unsavedNote = useRef(false),
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
+    [settingsPage, selectSettings] = useState(0),
+    [settingsCompact, compactSettings] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
     [key, secret] = useState(""),
@@ -261,7 +264,16 @@ function App({ initial }: { initial: Data }) {
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
   const sideOpen =
-    page === 1 ? !chatHidden : page === notesPage ? !notesHidden : drawer;
+    page === 3
+      ? !settingsCompact
+      : page === 1
+        ? !chatHidden
+        : page === notesPage
+          ? !notesHidden
+          : drawer;
+  React.useLayoutEffect(() => {
+    if (page === 3) document.querySelector("main")?.scrollTo(0, 0);
+  }, [page, settingsPage]);
   function go(next: number, after?: () => void) {
     const enter = () => {
       setPage(next);
@@ -774,7 +786,7 @@ function App({ initial }: { initial: Data }) {
     [d.petService, petKey],
   );
   function configurePet() {
-    go(3);
+    go(3, () => selectSettings(2));
     expand(false);
     requestAnimationFrame(() => {
       document
@@ -810,11 +822,13 @@ function App({ initial }: { initial: Data }) {
         <button
           className="sideToggle"
           onClick={() =>
-            page === 1
-              ? hideLibrary(!chatHidden)
-              : page === notesPage
-                ? hideDirectory(!notesHidden)
-                : expand(!drawer)
+            page === 3
+              ? compactSettings(!settingsCompact)
+              : page === 1
+                ? hideLibrary(!chatHidden)
+                : page === notesPage
+                  ? hideDirectory(!notesHidden)
+                  : expand(!drawer)
           }
           aria-label={sideOpen ? "收起侧栏" : "展开侧栏"}
           aria-expanded={sideOpen}
@@ -864,7 +878,14 @@ function App({ initial }: { initial: Data }) {
         </div>
       </div>
       <div className="workspace">
-        {drawer && page !== 1 && page !== notesPage && (
+        {page === 3 && (
+          <SettingsNavigation
+            active={settingsPage}
+            compact={settingsCompact}
+            select={selectSettings}
+          />
+        )}
+        {drawer && page !== 3 && page !== 1 && page !== notesPage && (
           <aside className="shortcuts">
             <h2>
               <CalendarDays />
@@ -1250,44 +1271,52 @@ function App({ initial }: { initial: Data }) {
             </div>
           )}
           {page === 3 && (
-            <div className="review">
-              <Appearance d={d} patch={patch} />
-              <StudySettings prefs={d.study} update={updateStudy} />
-              <TraitsSettings traits={traits} />
-              <CompanionSettings
-                d={d}
-                patch={patch}
-                awake={pet}
-                resetPosition={
-                  native
-                    ? () => channel.postMessage("reset-position")
-                    : undefined
-                }
-                wake={() => togglePet(!pet)}
-                choose={() => choosePet(true)}
-              />
-              <Services {...services} settings />
-              <Services
-                settings
-                scope="pet"
-                d={petConfig}
-                busy={liveActive}
-                patch={(fields: Partial<ServiceConfig>) => {
-                  patch({
-                    petService: {
-                      ...(ref.current.petService ?? defaultService()),
-                      ...fields,
-                    },
-                  });
-                }}
-                token={petKey}
-                setToken={setPetKey}
-                clearError={() => {}}
-              />
-              <StorageSettings
-                ready={readyForMigration}
-                download={() => download(d)}
-              />
+            <div className="review settings-page">
+              <div className="review" hidden={settingsPage !== 0}>
+                <Appearance d={d} patch={patch} />
+                <StudySettings prefs={d.study} update={updateStudy} />
+              </div>
+              <div className="review" hidden={settingsPage !== 2}>
+                <CompanionSettings
+                  d={d}
+                  patch={patch}
+                  awake={pet}
+                  resetPosition={
+                    native
+                      ? () => channel.postMessage("reset-position")
+                      : undefined
+                  }
+                  wake={() => togglePet(!pet)}
+                  choose={() => choosePet(true)}
+                />
+                <Services
+                  settings
+                  scope="pet"
+                  d={petConfig}
+                  busy={liveActive}
+                  patch={(fields: Partial<ServiceConfig>) => {
+                    patch({
+                      petService: {
+                        ...(ref.current.petService ?? defaultService()),
+                        ...fields,
+                      },
+                    });
+                  }}
+                  token={petKey}
+                  setToken={setPetKey}
+                  clearError={() => {}}
+                />
+              </div>
+              <div hidden={settingsPage !== 1}>
+                <Services {...services} settings />
+              </div>
+              {settingsPage === 3 && <TraitsSettings traits={traits} />}
+              {settingsPage === 4 && (
+                <StorageSettings
+                  ready={readyForMigration}
+                  download={() => download(d)}
+                />
+              )}
             </div>
           )}
         </main>

@@ -241,7 +241,7 @@ export function StorageSettings({
         </button>
       </header>
       <small>
-        备份包含问答原文、笔记、标签和题图，可能有个人信息，请妥善保管。独立的个人特征记录不会随备份导出。
+        备份包含问答原文、笔记、标签和题图，可能有个人信息，请妥善保管。独立保存的 AI 记忆不会随备份导出。
       </small>
       {native ? (
         <>

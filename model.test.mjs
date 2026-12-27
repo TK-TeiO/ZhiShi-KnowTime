@@ -2122,3 +2122,165 @@ test("通用演示保留首尾步骤和快照，知识问答按需要提示展�
   assert.match(buildPrompt([], "如何观察变化", "").prompt, /完整快照/);
   assert.doesNotMatch(buildPrompt([], "整理成笔记", "").prompt, /完整快照/);
 });
+
+import { initialTraits } from "./src/traits.ts";
+import {
+  memoryGuide,
+  extractSignals,
+  memoryEligible,
+  readSignals,
+  unified,
+} from "./src/memory.ts";
+test("新记忆默认打开，撤回后保持关闭，旧版选择不扩大", () => {
+  const current = initialTraits(null, 0);
+  assert(unified(current.allowed));
+  assert.equal(current.allowed.includes("profile"), false);
+  assert.deepEqual(initialTraits(null, 12), emptyTraits());
+  const partial = { ...emptyTraits(), allowed: ["study"], paused: true };
+  assert.deepEqual(initialTraits(partial, 3), partial);
+  assert.throws(() => initialTraits({ bad: true }, 3));
+  const restricted = { ...partial, paused: false };
+  assert.equal(
+    appendQuestion(
+      restricted,
+      restricted.allowed,
+      "chat",
+      "origin",
+      "2026-12-27",
+      "讲讲地球科学",
+      { topics: ["地球科学"], style: [] },
+    ),
+    restricted,
+  );
+});
+test("AI 记忆字段与问答、笔记元数据分离，识别本轮专有标记", () => {
+  const q = "我喜欢先给结论，再举例介绍地球科学";
+  const plan = buildPrompt([], q, "", true, "");
+  assert(plan.usesMemory);
+  const reply =
+    "答复\n" +
+    plan.knowledgeMarker +
+    " " +
+    JSON.stringify({
+      tags: ["物理"],
+      points: ["观察现象。"],
+      memory: {
+        topics: ["地球科学", "未知领域"],
+        style: ["先结论", "详细", "举例"],
+      },
+    });
+  const result = readKnowledge(q, reply, plan.knowledgeMarker, true);
+  const signals = extractSignals(q, result.memory);
+  assert.deepEqual(signals, {
+    topics: ["地球科学"],
+    style: ["先结论", "举例"],
+  });
+  assert.equal(result.text, "答复");
+  assert.deepEqual(result.knowledge, {
+    tags: ["物理"],
+    points: ["观察现象。"],
+    source: "ai",
+  });
+  assert.equal(readKnowledge(q, reply, plan.knowledgeMarker).memory, undefined);
+  assert.equal(readKnowledge(q, reply, "fake-marker", true).memory, undefined);
+  assert.equal(
+    readKnowledge(q, "~~~json\n" + reply, plan.knowledgeMarker, true).memory,
+    undefined,
+  );
+  const only = readKnowledge(
+    q,
+    "回答\n" +
+      plan.knowledgeMarker +
+      ' {"tags":[],"points":[],"memory":{"style":["举例"],"topics":[]}}',
+    plan.knowledgeMarker,
+    true,
+  );
+  assert.equal(only.text, "回答");
+  assert.deepEqual(only.memory.style, ["举例"]);
+});
+test("默认记忆不保存秘密、代问、虚构细节或模型自行添加的内容", () => {
+  for (const q of [
+    "替人问地球科学",
+    "朋友喜欢举例",
+    "这是密码，请用表格说明",
+    "我说过不要记录地球科学",
+    "翻译：我喜欢举例",
+    "假如我住在北京",
+    "粘贴以下资料",
+    "我喜欢举例\n课题",
+  ]) {
+    assert.equal(memoryEligible(q), false);
+    assert.equal(
+      extractSignals(q, { style: ["举例"], topics: ["地球科学"] }),
+      undefined,
+    );
+  }
+  assert.equal(
+    extractSignals("解释一种现象", { topics: ["虚构主题"], style: ["自测"] }),
+    undefined,
+  );
+  assert.equal(readSignals({ style: ["<src>"], topics: [] }), undefined);
+  assert.equal(extractSignals("这次只用表格", { style: ["表格"] }), undefined);
+  assert.equal(extractSignals("什么是表格", undefined), undefined);
+  assert.deepEqual(
+    extractSignals("能讲讲天文摄影吗", undefined, ["天文摄影", "未知标签"]),
+    { topics: ["天文摄影"], style: [] },
+  );
+});
+test("改变讲解偏好会覆盖旧建议，删除原提问后重算，模型仅接收固定措辞", () => {
+  const original = initialTraits(null, 0);
+  const add = (d, id, q) =>
+    appendQuestion(
+      d,
+      d.allowed,
+      "thread",
+      id,
+      "2026-12-27",
+      q,
+      extractSignals(q, undefined, ["天文摄影"]),
+    );
+  const first = add(original, "one", "我喜欢详细举例说明天文摄影");
+  const second = add(first, "two", "我希望以后简洁，不再举例");
+  const snapshot = readTraits(JSON.parse(JSON.stringify(second)));
+  assert.equal(snapshot.events.length, 2);
+  const guide = memoryGuide(snapshot.events, "什么是月食");
+  assert.match(guide, /简明作答/);
+  assert.doesNotMatch(guide, /细节|具体例子|天文摄影|one|two/);
+  const cleared = retainSources(
+    snapshot,
+    {
+      threads: [
+        { id: "thread", messages: [{ role: "user", originId: "one" }] },
+      ],
+    },
+    "2026-12-01",
+    "2026-12-28",
+  );
+  assert.match(memoryGuide(cleared.events, "月食"), /细节.*具体例子/);
+  assert.equal(memoryGuide(cleared.events, "这次不要详细解释"), "");
+  assert.equal(
+    retainSources(snapshot, { threads: [] }, "2026-12-01", "2026-12-28").events
+      .length,
+    0,
+  );
+  assert.equal(JSON.stringify(snapshot).includes("我喜欢"), false);
+});
+test("记忆不占用必要历史，不带入资料分享、临时请求与整理指令", () => {
+  for (const [q, ref, use] of [
+    ["请整理成笔记", "", true],
+    ["做计划", "资料", true],
+    ["解释下", "", false],
+  ]) {
+    const plan = buildPrompt([], q, ref, use, "私有提示测试");
+    assert(!plan.usesMemory);
+    assert(!plan.prompt.includes("私有提示测试"));
+  }
+  const past = contextTurns([
+    { role: "user", text: "原题" },
+    { role: "assistant", text: "答案" },
+  ]);
+  const plan = buildPrompt(past, "继续", "", true, "x".repeat(150000));
+  assert.equal(plan.count, 2);
+  assert(!plan.usesMemory);
+  assert(Buffer.byteLength(plan.prompt) <= 150000);
+});

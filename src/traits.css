@@ -1,113 +1,113 @@
-.review .zs-traits > header,
-.zs-trait-line,
-.zs-trait-actions {
+.review .zs-traits {
+  padding: clamp(18px, 3cqi, 34px);
+}
+.zs-traits > header,
+.zs-traits > footer,
+.privacy-legacy {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
+  gap: 14px;
 }
-
-.zs-traits small {
-  display: block;
+.zs-traits > header > div,
+.zs-traits > footer > div,
+.privacy-legacy small {
+  flex: 1;
 }
-
-.zs-traits button {
-  padding: 5px 9px;
-  font-size: 13px;
-}
-
-.zs-traits .zs-trait-line {
-  justify-content: space-between;
-  padding: 9px 0;
-}
-
-.zs-trait-line + .zs-trait-line,
-.zs-trait-box {
-  border-top: 1px solid var(--edge);
-}
-
-.zs-traits .zs-trait-box {
-  margin-top: 14px;
-  padding-top: 12px;
-}
-
-.zs-traits .zs-trait-line select {
-  padding: 5px 9px;
-  width: auto;
-  max-width: 100%;
-  font-size: 13px;
-}
-
-.zs-traits h3 {
-  margin: 0 0 4px;
-  font-size: 15px;
-}
-
-.zs-traits h4 {
-  margin: 14px 0 2px;
-  font-size: 14px;
-}
-
-.zs-trait-help {
-  margin-top: 10px;
-}
-
-.zs-trait-group .zs-trait-line {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.zs-trait-group summary:focus-visible {
-  outline: 2px solid var(--green);
-  outline-offset: 2px;
-}
-
-.zs-traits .zs-trait-state {
-  padding: 3px 9px;
-  border-radius: 8px;
+.zs-traits .privacy-emblem {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
   color: var(--green);
   background: var(--mint);
-  font-size: 13px;
 }
-
-.review .zs-traits label.autoPet {
-  font-size: 14px;
+.zs-traits .privacy-emblem svg {
+  height: 23px;
+  width: 23px;
+}
+.zs-traits h2 {
+  font-size: 18px;
   margin: 0;
 }
-
-.zs-trait-group {
-  margin-top: 10px;
-  padding: 5px 14px;
-  border-radius: 12px;
-  background: var(--soft, #f7f9f6);
-}
-
-.zs-trait-group details {
-  width: 100%;
-}
-
-.zs-trait-group summary {
-  cursor: pointer;
+.zs-traits small {
+  display: block;
+  line-height: 1.65;
+  color: var(--muted);
   font-size: 13px;
+  margin-top: 3px;
+}
+.zs-traits b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.review .zs-traits p {
+  font-size: 14px;
+  line-height: 1.9;
+  margin: 19px 0 20px;
+  color: var(--ink);
+}
+.zs-traits button[role="switch"] {
+  width: 44px;
+  height: 25px;
+  min-height: 0;
+  padding: 3px;
+  border-radius: 100px;
+  background: var(--muted);
+  display: block;
+  flex: none;
+}
+.zs-traits button[role="switch"][aria-checked="true"] {
+  background: var(--green);
+}
+.zs-traits button[role="switch"] i {
+  display: block;
+  background: var(--surface);
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+  box-shadow: 0 1px 3px #0002;
+}
+.zs-traits button[role="switch"][aria-checked="true"] i {
+  transform: translateX(19px);
+}
+.privacy-details {
+  display: grid;
+  border-radius: 14px;
+  background: var(--soft);
+  gap: 18px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.privacy-details > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.privacy-details svg {
+  height: 17px;
+  width: 17px;
+  flex: none;
   color: var(--green);
-  width: fit-content;
+  margin-top: 3px;
 }
-
-.zs-trait-sources {
-  margin-top: 8px;
-  max-height: 180px;
-  overflow: auto;
-  padding: 0 10px;
-  background: var(--surface, white);
-  border-radius: 9px;
+.zs-traits > footer {
+  border-top: 1px solid var(--edge);
+  margin-top: 22px;
+  padding-top: 20px;
 }
-
-.zs-trait-sources button {
-  font-size: 12px;
+.zs-traits > footer .danger {
+  font-size: 13px;
+  flex: none;
+  background: color-mix(in srgb, #dc4b42 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, #dc4b42 14%, var(--surface));
+  padding: 8px 13px;
 }
-
-.zs-trait-kicker {
-  color: var(--green);
-  font-size: 12px;
-  margin-right: 8px;
+.zs-traits > footer .danger:hover {
+  background: color-mix(in srgb, #dc4b42 15%, var(--surface));
+}
+.zs-traits > footer svg {
+  width: 15px;
+  height: 15px;
 }

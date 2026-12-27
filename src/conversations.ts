@@ -1,3 +1,4 @@
+import { memoryInstruction } from "./memory.ts";
 import type { Knowledge } from "./answerKnowledge";
 
 // 旧版的 messages 只有一条时间线，没有足够的信息还原会话边界。
@@ -183,6 +184,7 @@ export function buildPrompt(
   question: string,
   reference: string,
   includeHistory = true,
+  personal?: string,
 ) {
   const action = studyIntent(question);
   // 本次请求独有的标记，防止历史、提问中的示例被识别为模型建议。
@@ -212,7 +214,16 @@ export function buildPrompt(
   const visual = !action && remaining >= bytes(visualHint) ? visualHint : "";
   const hint =
     remaining >= bytes(visual) + bytes(knowledgeHint) ? knowledgeHint : "";
+  const style =
+    !action && personal !== undefined && includeHistory && !reference && hint
+      ? "\n" + personal + memoryInstruction + "\n"
+      : "";
+  const memory =
+    style && remaining >= bytes(visual) + bytes(hint) + bytes(style)
+      ? style
+      : "";
   return {
+    usesMemory: !!memory,
     knowledgeMarker,
     action: action === "note" && !includeHistory ? undefined : action,
     noteOmitted:
@@ -227,7 +238,13 @@ export function buildPrompt(
     prompt:
       remaining < 0
         ? ""
-        : prefix + visual + hint + context + parts.reverse().join("") + suffix,
+        : prefix +
+          visual +
+          memory +
+          hint +
+          context +
+          parts.reverse().join("") +
+          suffix,
     count,
     tooLarge: remaining < 0,
   };

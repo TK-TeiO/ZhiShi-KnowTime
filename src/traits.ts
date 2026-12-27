@@ -1,3 +1,4 @@
+import { defaults, readSignals, unified, type Signals } from "./memory.ts";
 import type { ChatBook } from "./conversations";
 import type { Log } from "./model";
 
@@ -44,6 +45,7 @@ export type Evidence = {
   origin: string;
   day: string;
   items: Fact[];
+  memory?: Signals;
 };
 export type Confirmed = Fact & {
   day: string;
@@ -286,6 +288,7 @@ export function appendQuestion(
   origin: string,
   day: string,
   question: string,
+  memory?: Signals,
 ): Traits {
   if (
     d.paused ||
@@ -296,10 +299,12 @@ export function appendQuestion(
     d.events.some((event) => event.origin === origin)
   )
     return d;
-  if (!question.trim() || question.length > 200) return d;
+  const signals =
+    unified(allowed) && unified(d.allowed) ? readSignals(memory) : undefined;
+  if (!question.trim() || question.length > (signals ? 800 : 200)) return d;
   const text = question.normalize("NFKC").replace(/[ \t]+/g, " ");
   if (
-    /[\r\n<>「」『』“”"'‘’\x60【】]|https?:|举例|例如|转述|引用|原文|粘贴|翻译|下文|以下|假[设如使]|如果|要是|假装|若是|替人|帮人|代问|朋友|同事|同学|室友|家人说|亲戚|同桌|别人|(?<!吉)他|她|我(?:妈妈?|爸爸?|哥哥?|姐姐?|弟弟?|妹妹?|的家人)|[\w]@|\d{7}/.test(
+    /[\r\n<>「」『』“”"'‘’\x60【】]|https?:|举例(?:来说|说我|[：:])|例如|比如我|转述|引用|原文|粘贴|翻译|下文|以下|假[设如使]|如果|要是|假装|若是|替人|帮人|代问|朋友|同事|同学|室友|家人说|亲戚|同桌|别人|(?<!吉)他|她|我(?:妈妈?|爸爸?|哥哥?|姐姐?|弟弟?|妹妹?|的家人)|[\w]@|\d{7}/.test(
       text,
     )
   )
@@ -342,8 +347,14 @@ export function appendQuestion(
       if (!facts.some((v) => v.field === f.field && v.value !== f.value))
         add(f);
   }
-  if (!items.length || items.length > 12) return d;
-  return { ...d, events: [...d.events, { thread, origin, day, items }] };
+  if ((!items.length && !signals) || items.length > 12) return d;
+  return {
+    ...d,
+    events: [
+      ...d.events,
+      { thread, origin, day, items, ...(signals ? { memory: signals } : {}) },
+    ].slice(-1200),
+  };
 }
 
 export function matches(a: Fact, b: Fact) {
@@ -359,7 +370,7 @@ export function removeFacts(
       ...e,
       items: e.items.filter((item) => !remove(item, e)),
     }))
-    .filter((e) => e.items.length);
+    .filter((e) => e.items.length || e.memory);
   return { ...d, events };
 }
 
@@ -367,7 +378,12 @@ export function clearScope(d: Traits, key: Scope, revoke: boolean): Traits {
   const allowed = d.allowed.filter((v) => !revoke || v !== key);
   if (!allowed.length) return emptyTraits();
   return {
-    ...removeFacts(d, (item) => scopeOf[item.field] === key),
+    ...removeFacts(
+      defaults.includes(key)
+        ? { ...d, events: d.events.map(({ memory, ...e }) => e) }
+        : d,
+      (item) => scopeOf[item.field] === key,
+    ),
     allowed,
     excluded: allowed.some((s) => s !== "focus") ? d.excluded : [],
     ignored: revoke
@@ -408,6 +424,13 @@ export function retainSources(
   )
     return d;
   return { ...d, excluded, events };
+}
+
+export function initialTraits(body: unknown, revision: number): Traits {
+  // 空快照带历史版本号表示已撤回。任何已有选择（包括暂停、部分授权）都优先于新默认值。
+  return body === null && revision === 0
+    ? { ...emptyTraits(), allowed: [...defaults] }
+    : readTraits(body);
 }
 
 export function observations(events: Evidence[]) {
@@ -469,18 +492,26 @@ export function readTraits(body: unknown): Traits {
     return { field, value };
   };
   const seen = new Set<string>();
-  const events = d.events.map(({ thread, origin, day, items }) => {
+  const events = d.events.map(({ thread, origin, day, items, memory }) => {
+    const saved = readSignals(memory);
+    valid(memory === undefined || (!!saved && unified(d.allowed)));
     valid(
       validId(thread) &&
         validId(origin) &&
         !seen.has(origin) &&
         validDay(day) &&
         Array.isArray(items) &&
-        items.length > 0 &&
+        (items.length > 0 || !!saved) &&
         items.length <= 12,
     );
     seen.add(origin);
-    return { thread, origin, day, items: items.map(fact) };
+    return {
+      thread,
+      origin,
+      day,
+      items: items.map(fact),
+      ...(saved ? { memory: saved } : {}),
+    };
   });
   const confirmed = d.confirmed.map(({ field, value, day, source, status }) => {
     valid(

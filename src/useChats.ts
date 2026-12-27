@@ -39,9 +39,17 @@ type Profile = {
   enabled: boolean;
   paused: (threadId: string) => boolean;
   toggle: (threadId: string) => void;
+  guide: (question: string) => string | undefined;
   capture: (
     threadId: string,
-  ) => ((originId: string, question: string) => void) | undefined;
+  ) =>
+    | ((
+        originId: string,
+        question: string,
+        memory: unknown,
+        tags: string[],
+      ) => void)
+    | undefined;
 };
 
 type Draft = {
@@ -260,6 +268,9 @@ export function useChats(
       if (
         profile?.enabled &&
         !draft.externalText &&
+        !draft.image &&
+        !draft.shareUntil &&
+        draft.includeHistory &&
         !draft.skipProfile &&
         !profile.paused(id) &&
         !studyIntent(draft.q)
@@ -302,10 +313,11 @@ export function useChats(
         image: draft.image,
       });
       if (!reply.trim()) throw Error("返回内容为空");
-      const { text, knowledge } = readKnowledge(
+      const { text, knowledge, memory } = readKnowledge(
         question.text,
         reply,
         plan.knowledgeMarker,
+        plan.usesMemory && !!capture,
       );
       if (!text.trim()) throw Error("返回内容为空");
       if (draft.image) rememberPicture(question, draft.image);
@@ -330,7 +342,12 @@ export function useChats(
         updated: at,
       });
       try {
-        capture?.(originId, question.text);
+        capture?.(
+          originId,
+          question.text,
+          memory,
+          knowledge?.source === "ai" ? knowledge.tags : [],
+        );
       } catch {
         // 记录失败不能回滚已经完成的回答，也不另存原文。
       }
