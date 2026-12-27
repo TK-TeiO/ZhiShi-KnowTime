@@ -401,13 +401,19 @@ function App({ initial }: { initial: Data }) {
         ?.scrollIntoView({ block: "start" }),
     );
   }
-  async function removeEntry(n: Entry) {
+  async function removeEntry(n: Entry, dirty = false) {
+    const isNote = n.kind === "知识笔记";
     if (
       await ask({
-        title: "删除这篇记录？",
-        subject: n.kind,
+        title: isNote ? "删除这篇笔记？" : "删除这篇记录？",
+        subject: isNote
+          ? n.document?.title || n.question || n.text.slice(0, 60)
+          : n.kind,
         detail: n.day,
-        message: "删除后无法恢复这篇记录，专注计时和原对话会保留。",
+        message: isNote
+          ? (dirty ? "未保存的修改也将丢失。" : "") +
+            "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。"
+          : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: "删除记录",
         danger: true,
       })
@@ -1184,6 +1190,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              chat={d.chat}
               rules={d.filingRules}
               onRules={(filingRules) => patch({ filingRules })}
               notes={d.notes}

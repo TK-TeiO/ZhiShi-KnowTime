@@ -8,6 +8,8 @@ import {
 import {
   BookOpen,
   ArrowLeft,
+  CirclePlay,
+  Download,
   Link2,
   Images,
   ChevronLeft,
@@ -21,6 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { native, uid, type Entry } from "./model";
+import { DemoDeck, NoteEditor } from "./NoteBlocks";
+import { demoIndex, recoverableDemos } from "./noteFormat";
+import { exportNotebookFile } from "./NoteFiles";
 import { StudyContent } from "./StudyContent";
 import { noteMatches } from "./noteSearch";
 import { buildNoteTree, sectionPath } from "./noteTree";
@@ -59,8 +64,9 @@ type ReaderProps = {
   query?: string;
   close: () => void;
   save: (n: Entry, stayOpen?: boolean) => void;
-  remove: (n: Entry) => void;
+  remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    chat: import("./conversations").ChatBook;
     onVisit: (id: string) => void;
     canOpen: (n: Entry) => boolean;
     onSource: (n: Entry) => void;
@@ -107,6 +113,8 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
       />
     );
 
+  const canReturn = (v: Visit) =>
+    !v.id || library.books.has(v.id) || notes.some((n) => n.id === v.id);
   const active = library.books.get(visit.id) ?? draft ?? props.note;
   return (
     <ReaderView
@@ -116,10 +124,12 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
       library={library}
       sections={sections}
       visit={visit}
-      canGoBack={trail.length > 1}
+      canGoBack={trail.slice(0, -1).some(canReturn)}
       go={(from, to) =>
         setTrail((old) =>
-          to ? [...old.slice(0, -1), from, to] : old.slice(0, -1),
+          to
+            ? [...old.slice(0, -1), from, to]
+            : old.slice(0, -1).filter(canReturn),
         )
       }
     />
@@ -148,7 +158,9 @@ function ReaderView({
   go: (from: Visit, to?: Visit) => void;
 }) {
   const query = visit.query ?? "";
-  const [panel, setPanel] = useState<"links" | "pictures">();
+  const [panel, setPanel] = useState<
+    "links" | "pictures" | "demos" | "repair"
+  >();
   const pageTop = useRef(visit.top ?? 0);
   const [originalLinks] = useState(() => validLinks(note.document!));
   const [links, setLinks] = useState(originalLinks);
@@ -200,7 +212,26 @@ function ReaderView({
   const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const [editing, edit] = useState(!!inline && !note.id);
+  const imported = !!inline && !note.id && !!note.text;
+  const [editing, edit] = useState(!!inline && !note.id && !imported);
+  const { demos, marked, extra } = useMemo(
+    () => demoIndex(text, doc.pages),
+    [text, doc.pages],
+  );
+  const recovered = useMemo(
+    () =>
+      note.id && note.source && inline?.chat
+        ? recoverableDemos(note, inline.chat).map((c) => ({
+            ...c,
+            pages: [-1],
+          }))
+        : [],
+    [note, inline?.chat],
+  );
+  function restoreDemos() {
+    setText([...recovered.map((c) => c.fence), text].join("\n\n"));
+    jump(-1);
+  }
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
@@ -465,11 +496,13 @@ function ReaderView({
         {!inline && <NotebookPen />}
         {(!inline || !note.id || page || panel) && (
           <b className="ks-caption" title={doc.title}>
-            {page || panel
-              ? doc.title.trim() || "知时笔记"
-              : inline
-                ? "新建笔记"
-                : "知时笔记"}
+            {imported
+              ? "导入预览"
+              : page || panel
+                ? doc.title.trim() || "知时笔记"
+                : inline
+                  ? "新建笔记"
+                  : "知时笔记"}
           </b>
         )}
         <span className="ks-day">{note.day}</span>
@@ -485,6 +518,18 @@ function ReaderView({
           ) : (
             <small>原对话已失效</small>
           ))}
+        {!!demos.length && (
+          <button
+            className="kn-demos"
+            onClick={() => showPanel("demos")}
+            aria-pressed={panel === "demos"}
+            aria-label="交互演示"
+            title="查看整篇笔记中的所有演示"
+          >
+            <CirclePlay />
+            交互演示<small>{demos.length}</small>
+          </button>
+        )}
         {pictureCount > 0 && (
           <button
             onClick={() => showPanel("pictures")}
@@ -523,6 +568,17 @@ function ReaderView({
           {editing ? <BookOpen /> : <PenLine />}
           {editing ? "阅读" : "编辑"}
         </button>
+        {note.id && (
+          <button
+            className="kn-delete"
+            title="删除笔记"
+            aria-label="删除笔记"
+            onClick={() => remove(note, changed)}
+          >
+            <Trash2 />
+            删除
+          </button>
+        )}
         {!inline && (
           <button
             onClick={() => void cancel(true)}
@@ -546,7 +602,9 @@ function ReaderView({
                 <option value={-1}>核心笔记</option>
                 {doc.pages.map((p, i) => (
                   <option key={i} value={i}>
-                    问答 {i + 1} · {p.question.slice(0, 60)}
+                    问答 {i + 1}
+                    {marked.has(i) ? " · ▶ 演示" : ""} ·{" "}
+                    {p.question.slice(0, 60)}
                   </option>
                 ))}
               </select>
@@ -576,6 +634,7 @@ function ReaderView({
                 <small>{String(i + 1).padStart(2, "0")}</small>
                 <span>{p.question}</span>
                 {linkedPages.has(i) && <Link2 aria-label="有关联页" />}
+                {marked.has(i) && <CirclePlay aria-label="含交互演示" />}
                 {p.picture && !hidden.includes(i) && <Image />}
               </button>
             ))}
@@ -606,7 +665,37 @@ function ReaderView({
             close={() => showPanel()}
           />
         )}
+        {panel === "repair" && (
+          <div className="ks-paper ks-panel">
+            <p className="ks-muted">
+              仅补回下列 {recovered.length}{" "}
+              个演示，不改动原有正文和问答。保存修改后才会写入笔记。
+            </p>
+            <DemoDeck
+              demos={recovered}
+              back={() => showPanel()}
+              jump={jump}
+              repair={restoreDemos}
+            />
+          </div>
+        )}
+        {panel === "demos" && (
+          <div className="ks-paper ks-panel">
+            <DemoDeck demos={demos} back={() => showPanel()} jump={jump} />
+          </div>
+        )}
         <div className="ks-paper" ref={body} hidden={!!panel}>
+          {!!recovered.length && !changed && !editing && (
+            <div className="ks-scope">
+              <span>原对话中还有 {recovered.length} 个演示未收录。</span>
+              <button onClick={() => showPanel("repair")}>预览并补回</button>
+            </div>
+          )}
+          {imported && (
+            <div className="ks-scope">
+              <span>导入预览 · 保存后将新增一篇笔记，不会覆盖已有内容。</span>
+            </div>
+          )}
           {hits.length > 0 && (
             <div className="ks-scope ks-find">
               <span role="status">
@@ -691,14 +780,17 @@ function ReaderView({
                 <p className="ks-muted">这次提问附过图片，原图已不可用。</p>
               )}
               {editing ? (
-                <textarea
-                  aria-label="解答"
+                <NoteEditor
+                  key={index}
+                  label="解答"
                   value={page.answer}
-                  onChange={(e) => update(e.target.value, "answer")}
+                  change={(value) => update(value, "answer")}
                 />
               ) : (
                 <div className="nb-markdown">
-                  <StudyContent key={index} text={page.answer} />
+                  {panel !== "demos" && (
+                    <StudyContent key={index} text={page.answer} />
+                  )}
                 </div>
               )}
             </>
@@ -736,11 +828,11 @@ function ReaderView({
                     value={question}
                     onChange={(e) => setQuestion(e.target.value)}
                   />
-                  <textarea
-                    aria-label="核心笔记正文"
-                    placeholder="写下你的想法，支持 Markdown"
+                  <NoteEditor
+                    label="核心笔记正文"
                     value={text}
-                    onChange={(e) => setText(e.target.value)}
+                    change={setText}
+                    extras={extra}
                   />
                 </>
               ) : (
@@ -748,7 +840,10 @@ function ReaderView({
                   {(query || inline) && question && (
                     <p className="ks-self-test">自测问题 · {question}</p>
                   )}
-                  <StudyContent text={text} />
+                  {extra.length > 0 && panel !== "demos" && (
+                    <DemoDeck demos={extra} jump={jump} />
+                  )}
+                  {panel !== "demos" && <StudyContent text={text} />}
                 </div>
               )}
             </>
@@ -758,11 +853,13 @@ function ReaderView({
       <div className="ks-foot">
         {note.id && (
           <button
-            title="删除笔记"
-            aria-label="删除笔记"
-            onClick={() => remove(note)}
+            className="kn-export"
+            title={changed ? "请先保存修改" : "导出为 .zsn 文件"}
+            disabled={changed}
+            onClick={() => void exportNotebookFile(note)}
           >
-            <Trash2 />
+            <Download />
+            导出
           </button>
         )}
         <small role="status">

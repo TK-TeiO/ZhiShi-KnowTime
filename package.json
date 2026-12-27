@@ -1,7 +1,7 @@
 {
   "name": "zhishi-desktop",
   "private": true,
-  "version": "0.12.1",
+  "version": "0.13.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -13,6 +13,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "lucide-react": "0.511.0",
+    "mdast-util-from-markdown": "2.1.0",
     "@tauri-apps/api": "^2.5.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1"

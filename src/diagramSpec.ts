@@ -1,4 +1,66 @@
-import { sequenceFrom, type Sequence } from "./studyPages.ts";
+type Step = {
+  label: string;
+  detail: string;
+  from?: "left" | "right";
+  lost?: boolean;
+  cells?: string[];
+  states?: [string, string];
+  meta?: string;
+  why?: string;
+  status?: string;
+};
+export type Sequence = {
+  title: string;
+  left?: string;
+  right?: string;
+  steps: Step[];
+};
+export function sequenceFrom(text: string): Sequence | undefined {
+  if (text.length > 36000) return;
+  try {
+    const value = JSON.parse(text);
+    const valid = (x: unknown, limit: number) =>
+      typeof x === "string" && !!x.trim() && x.length <= limit;
+    if (
+      !valid(value?.title, 120) ||
+      !Array.isArray(value.steps) ||
+      value.steps.length < 2 ||
+      value.steps.length > 40
+    )
+      return;
+    const pair = value.left !== undefined || value.right !== undefined;
+    if (pair && !(valid(value.left, 48) && valid(value.right, 48))) return;
+    for (const step of value.steps) {
+      if (!valid(step?.label, 100) || !valid(step.detail, 650)) return;
+      if (
+        pair ? !["left", "right"].includes(step.from) : step.from !== undefined
+      )
+        return;
+      if (
+        step.cells !== undefined &&
+        (!Array.isArray(step.cells) ||
+          step.cells.length > 8 ||
+          !step.cells.every((c: unknown) => valid(c, 48)))
+      )
+        return;
+      if (
+        step.states !== undefined &&
+        (!pair ||
+          !Array.isArray(step.states) ||
+          step.states.length !== 2 ||
+          !step.states.every((v: unknown) => valid(v, 40)))
+      )
+        return;
+      if (step.meta !== undefined && !valid(step.meta, 100)) return;
+      if (step.why !== undefined && !valid(step.why, 120)) return;
+      if (step.status !== undefined && !valid(step.status, 90)) return;
+      if (step.lost !== undefined && typeof step.lost !== "boolean") return;
+    }
+    return value;
+  } catch {
+    return;
+  }
+}
 
 // 供应商只负责生成文本。显示层从白名单取组件，绝不执行回复中的程序。
 export type Amount = {

@@ -2451,3 +2451,226 @@ test("选择记录不复制接口、凭据或学习内容，实际发送只取�
     key: "",
   });
 });
+
+import {
+  parseBody,
+  demoIndex,
+  encodeNote,
+  decodeNote,
+  notePreview,
+} from "./src/noteFormat.ts";
+const stepDiagram = (name) =>
+  "~~~zhishi-ui\n" +
+  JSON.stringify({
+    zhishi: 1,
+    kind: "steps",
+    title: name,
+    steps: [
+      {
+        label: "初始数组",
+        detail: "从左侧开始比较相邻元素。",
+        cells: ["5", "3", "8", "4"],
+      },
+      {
+        label: "第一轮",
+        detail: "最大值已放在最右边。",
+        cells: ["3", "5", "4", "8"],
+      },
+      { label: "第二轮", detail: "排序完成。", cells: ["3", "4", "5", "8"] },
+    ],
+  }) +
+  "\n~~~";
+test("整段整理包括全部演示，重复摘要的独有演示留下，同一演示按出处去重", () => {
+  const a = stepDiagram("首次比较"),
+    b = stepDiagram("额外演示");
+  const thread = {
+    id: "local",
+    title: "演示合集",
+    messages: [
+      { role: "user", text: "你好" },
+      { role: "assistant", text: "今天好" },
+      { role: "user", text: "演示顺序" },
+      { role: "assistant", text: a },
+      { role: "user", text: "生成笔记" },
+      {
+        role: "assistant",
+        action: "note",
+        text: "旧的摘要\n\n" + b + "\n\n" + a,
+      },
+      { role: "user", text: "重新整理" },
+      { role: "assistant", action: "note", text: "# 整理\n只保留要点" },
+    ],
+  };
+  const n = collectPages(thread, "2025-03-04", 7);
+  assert.equal(n.document.pages.length, 2);
+  assert(!n.text.includes("旧的摘要"));
+  const { demos, extra } = demoIndex(n.text, n.document.pages);
+  assert.deepEqual(
+    demos.map((d) => d.spec.title),
+    ["额外演示", "首次比较"],
+  );
+  assert.deepEqual(
+    extra.map((d) => d.pages),
+    [[1]],
+  );
+  const single = collectPages(thread, "2025-03-04", 3, true);
+  assert.deepEqual(
+    demoIndex(single.text, single.document.pages).demos.map((d) => d.pages),
+    [[-1, 0]],
+  );
+  assert.equal(notePreview(single).excerpt, "首次比较");
+});
+test("嵌套 Markdown、旧时序和未知代码保持原样，示例中的围栏不执行", () => {
+  const a = stepDiagram("步骤一");
+  const old = a.replace("zhishi-ui", "zhishi-steps").replaceAll("~~~", "```");
+  const text =
+    "> 引用\r\n>\r\n" +
+    a
+      .split("\n")
+      .map((s) => "> " + s)
+      .join("\r\n") +
+    "\n\n" +
+    old +
+    "\n\n~~~~md\n" +
+    a +
+    "\n~~~~\n\n~~~zhishi-ui\n{}\n~~~";
+  const result = parseBody(text);
+  assert.equal(result.clips.length, 2);
+  assert.equal(result.blocks.map((b) => b.source).join(""), text);
+  assert.equal(
+    parseBody(text, true)
+      .blocks.map((b) => b.source)
+      .join(""),
+    text,
+  );
+  assert.equal(parseBody("~~~js\nalert(1)\n~~~").clips.length, 0);
+});
+test("知时笔记文件独立往返，保留题图和交互块，不导出记录标识、外部引用或其他字段", () => {
+  const img =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const n = {
+    id: "private-note-id",
+    kind: "知识笔记",
+    day: "2025-04-02",
+    text: "核心\n\n" + stepDiagram("冒泡"),
+    question: "自测",
+    source: { threadId: "private-thread-id" },
+    document: {
+      version: 1,
+      title: "演示",
+      section: "甲/乙",
+      tags: ["算法"],
+      points: ["交换相邻元素"],
+      originIds: ["private-origin-id"],
+      links: [{ from: -1, noteId: "private-link", page: 0 }],
+      pages: [
+        {
+          question: "原题",
+          answer: "解释\n\n" + stepDiagram("选择"),
+          tags: ["标签"],
+          originId: "private-origin-id",
+          picture: img,
+        },
+        { question: "附件", answer: "保留缺图说明", missing: true },
+      ],
+    },
+  };
+  const raw = encodeNote(n);
+  assert.equal(raw.includes("private-"), false);
+  const file = JSON.parse(raw);
+  assert.equal(file.blocks[1].kind, "interactive");
+  const fresh = decodeNote(raw, "2025-04-05");
+  assert.equal(fresh.id, "");
+  assert.equal(fresh.day, "2025-04-05");
+  assert.equal(fresh.document.pages[0].picture, img);
+  assert.equal(fresh.document.pages[1].missing, true);
+  assert.equal(encodeNote(fresh), raw);
+  assert.equal(notePreview(fresh).count, 2);
+  const legacy = decodeNote(
+    encodeNote({ kind: "知识笔记", id: "L", text: "旧笔记", day: n.day }),
+    n.day,
+  );
+  assert.equal(legacy.document.title, "旧笔记");
+});
+test("拒绝伪造交互块、未知版本、非本地图片和损坏的文档结构，不接受文件指定的身份", () => {
+  const valid = JSON.parse(
+    encodeNote({ kind: "知识笔记", id: "", text: "正文", day: "2025-01-01" }),
+  );
+  const read = (x) =>
+    decodeNote(JSON.stringify({ ...valid, ...x }), "2025-01-01");
+  assert.throws(() => read({ version: 2 }));
+  assert.throws(() => read({ pages: [null] }));
+  assert.throws(() =>
+    read({
+      blocks: [{ kind: "interactive", source: "<script>unsafe()</script>" }],
+    }),
+  );
+  assert.throws(() =>
+    read({
+      pages: [
+        {
+          question: "题",
+          blocks: valid.blocks,
+          picture: "https://example.invalid/t.png",
+        },
+      ],
+    }),
+  );
+  assert.throws(() =>
+    read({
+      pages: [
+        {
+          question: "题",
+          blocks: valid.blocks,
+          picture: "data:image/svg+xml;base64,AA==",
+        },
+      ],
+    }),
+  );
+  assert.throws(() => read({ section: "a/".repeat(72) }));
+  assert.throws(() => decodeNote("bad", ""));
+  const result = read({
+    id: "forged",
+    links: [{}],
+    source: {},
+    originIds: ["x"],
+  });
+  assert(
+    !result.id &&
+      !result.source &&
+      !result.document.links &&
+      !result.document.originIds,
+  );
+});
+
+import { recoverableDemos } from "./src/noteFormat.ts";
+test("旧笔记只补同一会话、同一来源且本篇缺少的演示，不碰同名或后续回答", () => {
+  const n = {
+    id: "n",
+    source: { threadId: "A", messageIndex: 3, at: 90 },
+    text: "摘要",
+    document: {
+      pages: [{ question: "旧题", answer: "原笔记", originId: "known" }],
+    },
+  };
+  const thread = {
+    id: "A",
+    messages: [
+      { role: "assistant", text: stepDiagram("不相关") },
+      { role: "assistant", text: stepDiagram("原问答"), originId: "known" },
+      { role: "user", text: stepDiagram("问题中的示例") },
+      { role: "assistant", text: stepDiagram("摘要演示"), at: 90 },
+      { role: "assistant", text: stepDiagram("后续演示") },
+    ],
+  };
+  const find = () =>
+    recoverableDemos(n, { threads: [thread] }).map((c) => c.spec.title);
+  assert.deepEqual(find(), ["原问答", "摘要演示"]);
+  n.text = stepDiagram("原问答");
+  assert.deepEqual(find(), ["摘要演示"]);
+  thread.messages[3].at = 120;
+  assert.deepEqual(find(), []);
+  n.text = "原文";
+  thread.id = "B";
+  assert.deepEqual(find(), []);
+});

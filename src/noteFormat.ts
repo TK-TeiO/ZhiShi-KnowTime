@@ -1,0 +1,305 @@
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { readDiagram, type Diagram } from "./diagramSpec.ts";
+import type { Entry } from "./model";
+import type { SavedNote } from "./noteLinks";
+import { readableNote, sectionPath } from "./noteTree.ts";
+import type { StudyPage } from "./studyPages";
+
+export type Clip = { spec: Diagram; fence: string };
+export type NoteBlock = { kind: "markdown" | "interactive"; source: string };
+export type Demo = Clip & { pages: number[] };
+
+// 与阅读器使用同一 Markdown 解析器、同一组件校验器。嵌套列表和引用整体保留，
+// 避免把普通代码示例里的围栏当成真正的组件。各块拼回去必须逐字等于原稿。
+export function parseBody(text: string, split = false) {
+  const blocks: NoteBlock[] = [],
+    clips: Clip[] = [];
+  const plain = (source: string) => {
+    if (source) blocks.push({ kind: "markdown", source });
+  };
+  let offset = 0;
+  if (split || /zhishi/i.test(text)) {
+    const root = fromMarkdown(text);
+    for (const node of root.children) {
+      const start = node.position?.start.offset,
+        end = node.position?.end.offset;
+      if (start === undefined || end === undefined) continue;
+      const before = clips.length;
+      const pending: typeof root.children = [node];
+      while (pending.length) {
+        const item = pending.pop()!;
+        if ("children" in item) {
+          for (let i = item.children.length - 1; i >= 0; i--)
+            pending.push(item.children[i]);
+        } else if (item.type === "code") {
+          const lang = item.lang || "";
+          const spec = readDiagram(lang, item.value + "\n");
+          if (!spec) continue;
+          const fence = "~".repeat(
+            Math.max(
+              3,
+              ...(item.value.match(/~+/g) ?? []).map((x) => x.length + 1),
+            ),
+          );
+          clips.push({
+            spec,
+            fence: fence + lang + "\n" + item.value + "\n" + fence,
+          });
+        }
+      }
+      if (clips.length === before) {
+        if (split) {
+          plain(text.slice(offset, end));
+          offset = end;
+        }
+        continue;
+      }
+      plain(text.slice(offset, start));
+      blocks.push({ kind: "interactive", source: text.slice(start, end) });
+      offset = end;
+    }
+  }
+  plain(text.slice(offset));
+  return { blocks, clips };
+}
+
+const pageCache = new WeakMap<StudyPage, Clip[]>();
+function pageClips(p: StudyPage) {
+  let clips = pageCache.get(p);
+  if (!clips) {
+    clips = parseBody(p.answer).clips;
+    pageCache.set(p, clips);
+  }
+  return clips;
+}
+export function demoIndex(text: string, pages: StudyPage[]) {
+  const all = new Map<string, Demo>();
+  const marked = new Set<number>();
+  function add(clips: Clip[], i: number) {
+    if (clips.length) marked.add(i);
+    for (const clip of clips) {
+      const key = JSON.stringify(clip.spec);
+      const known = all.get(key);
+      if (!known) all.set(key, { ...clip, pages: [i] });
+      else if (known.pages.at(-1) !== i) known.pages.push(i);
+    }
+  }
+  add(parseBody(text).clips, -1);
+  pages.forEach((p, i) => add(pageClips(p), i));
+  const demos = [...all.values()];
+  return { demos, marked, extra: demos.filter((d) => d.pages[0] !== -1) };
+}
+
+// 合并多次整理时，跳过旧摘要的文字，但不可丢弃只在这些摘要里出现的演示。
+export function retainDemos(
+  text: string,
+  pages: StudyPage[],
+  omitted: string[],
+) {
+  if (!omitted.length) return text;
+  const seen = new Set(
+    demoIndex(text, pages).demos.map((d) => JSON.stringify(d.spec)),
+  );
+  const parts = [text];
+  for (const summary of omitted)
+    for (const clip of parseBody(summary).clips) {
+      const key = JSON.stringify(clip.spec);
+      if (!seen.has(key)) {
+        parts.push(clip.fence);
+        seen.add(key);
+      }
+    }
+  return parts.join("\n\n");
+}
+
+// 旧版可能只存下文字。仅查原会话中可核实的消息，绝不按标题、位置或相似问题猜测来源。
+export function recoverableDemos(
+  note: Entry,
+  chat: import("./conversations").ChatBook,
+) {
+  const src = note.source;
+  if (!note.id || !src) return [];
+  const thread = chat.threads.find((t) => t.id === src.threadId);
+  if (!thread) return [];
+  const ids = new Set(
+    note.document?.pages.map((p) => p.originId).filter(Boolean),
+  );
+  const extra: Clip[] = [];
+  const known = new Set(
+    demoIndex(note.text, note.document?.pages ?? []).demos.map((d) =>
+      JSON.stringify(d.spec),
+    ),
+  );
+  for (let i = 0; i < thread.messages.length && i <= src.messageIndex; i++) {
+    const message = thread.messages[i];
+    if (message.role !== "assistant") continue;
+    const direct =
+      i === src.messageIndex && src.at !== undefined && src.at === message.at;
+    const legacy =
+      message.at === undefined
+        ? undefined
+        : "legacy:" + JSON.stringify([thread.id, i, message.at]);
+    if (
+      !direct &&
+      !(message.originId && ids.has(message.originId)) &&
+      !(legacy && ids.has(legacy))
+    )
+      continue;
+    for (const clip of parseBody(message.text).clips) {
+      const id = JSON.stringify(clip.spec);
+      if (!known.has(id)) {
+        known.add(id);
+        extra.push(clip);
+      }
+    }
+  }
+  return extra;
+}
+
+const previewCache = new WeakMap<Entry, { count: number; excerpt: string }>();
+export function notePreview(n: Entry) {
+  const cached = previewCache.get(n);
+  if (cached) return cached;
+  const { demos } = demoIndex(n.text, n.document?.pages ?? []);
+  const excerpt = demos.length
+    ? parseBody(n.text)
+        .blocks.filter((b) => b.kind === "markdown")
+        .map((b) => b.source)
+        .join(" ")
+        .trim() || demos.map((d) => d.spec.title).join(" · ")
+    : n.text;
+  const result = {
+    count: demos.length,
+    excerpt: excerpt
+      .slice(0, 1200)
+      .replace(/^\s*\|?:?---+:?\s*\|.*$/gm, "")
+      .replace(/\|/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  };
+  previewCache.set(n, result);
+  return result;
+}
+
+export const maxNoteBytes = 32 * 1024 * 1024;
+const tooLarge = "单篇知时笔记文件最大为 32 MB。";
+function checkSize(s: string) {
+  if (
+    s.length > maxNoteBytes ||
+    new TextEncoder().encode(s).length > maxNoteBytes
+  )
+    throw Error(tooLarge);
+}
+function check(ok: unknown): asserts ok {
+  if (!ok) throw Error("笔记内容不完整或格式无效，请检查文件。");
+}
+function str(s: unknown, required = false, max = 2000000) {
+  check(typeof s === "string" && s.length <= max && (!required || s.trim()));
+  return s;
+}
+function strings(a: unknown) {
+  if (a === undefined) return;
+  check(Array.isArray(a) && a.length <= 4096);
+  return a.map((v) => str(v, true, 1000));
+}
+function body(a: unknown) {
+  check(Array.isArray(a) && a.length <= 4096);
+  const raw = a
+    .map((b) => {
+      check(b && (b.kind === "markdown" || b.kind === "interactive"));
+      return str(b.source, b.kind === "interactive");
+    })
+    .join("");
+  const text = str(raw, true);
+  const actual = parseBody(text).blocks;
+  check(
+    actual.length === a.length &&
+      actual.every((b, i) => b.kind === a[i].kind && b.source === a[i].source),
+  );
+  return text;
+}
+function image(s: unknown) {
+  if (s === undefined) return;
+  check(
+    typeof s === "string" &&
+      /^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/.test(s),
+  );
+  const header = atob(s.slice(22, 54));
+  check(header.length === 24 && header.slice(12, 16) === "IHDR");
+  const size = new DataView(
+    Uint8Array.from(header, (c) => c.charCodeAt(0)).buffer,
+  );
+  const pixels = size.getUint32(16) * size.getUint32(20);
+  check(pixels > 0 && pixels <= 40000000);
+  return s;
+}
+
+// 便携文件只收录这一篇的内容。库内记录 ID、来源会话、跨笔记链接和配置均不出库。
+export function encodeNote(entry: Entry) {
+  const { document: d, text, question } = readableNote(entry);
+  const data = JSON.stringify({
+    format: "zhishi-note",
+    version: 1,
+    title: d.title,
+    section: d.section,
+    tags: d.tags,
+    points: d.points,
+    question,
+    blocks: parseBody(text).blocks,
+    pages: d.pages.map((p) => ({
+      question: p.question,
+      tags: p.tags,
+      blocks: parseBody(p.answer).blocks,
+      picture: p.picture,
+      missing: p.missing,
+    })),
+  });
+  // 文件必须能被当前版本重新完整打开。
+  decodeNote(data, entry.day);
+  return data;
+}
+export function decodeNote(raw: string, day: string): SavedNote {
+  checkSize(raw);
+  let file;
+  try {
+    file = JSON.parse(raw.replace(/^\uFEFF/, ""));
+  } catch {
+    throw Error("无法读取文件，请选择知时导出的 .zsn 笔记。");
+  }
+  check(file?.format === "zhishi-note");
+  if (file.version !== 1)
+    throw Error("当前版本无法打开这种知时笔记，请检查版本。");
+  check(Array.isArray(file.pages) && file.pages.length <= 2048);
+  const pages: StudyPage[] = [];
+  for (const p of file.pages) {
+    check(
+      p &&
+        (p.missing === undefined || typeof p.missing === "boolean") &&
+        !(p.missing && p.picture),
+    );
+    pages.push({
+      question: str(p.question, true),
+      answer: body(p.blocks),
+      tags: strings(p.tags),
+      picture: image(p.picture),
+      missing: p.missing,
+    });
+  }
+  const section = sectionPath(str(file.section, false, 1024));
+  check(section.split("/").length <= 64);
+  return {
+    id: "",
+    kind: "知识笔记",
+    day,
+    text: body(file.blocks),
+    question: file.question === undefined ? undefined : str(file.question),
+    document: {
+      version: 1,
+      title: str(file.title, true, 240),
+      section,
+      tags: strings(file.tags),
+      points: strings(file.points),
+      pages,
+    },
+  };
+}

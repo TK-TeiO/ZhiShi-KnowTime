@@ -1,5 +1,15 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
-import { BookOpen, Layers, NotebookPen, Plus, Search, X } from "lucide-react";
+import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
+import { notePreview } from "./noteFormat";
+import {
+  CirclePlay,
+  BookOpen,
+  Layers,
+  NotebookPen,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { NoteDirectory, Quiz, Snippet } from "./Notebook";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { noteMatches, parseNoteQuery } from "./noteSearch";
@@ -17,17 +27,19 @@ import "./knowledgeNotes.css";
 type Props = {
   rules?: import("./noteFiling").FilingRule[];
   onRules?: (rules: import("./noteFiling").FilingRule[]) => void;
+  chat: import("./conversations").ChatBook;
   notes: Entry[];
   today: string;
   hideDirectory: boolean;
   unsaved: RefObject<boolean>;
   save: (entry: Entry) => void;
-  remove: (entry: Entry) => Promise<boolean>;
+  remove: (entry: Entry, dirty?: boolean) => Promise<boolean>;
   onSource: (entry: Entry) => void;
   canOpen: (entry: Entry) => boolean;
 };
 
 export function KnowledgeNotes({
+  chat,
   rules,
   onRules,
   notes,
@@ -43,6 +55,7 @@ export function KnowledgeNotes({
   const [scope, setScope] = useState<string | null>(null);
   const [term, search] = useState("");
   const [quiz, start] = useState<Entry[] | null>(null);
+  const [deleted, setDeleted] = useState<Entry>();
   const list = useRef<HTMLDivElement>(null);
   const needle = term.trim().replace(/\s+/g, " ");
   const entries = useMemo(
@@ -110,14 +123,31 @@ export function KnowledgeNotes({
     list.current?.scrollTo(0, 0);
     if (!navigating) open(n);
   }
+  async function importDraft(n: Entry) {
+    if (unsaved.current && !(await confirmDiscardNote())) return;
+    open(n);
+  }
   async function deleteEntry(n: Entry) {
-    if (!(await remove(n))) return;
-    const next = matches.find((item) => item.id !== n.id);
+    if (!(await remove(n, active === n.id && unsaved.current))) return;
+    setDeleted(n);
+    if (active !== n.id) return;
+    const pos = matches.findIndex((item) => item.id === n.id);
+    const next = pos < 0 ? matches[0] : (matches[pos + 1] ?? matches[pos - 1]);
     if (!next) {
       search("");
       setScope(null);
     }
-    open(next ?? entries.find((item) => item.id !== n.id));
+    open(next ?? entries.find((item) => item.id !== n.id), next ? needle : "");
+  }
+  function restore() {
+    if (!deleted) return;
+    if (!entries.some((e) => e.id === deleted.id)) save(deleted);
+    setDeleted(undefined);
+    if (!unsaved.current && (!current || active)) {
+      search("");
+      setScope(null);
+      open(deleted);
+    }
   }
   function cancel() {
     const saved = entries.find((n) => n.id === active);
@@ -142,10 +172,13 @@ export function KnowledgeNotes({
       )}
       <div className="kn-list">
         <div className="kn-list-head">
-          <button className="primary" onClick={create}>
-            <Plus />
-            新建笔记
-          </button>
+          <div className="kn-create">
+            <button className="primary" onClick={create}>
+              <Plus />
+              新建笔记
+            </button>
+            <ImportNote day={today} preview={importDraft} />
+          </div>
           <label className="nb-search">
             <Search />
             <input
@@ -190,31 +223,48 @@ export function KnowledgeNotes({
           </div>
         </div>
         <div className="kn-entries" ref={list} aria-label="笔记列表">
-          {matches.map((n) => (
-            <button
-              className="kn-row"
-              key={n.id}
-              aria-current={n.id === active ? "true" : undefined}
-              onClick={() => switchTo(n)}
-            >
-              <b>{n.document?.title || readableNote(n).document.title}</b>
-              <ListPreview note={n} term={needle} />
-              <span className="kn-abstract">
-                <Snippet
-                  text={n.text.slice(0, 1200)}
-                  needle={
-                    n.text.toLowerCase().includes(query.text.toLowerCase())
-                      ? query.text.toLowerCase()
-                      : ""
-                  }
-                />
-              </span>
-              <small>
-                <time>{n.day}</time>
-                <span>{sectionPath(n.document?.section) || "未分类"}</span>
-              </small>
-            </button>
-          ))}
+          {matches.map((n) => {
+            const preview = notePreview(n);
+            return (
+              <NoteItem
+                key={n.id}
+                n={n}
+                active={n.id === active}
+                dirty={() => unsaved.current}
+                open={() => switchTo(n)}
+                remove={() => deleteEntry(n)}
+              >
+                <button
+                  className="kn-row"
+                  aria-current={n.id === active ? "true" : undefined}
+                  onClick={() => switchTo(n)}
+                >
+                  <b>{n.document?.title || readableNote(n).document.title}</b>
+                  <ListPreview note={n} term={needle} />
+                  <span className="kn-abstract">
+                    <Snippet
+                      text={preview.excerpt}
+                      needle={
+                        n.text.toLowerCase().includes(query.text.toLowerCase())
+                          ? query.text.toLowerCase()
+                          : ""
+                      }
+                    />
+                  </span>
+                  <small>
+                    <time>{n.day}</time>
+                    {preview.count > 0 && (
+                      <span className="kn-demo-count">
+                        <CirclePlay />
+                        演示 {preview.count}
+                      </span>
+                    )}
+                    <span>{sectionPath(n.document?.section) || "未分类"}</span>
+                  </small>
+                </button>
+              </NoteItem>
+            );
+          })}
           {!matches.length && (
             <div className="nb-empty">
               {needle ? (
@@ -248,7 +298,7 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
-          inline={{ onVisit: setActive, onSource, canOpen }}
+          inline={{ onVisit: setActive, onSource, canOpen, chat }}
           close={cancel}
           save={commit}
           remove={deleteEntry}
@@ -263,6 +313,9 @@ export function KnowledgeNotes({
             开始写笔记
           </button>
         </div>
+      )}
+      {deleted && (
+        <UndoNote key={deleted.id} restore={restore} clear={setDeleted} />
       )}
       {quiz && <Quiz cards={quiz} close={() => start(null)} />}
     </div>

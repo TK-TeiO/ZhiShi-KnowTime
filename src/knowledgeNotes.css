@@ -198,7 +198,7 @@ main.kn-main {
   font-size: 12px;
   color: var(--green);
 }
-.kn-reader .ks-top button[aria-pressed="false"]:last-child {
+.kn-reader .ks-top button[aria-pressed="false"]:has(+ .kn-delete) {
   background: var(--mint);
   font-weight: 600;
 }
@@ -287,4 +287,160 @@ main.kn-main {
   .kn-directory { max-height: 170px; flex: none; }
   .kn-list { max-height: 310px; flex: none; }
   .ks-reader.kn-reader { flex: none; min-height: 540px; }
+}
+
+/* 笔记操作与知时笔记文件 */
+.kn-create, .kn-undo, .kn-deck-bar, .kn-deck-bar strong, .kn-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kn-create > .primary { flex: 1; padding-inline: 7px; }
+.kn-create .kn-import {
+  border: 1px solid var(--edge);
+  color: var(--green);
+  align-self: stretch;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.kn-create input[hidden], .ks-paper[hidden] { display: none; }
+.kn-entry { position: relative; }
+.kn-entry .kn-row > b { padding-right: 30px; }
+.kn-entry .kn-more {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  color: var(--muted);
+  padding: 6px;
+  border-radius: 8px;
+}
+.kn-entry .kn-more:hover, .kn-entry .kn-more[aria-expanded=true] {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--edge);
+  color: var(--ink);
+}
+.kn-row .kn-demo-count {
+  color: var(--green);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+.kn-row .kn-demo-count svg, .kn-undo svg, .kn-create .kn-import svg {
+  width: 15px;
+  height: 15px;
+}
+.kn-menu {
+  position: fixed;
+  inset: auto;
+  padding: 5px;
+  margin: 0;
+  width: 184px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  box-shadow: 0 10px 38px #0b1b3925;
+  border-radius: 14px;
+}
+.kn-menu::backdrop { background: transparent; }
+.kn-menu button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 10px 14px;
+  font-size: 14px;
+  gap: 10px;
+}
+.kn-menu button svg { width: 17px; height: 17px; }
+.kn-menu button:hover, .kn-menu button:focus-visible {
+  outline: 0;
+  background: var(--soft);
+}
+.ks-reader button.kn-delete, .kn-menu button.kn-delete {
+  color: var(--warn, #bb3d32);
+}
+.ks-reader button.kn-delete:hover, .kn-menu button.kn-delete:is(:hover,:focus-visible) {
+  background: var(--warn-wash, #fff0ee);
+}
+.kn-undo {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 9px 10px 9px 20px;
+  font-size: 14px;
+  border-radius: 14px;
+  gap: 10px;
+  border: 1px solid var(--edge);
+  box-shadow: 0 7px 32px #0b1b3926;
+  color: var(--ink);
+  background: var(--surface);
+}
+.kn-undo button { padding: 6px; color: var(--muted); }
+.kn-undo button:first-child {
+  font-weight: 600;
+  padding-inline: 12px;
+  color: var(--green);
+  background: var(--mint);
+}
+.ks-reader .ks-top .kn-demos {
+  color: var(--green);
+  font-weight: 600;
+  border: 1px solid var(--edge);
+}
+.kn-deck {
+  min-width: 0;
+  margin-bottom: 24px;
+}
+.kn-tools, .kn-deck-bar {
+  font-size: 14px;
+  flex-wrap: wrap;
+  color: var(--muted);
+}
+.kn-deck-bar strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.kn-deck-bar strong svg, .kn-deck-bar .kn-origin { color: var(--green); }
+.kn-deck .ks-demo { margin-top: 10px; }
+.kn-tools button, .kn-deck-bar button, .kn-tools select, .kn-deck-bar select {
+  padding: 6px 8px;
+  font-size: 13px;
+  gap: 4px;
+  max-width: 100%;
+}
+.kn-tools select, .kn-deck-bar select {
+  text-overflow: ellipsis;
+  width: auto;
+  max-width: min(50%, 280px);
+  background: var(--surface);
+  color: var(--ink);
+}
+.kn-tools { gap: 3px; padding: 5px; border-radius: 12px; background: var(--soft); }
+.kn-editor { margin-top: 12px; }
+.kn-editor[data-mixed=true] > [data-piece] {
+  margin-top: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  padding: 8px;
+}
+.kn-tools.kn-block-head { background: transparent; padding: 0 4px 5px; }
+.kn-tools button:hover { background: var(--mint); }
+.kn-tools svg { width: 16px; height: 16px; }
+.ks-reader .ks-paper .kn-editor[data-mixed=true] textarea {
+  margin: 0;
+  min-height: 72px;
+  max-height: 46dvh;
+  field-sizing: content;
+}
+.kn-editor .ks-demo { margin: 0; }
+.ks-reader .ks-foot .kn-export { color: var(--green); font-size: 14px; }
+@container reader (max-width: 560px) {
+  .kn-reader .ks-top .ks-caption { max-width: 58%; }
+  .kn-reader .ks-foot small { max-width: 29%; }
+  .kn-reader .ks-foot button { padding: 7px; font-size: 13px; }
+  .kn-reader .ks-foot .kn-export svg { display: none; }
+  .kn-reader .kn-deck-bar .spacer { display: none; }
+  .kn-reader .kn-deck-bar strong { width: 100%; }
 }
