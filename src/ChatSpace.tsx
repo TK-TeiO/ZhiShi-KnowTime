@@ -1,6 +1,7 @@
 import {
   useState,
   useMemo,
+  useSyncExternalStore,
   useRef,
   useLayoutEffect,
   useEffect,
@@ -49,35 +50,63 @@ import { useChatReading } from "./useChatReading";
 import "./chat.css";
 
 const stageLabels = {
-  starting: "正在启动",
+  compatibility: "正在等待完整回答",
+  starting: "正在连接",
   waiting: "正在等待回答",
   reconnecting: "正在重新连接",
   finishing: "正在核对回答",
 };
-function ReplyStatus({ request }: { request: Pending }) {
+function ReplyStatus({ request, index }: { request: Pending; index: number }) {
+  const { text, diagram } = useSyncExternalStore(
+    request.buffer.subscribe,
+    request.buffer.read,
+  );
   const elapsed = Math.max(
     0,
     Math.floor((Date.now() - request.started) / 1000),
   );
   const label = request.stopping
     ? "正在停止"
-    : request.stage
-      ? stageLabels[request.stage]
-      : request.requestId !== undefined
-        ? "正在准备"
-        : "正在回答";
+    : request.stage === "reconnecting" && !text
+      ? stageLabels.reconnecting
+      : request.compatibility
+        ? stageLabels.compatibility
+        : diagram
+          ? "正在生成交互演示"
+          : text
+            ? "正在回答"
+            : request.stage
+              ? stageLabels[request.stage]
+              : "正在准备";
   return (
-    <div className="chat-wait">
-      <span role="status">
-        <Sparkles />
-        <span className="chat-model" title={request.label}>
-          {request.label}
-        </span>
-        {label}…
-      </span>
-      <time title="已等待时间">
-        {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
-      </time>
+    <div>
+      <div
+        id={"msg-" + index}
+        className="chat-turn chat-stream"
+        aria-busy="true"
+      >
+        <div className="assistant-name">
+          <Sparkles />
+          学习伙伴
+          <small className="chat-model" title={request.label}>
+            {request.label}
+          </small>
+        </div>
+        {text && (
+          <div className="answer">
+            <MessageBody text={text} />
+          </div>
+        )}
+        <div className="chat-wait">
+          <span role="status">
+            <i aria-hidden="true" />
+            {label}
+          </span>
+          <time title="已用时间">
+            {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
+          </time>
+        </div>
+      </div>
     </div>
   );
 }
@@ -638,7 +667,9 @@ export function ChatSpace({
             ) : (
               <div className="chat-feed">
                 {transcript}
-                {answering && <ReplyStatus request={answering} />}
+                {answering && (
+                  <ReplyStatus request={answering} index={messages.length} />
+                )}
               </div>
             )}
           </div>
@@ -663,8 +694,8 @@ export function ChatSpace({
               <button
                 className="to-bottom"
                 aria-label="回到最新消息"
-                title="回到最新消息"
-                onClick={bottom}
+                title={waiting ? "跳到末尾并跟随回答" : "回到最新消息"}
+                onClick={() => bottom(true)}
               >
                 <ArrowDown />
               </button>
@@ -733,7 +764,7 @@ export function ChatSpace({
                   aria-label="输入问题"
                   placeholder={
                     waiting
-                      ? "正在等待回答…"
+                      ? "回答生成中…"
                       : messages.length
                         ? "继续追问…"
                         : "输入问题，Enter 发送，Shift + Enter 换行"
@@ -830,7 +861,7 @@ export function ChatSpace({
                     附上计划、周历与七日记录
                   </label>
                   <div className="spacer" />
-                  {answering?.requestId !== undefined ? (
+                  {answering ? (
                     <button
                       type="button"
                       className="primary chat-stop"
@@ -866,8 +897,7 @@ export function ChatSpace({
                   <span role="status">
                     {answering?.stopFailed
                       ? "暂未停止，请再点一次停止按钮"
-                      : answering?.requestId !== undefined &&
-                          Date.now() - answering.started >= 30000
+                      : answering && Date.now() - answering.started >= 30000
                         ? "可切到其他对话继续使用 · 最长等待 15 分钟"
                         : "切换模型仅对下一条提问生效"}
                   </span>

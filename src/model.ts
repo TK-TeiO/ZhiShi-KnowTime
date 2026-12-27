@@ -1,3 +1,4 @@
+import { readBrowserChat } from "./replyStream.ts";
 import type { ChatSettings, ServiceConfig } from "./serviceConfig";
 import type { StudyPrefs } from "./learning";
 import type { ChatBook } from "./conversations";
@@ -241,6 +242,7 @@ export async function call<T>(
           { type: "image_url", image_url: { url: args.image } },
         ]
       : args.prompt;
+    const stream = args.scope === "chat" && typeof args.receive === "function";
     const res = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -249,15 +251,24 @@ export async function call<T>(
         ...(args.key ? { Authorization: "Bearer " + args.key } : {}),
       },
       body: JSON.stringify({
+        ...(stream ? { stream } : {}),
         model: args.model,
         messages: [{ role: "user", content }],
       }),
       signal:
         args.signal instanceof AbortSignal
-          ? AbortSignal.any([args.signal, AbortSignal.timeout(120000)])
+          ? AbortSignal.any([
+              args.signal,
+              AbortSignal.timeout(stream ? 900000 : 120000),
+            ])
           : AbortSignal.timeout(120000),
     });
     if (!res.ok) throw Error("API " + res.status);
+    if (stream)
+      return (await readBrowserChat(
+        res,
+        args.receive as Parameters<typeof readBrowserChat>[1],
+      )) as T;
     const result = (await res.json()).choices?.[0]?.message?.content;
     if (!result) throw Error("响应格式错误");
     return result;

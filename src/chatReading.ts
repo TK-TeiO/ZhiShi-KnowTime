@@ -5,6 +5,7 @@ export type ReadPosition = {
   top: number;
   anchor?: { index: number; block?: number; offset: number };
   atEnd: boolean;
+  followLive?: boolean;
   unseen: boolean;
 };
 

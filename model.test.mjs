@@ -2910,3 +2910,43 @@ test("三栏及问答布局可离线往返，不信任导入文件指定的本�
     assert.throws(()=>decodeNote(JSON.stringify(bad),note.day))
  }
 })
+
+import { previewText, replyBuffer, readBrowserChat } from "./src/replyStream.ts";
+
+test("流式预览不会泄漏分片的标记、记忆或未完成的智能 UI",()=>{
+ const marker="ZHISHI_KNOWLEDGE_1234";
+ const line=marker+' {"tags":["示例"],"memory":"hidden"}';
+ for(let i=0;i<=line.length;i++){
+  assert.equal(previewText("答案\n"+line.slice(0,i),marker).text,"答案");
+ }
+ const draft='答案\n~~~zhishi-ui\n{"zhishi":1}';
+ assert.deepEqual(previewText(draft,marker),{text:"答案",diagram:true});
+ assert.equal(previewText(draft+'\n~~~\n补充',marker).text,draft+'\n~~~\n补充');
+ assert.equal(previewText("~~~python\nprint(1)",marker).text,"~~~python\nprint(1)");
+});
+
+test("独立的流式快照，重连清掉旧预览，结束后忽略延迟包",()=>{
+ const a=replyBuffer(), b=replyBuffer();
+ a.receive({delta:"甲"}); b.receive({delta:"乙"});
+ assert.equal(a.read().text,"甲");
+ a.receive({reset:true});
+ assert.equal(a.read().text,"");
+ a.receive({delta:"重来"});a.close();a.receive({reset:true});
+ assert.equal(a.read().text,"重来");assert.equal(b.read().text,"乙");
+ b.close();
+});
+
+test("兼容接口逐字节分割、注释和推理字段不混入正文",async()=>{
+ const data=': ping\r\n\r\ndata: {"choices":[{"delta":{"reasoning_content":"hidden"}}]}\r\n\r\n'+
+ 'data: {"choices":[{"delta":{"content":"中文🌙"}}]}\n\n'+
+ 'data: {"choices":[{"delta":{"content":"答"}}]}\r\n\r\ndata: [DONE]\n\n';
+ const body=new ReadableStream({start(c){
+   for(const b of new TextEncoder().encode(data))c.enqueue(new Uint8Array([b]));
+   c.close();
+ }});
+ const events=[];
+ assert.equal(await readBrowserChat(new Response(body),e=>events.push(e)),"中文🌙答");
+ assert.deepEqual(events,[{delta:"中文🌙"},{delta:"答"}]);
+ assert.equal(await readBrowserChat(new Response('{"choices":[{"message":{"content":"普通 JSON"}}]}'),()=>{}),"普通 JSON");
+ await assert.rejects(readBrowserChat(new Response(data.split("data: [DONE]")[0]),()=>{}),/中断/);
+});

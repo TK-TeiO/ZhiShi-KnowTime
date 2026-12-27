@@ -84,11 +84,34 @@ impl Request {
         request.long_chat = false;
         Ok(request)
     }
+
+    // A stopped connection must never proceed to turn/start or the fallback.
+    // Keep the same registration for the whole lifetime, including exec.
+    pub(super) async fn setup<T>(&self, task: impl std::future::Future<Output = T>) -> R<T> {
+        let mut task = std::pin::pin!(task);
+        let handle = self.cancel.as_ref().ok_or(CANCELLED)?.handle();
+        while !handle.is_aborted() {
+            if let Ok(value) = tokio::time::timeout(Duration::from_millis(80), task.as_mut()).await
+            {
+                if !handle.is_aborted() {
+                    return Ok(value);
+                }
+            }
+        }
+        Err(CANCELLED.into())
+    }
     pub(super) async fn api(
         mut self,
         task: impl std::future::Future<Output = R<String>>,
     ) -> R<String> {
         match self.cancel.take() {
+            Some(cancel) if self.long_chat => {
+                match tokio::time::timeout(self.limit, Abortable::new(task, cancel)).await {
+                    Ok(Ok(reply)) => reply,
+                    Ok(Err(_)) => Err(CANCELLED.into()),
+                    Err(_) => Err("等待回答超过 15 分钟，未保存未完成的回答。".into()),
+                }
+            }
             Some(cancel) => Abortable::new(task, cancel)
                 .await
                 .unwrap_or_else(|_| Err("已停止桌宠提问".into())),
@@ -320,6 +343,22 @@ mod tests {
             assert!(result.unwrap_err().contains("停止"));
             assert!(!stop(211));
             assert!(!chat.cancel.as_ref().unwrap().handle().is_aborted());
+        });
+    }
+
+    #[test]
+    fn cancel_during_setup_prevents_starting_or_resending() {
+        tauri::async_runtime::block_on(async {
+            let req = Request::chat(530, |_| {}).unwrap();
+            let task = tokio::spawn(async move { req.setup(std::future::pending::<()>()).await });
+            tokio::task::yield_now().await;
+            assert!(stop(530));
+            let result = tokio::time::timeout(Duration::from_secs(2), task)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(result.unwrap_err(), CANCELLED);
+            assert!(!stop(530));
         });
     }
     #[test]

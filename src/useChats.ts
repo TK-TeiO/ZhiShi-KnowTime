@@ -36,11 +36,14 @@ import {
   type Message,
 } from "./conversations";
 
-type Stage = "starting" | "waiting" | "reconnecting" | "finishing";
+import { replyBuffer, type Stage, type ProgressEvent } from "./replyStream";
 export type Pending = {
   label: string;
   started: number;
   requestId?: number;
+  buffer: ReturnType<typeof replyBuffer>;
+  controller?: AbortController;
+  compatibility?: boolean;
   stage?: Stage;
   stopping?: boolean;
   stopFailed?: boolean;
@@ -130,7 +133,9 @@ export function useChats(
   async function stop() {
     const id = current.id,
       request = active.current.get(id);
-    if (!request || request.requestId === undefined || request.stopping) return;
+    if (!request || request.stopping) return;
+    if (request.controller) return request.controller.abort();
+    if (request.requestId === undefined) return;
     const requestId = request.requestId;
     updateRequest(id, requestId, { stopping: true, stopFailed: false });
     const accepted = await call<boolean>("stop_codex", { requestId }).catch(
@@ -391,14 +396,27 @@ export function useChats(
     const messages = [...before, question];
     const route = serviceArgs("chat", service, token);
     const serviceLabel = serviceName(service.provider, service);
-    const progress =
-      native && service.provider === "codex" ? new Channel<Stage>() : undefined;
-    if (progress)
-      progress.onmessage = (stage) => updateRequest(id, progress.id, { stage });
+    const buffer = replyBuffer(plan.knowledgeMarker);
+    const progress = native ? new Channel<ProgressEvent>() : undefined;
+    const controller = native ? undefined : new AbortController();
+    const receive = (event: ProgressEvent) => {
+      const live = active.current.get(id);
+      if (!live || live.buffer !== buffer || live.stopping) return;
+      if (typeof event === "string") {
+        mark(id, {
+          ...live,
+          stage: event,
+          compatibility: live.compatibility || event === "compatibility",
+        });
+      } else buffer.receive(event);
+    };
+    if (progress) progress.onmessage = receive;
     mark(id, {
       label: serviceLabel,
       started: question.at!,
       requestId: progress?.id,
+      controller,
+      buffer,
     });
     // 在发起请求时记录选择，异步回包只更新原会话。
     const choice = modelChoice(service);
@@ -414,10 +432,11 @@ export function useChats(
     try {
       const reply = await call<string>("ask", {
         ...route,
-        ...(progress ? { progress } : {}),
+        ...(progress ? { progress } : { signal: controller?.signal, receive }),
         prompt: plan.prompt,
         image: draft.image,
       });
+      if (controller?.signal.aborted) throw Error("已停止");
       if (!reply.trim()) throw Error("返回内容为空");
       const { text, knowledge, memory } = readKnowledge(
         question.text,
@@ -466,13 +485,15 @@ export function useChats(
         {
           ...draft,
           error:
-            String(e) === "codex_cancelled"
+            controller?.signal.aborted || String(e) === "codex_cancelled"
               ? ""
               : serviceLabel + " · " + String(e),
         },
         id,
       );
     } finally {
+      buffer.close();
+      if (progress) progress.onmessage = () => {};
       mark(id);
     }
   }

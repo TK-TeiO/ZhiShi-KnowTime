@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 mod brand;
+mod chat_stream;
 mod coach;
 mod codex_reply;
+mod codex_stream;
 mod deepseek;
 mod local_protection;
 mod private_store;
@@ -15,6 +17,7 @@ use std::{env, path::PathBuf, time::Duration};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::process::Command;
 
+type Notify = std::sync::Arc<dyn Fn(Value) + Send + Sync>;
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -176,6 +179,7 @@ async fn ask(
     if !image.is_empty() && !image.starts_with("data:image/png;base64,") {
         return Err("请选择 PNG 图片或粘贴截图".into());
     }
+    let mut send: Option<Notify> = None;
     let request = match (scope.as_str(), progress) {
         ("pet", Some(id)) => {
             let channel = id.channel_on::<_, &'static str>(webview);
@@ -183,21 +187,38 @@ async fn ask(
                 let _ = channel.send(stage);
             })?
         }
-        ("chat", Some(id)) if provider == "codex" => {
-            let channel = id.channel_on::<_, &'static str>(webview);
-            codex_reply::Request::chat(channel.id(), move |stage| {
-                let _ = channel.send(stage);
-            })?
+        ("chat", Some(id)) => {
+            let channel = id.channel_on::<_, Value>(webview);
+            let id = channel.id();
+            let notify: Notify = std::sync::Arc::new(move |event| {
+                let _ = channel.send(event);
+            });
+            send = Some(notify.clone());
+            codex_reply::Request::chat(id, move |stage| notify(json!(stage)))?
         }
         ("chat", None) if provider == "codex" => return Err("缺少问答通道，请重启知时。".into()),
         _ => codex_reply::Request::short(),
     };
     if provider == "codex" {
+        if let Some(notify) = send {
+            let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
+            let dir = tempfile::Builder::new()
+                .prefix("zhishi-qa-")
+                .tempdir()
+                .map_err(|_| "无法创建本机临时问答目录。")?;
+            if let Some(server) = request
+                .setup(codex_stream::Server::connect(&exe, dir.path()))
+                .await?
+            {
+                return request.api(server.answer(prompt, &image, notify)).await;
+            }
+            notify(json!("compatibility"));
+        }
         return run_codex(prompt, &image, request).await;
     }
     request
         .api(ask_api(
-            scope, provider, endpoint, model, key, prompt, image,
+            scope, provider, endpoint, model, key, prompt, image, send,
         ))
         .await
 }
@@ -210,6 +231,7 @@ async fn ask_api(
     key: String,
     prompt: String,
     image: String,
+    send: Option<Notify>,
 ) -> R<String> {
     if provider == "api" || provider == "deepseek" {
         let official = provider == "deepseek";
@@ -237,14 +259,19 @@ async fn ask_api(
         };
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(125))
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(125))
+            .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
             .build()
             .map_err(err)?;
         let mut r = client.post(url).json(
-            &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":false}),
+            &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()}),
         );
         if !auth.is_empty() {
             r = r.bearer_auth(auth.as_str());
+        }
+        if let Some(notify) = &send {
+            notify(json!("waiting"));
         }
         let resp = r
             .send()
@@ -258,6 +285,9 @@ async fn ask_api(
                 "API 返回 {}，请检查地址、密钥与模型。",
                 resp.status()
             ));
+        }
+        if let Some(notify) = send {
+            return chat_stream::read(resp, notify).await;
         }
         let v: Value = resp.json().await.map_err(|_| "无法解析 API 响应")?;
         return v["choices"][0]["message"]["content"]
@@ -462,8 +492,8 @@ async fn voice_input(pcm: String) -> R<String> {
     }
     #[cfg(windows)]
     return tauri::async_runtime::spawn_blocking(move || voice::transcribe(&bytes))
-    .await
-    .map_err(err)?;
+        .await
+        .map_err(err)?;
     #[cfg(not(windows))]
     Err("本地听写仅支持 Windows。".into())
 }
@@ -475,8 +505,8 @@ async fn voice_output(text: String, speaker: i32) -> R<Value> {
     }
     #[cfg(windows)]
     return tauri::async_runtime::spawn_blocking(move || voice::synthesize(&text, speaker))
-    .await
-    .map_err(err)?;
+        .await
+        .map_err(err)?;
     #[cfg(not(windows))]
     Err("本地朗读仅支持 Windows。".into())
 }
@@ -574,6 +604,71 @@ mod tests {
         assert_eq!(v, json!({"test":"时间"}).to_string());
     }
 
+    // The server refuses to deliver the second part until the UI callback sees
+    // the first, so buffering an entire reply would fail this test.
+    #[test]
+    fn first_piece_arrives_before_the_response_is_finished() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            net::TcpListener,
+            sync::mpsc,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
+        let (tx, rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let value: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["stream"], true);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").unwrap();
+            for word in ["上", "下"] {
+                write!(
+                    socket,
+                    "data: {}\r\n\r\n",
+                    json!({"choices":[{"delta":{"content":word}}]})
+                )
+                .unwrap();
+                socket.flush().unwrap();
+                assert_eq!(rx.recv_timeout(Duration::from_secs(4)).unwrap(), word);
+            }
+            socket.write_all(b"data: [DONE]\n\n").unwrap();
+        });
+        let reply = tauri::async_runtime::block_on(ask_api(
+            "chat".into(),
+            "api".into(),
+            url,
+            "demo".into(),
+            String::new(),
+            "test".into(),
+            String::new(),
+            Some(std::sync::Arc::new(move |v| {
+                if let Some(s) = v["delta"].as_str() {
+                    tx.send(s.to_owned()).unwrap();
+                }
+            })),
+        ));
+        server.join().unwrap();
+        assert_eq!(reply.unwrap(), "上下");
+    }
     #[test]
     fn local_api_bridge() {
         use std::io::{BufRead, BufReader, Read, Write};
@@ -623,6 +718,7 @@ mod tests {
             "local-test".into(),
             "测试问题".into(),
             "data:image/png;base64,AA==".into(),
+            None,
         ));
         assert_eq!(result.unwrap(), "测试回答");
         server.join().unwrap();

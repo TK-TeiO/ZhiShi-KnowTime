@@ -36,7 +36,13 @@ function anchorAt(el: HTMLElement) {
 
 function restore(el: HTMLElement, saved: ReadPosition, searching: boolean) {
   if (saved.atEnd && !searching) {
-    el.scrollTop = el.scrollHeight;
+    // Reveal the first screen without pushing the beginning out of sight.
+    const live = !saved.followLive && el.querySelector(".chat-stream .answer");
+    if (live) {
+      const top =
+        live.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      el.scrollTop += Math.max(0, top - 44);
+    } else el.scrollTop = el.scrollHeight;
     return;
   }
   const anchor = saved.anchor;
@@ -68,7 +74,10 @@ export function useChatReading(
   const [away, setAway] = useState(false);
   const [unseen, setUnseen] = useState(false);
 
-  function save(notify = positions.get(id)?.unseen ?? false) {
+  function save(
+    notify = positions.get(id)?.unseen ?? false,
+    follow = positions.get(id)?.followLive,
+  ) {
     const el = history.current;
     if (!el) return;
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -86,15 +95,16 @@ export function useChatReading(
       anchor: atEnd && !searching ? undefined : anchorAt(el),
       count,
       atEnd,
+      followLive: !!follow && atEnd && last?.role === "user",
       unseen,
     });
     setAway(gap > 45);
     setUnseen(unseen);
   }
-  function bottom() {
+  function bottom(follow = false) {
     const el = history.current;
     if (el) el.scrollTop = el.scrollHeight;
-    save(false);
+    save(false, follow);
   }
   function jumpTo(index: number, flash = false) {
     const el = history.current;
@@ -122,7 +132,7 @@ export function useChatReading(
     if (target === "restore" || target === "notify") {
       if (previous) restore(el, previous, searching);
       save(target === "notify" || previous?.unseen);
-    } else if (target === "answer") jumpTo(count - 1);
+    } else if (target === "answer" && !previous?.followLive) jumpTo(count - 1);
     else bottom();
   }, [id, count, last]);
 

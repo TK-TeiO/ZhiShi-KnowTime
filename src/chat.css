@@ -496,6 +496,24 @@ main.chat-main {
   height: 35px;
   animation: chat-pulse 1.3s ease-in-out infinite alternate;
 }
+.chat-stream .chat-wait {
+  height: 24px;
+  gap: 10px;
+  animation: none;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.chat-stream .chat-wait i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: chat-pulse .85s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-stream .chat-wait i { animation: none; }
+}
 .chat-turn .answer p {
   margin: 8px 0;
   line-height: 1.84;
