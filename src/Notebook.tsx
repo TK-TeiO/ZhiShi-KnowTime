@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { StudyContent } from "./StudyContent";
+import { NoteFlow } from "./NoteFlow";
 import {
   buildNoteTree,
   inSection,
@@ -46,13 +46,15 @@ const kinds = ["每日总结", "每周总结", "随手记", knowledge];
 const NoteText = memo(function NoteText({
   text,
   assets,
+  layout,
 }: {
+  layout?: import("./noteLayout").Layout;
   text: string;
   assets?: import("./richBlocks").Assets;
 }) {
   return (
     <div className="nb-markdown">
-      <StudyContent text={text} assets={assets} />
+      <NoteFlow layout={layout} text={text} assets={assets} />
     </div>
   );
 });
@@ -179,7 +181,11 @@ function NoteItem({
           <b>{question ? "展开答案" : "展开全文"}</b>
         </button>
       ) : (
-        <NoteText text={note.text} assets={note.document?.assets} />
+        <NoteText
+          layout={note.document?.layout}
+          text={note.text}
+          assets={note.document?.assets}
+        />
       )}
     </article>
   );
@@ -293,7 +299,11 @@ export function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
               <h3 className="nb-question">{card.question}</h3>
               {shown ? (
                 <div className="nb-answer" tabIndex={-1} ref={answer}>
-                  <NoteText text={card.text} assets={card.document?.assets} />
+                  <NoteText
+                    layout={card.document?.layout}
+                    text={card.text}
+                    assets={card.document?.assets}
+                  />
                 </div>
               ) : (
                 <p>先自己回想一下，再对照笔记。</p>

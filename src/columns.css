@@ -1,0 +1,187 @@
+.zl-pager {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-top: 9px;
+  font-size: 12px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.zl-pager button {
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  background: var(--soft);
+}
+.zl-pager button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--green);
+  font-weight: 600;
+}
+.kn-reader .ks-paper:has(.zl-grid) {
+  padding-inline: clamp(16px, 2.4cqw, 34px);
+}
+.zl-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding: 3px 1px 8px;
+  margin-top: 9px;
+}
+.zl-grid {
+  display: grid;
+  gap: 16px;
+  align-items: stretch;
+}
+.zl-grid > * {
+  min-width: 0;
+}
+.zl-edit {
+  position: relative;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--soft) 44%, var(--surface));
+}
+.zl-edit.selected {
+  border-color: color-mix(in srgb, var(--green) 45%, var(--edge));
+}
+.zl-head {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  padding: 0 2px;
+}
+.zl-head button,
+.zl-add {
+  color: var(--muted);
+  background: transparent;
+  padding: 6px;
+  font-size: 12px;
+  border-radius: 7px;
+  min-height: 28px;
+}
+.zl-head button[aria-pressed="true"],
+.zl-head button:hover,
+.zl-add:hover {
+  background: var(--mint);
+  color: var(--green);
+}
+.zl-head button:first-child {
+  font-weight: 600;
+  padding-inline: 10px;
+}
+.zl-head svg,
+.zl-add svg {
+  width: 15px;
+  height: 15px;
+}
+.zl-head .spacer {
+  flex: 1;
+}
+.kn-editor .zl-edit [data-piece] {
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  margin: 6px 0 0;
+  min-width: 0;
+  padding: 9px;
+  scroll-margin-top: 105px;
+}
+.kn-editor .zl-edit [data-piece]:focus-within {
+  border-color: color-mix(in srgb, var(--green) 45%, var(--edge));
+}
+.kn-editor .zl-edit .kn-block-head {
+  padding: 0 0 4px;
+  gap: 1px;
+}
+.kn-editor .zl-edit .kn-block-head button {
+  padding-inline: 4px;
+}
+.kn-editor .zl-edit .kn-block-head small {
+  max-width: 88px;
+}
+.kn-editor .zl-edit .kn-block-head .spacer {
+  flex: 1;
+}
+.zl-add {
+  width: 100%;
+  margin-top: 7px;
+  justify-content: center;
+  gap: 5px;
+  border: 1px dashed var(--edge);
+  min-height: 36px;
+}
+.zl-edit[data-drop-lane] .zl-add {
+  border-color: var(--green);
+  background: var(--mint);
+}
+.zl-handle {
+  position: absolute;
+  inset: -1px -16px -1px auto;
+  width: 14px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.zl-handle:before {
+  content: "";
+  position: absolute;
+  top: 34px;
+  left: 5px;
+  height: 44px;
+  width: 4px;
+  border-radius: 3px;
+  background: var(--edge);
+}
+.zl-handle:hover:before,
+.zl-handle:focus-visible:before,
+.zl-handle:active:before {
+  background: var(--green);
+}
+.zl-cell {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zl-cell + .zl-cell {
+  margin-top: 1em;
+}
+.zl-view .zl-read {
+  padding: 4px 13px;
+  position: relative;
+}
+.zl-view .zl-read + .zl-read:before {
+  position: absolute;
+  content: "";
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--edge);
+}
+.nb-markdown .zl-view .nr-table > table:not(.katex *) :is(th, td) {
+  min-width: 66px;
+  padding: 7px 8px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.zl-raw {
+  color: var(--muted);
+}
+.zl-grid .kn-tools,
+.zl-grid .nr-actions {
+  flex-wrap: wrap;
+}
+.zl-grid .zl-read,
+.zl-grid .zl-edit [data-piece] {
+  overflow-x: auto;
+}
+.zl-grid textarea[data-prose] {
+  min-width: 0;
+}
+.kn-editor .nr-toolstrip {
+  flex-wrap: wrap;
+}

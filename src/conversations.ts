@@ -15,6 +15,8 @@ export type Message = {
   action?: "plan" | "note";
   // AI 整理时因请求长度未发送的开头消息数，只在本机记录。
   noteOmitted?: number;
+  viaNotes?: boolean;
+  evidence?: import("./knowledgeBase").Evidence;
 };
 export type Thread = {
   id: string;
@@ -173,6 +175,11 @@ export function contextTurns(history: Message[]) {
   let end = history.length;
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].role !== "user" && i !== 0) continue;
+    // 笔记授权仅限本次。回答可能复述片段，整轮不再自动随历史发送。
+    if (history[i].viaNotes || history[end - 1]?.evidence) {
+      end = i;
+      continue;
+    }
     const json = history.slice(i, end).map(encode).join(",") + ",";
     turns.push({ json, count: end - i, size: bytes(json) });
     end = i;
@@ -185,8 +192,9 @@ export function buildPrompt(
   reference: string,
   includeHistory = true,
   personal?: string,
+  noteGuide?: string,
 ) {
-  const action = studyIntent(question);
+  const action = noteGuide ? undefined : studyIntent(question);
   // 本次请求独有的标记，防止历史、提问中的示例被识别为模型建议。
   const knowledgeMarker = !action
     ? "ZHISHI_KNOWLEDGE_" + crypto.randomUUID()
@@ -196,13 +204,13 @@ export function buildPrompt(
       knowledgeMarker +
       ' {"tags":["标签"],"points":["要点。"]}'
     : "";
-  const prefix = intro + instructions(question, action);
+  const prefix = intro + (noteGuide ?? instructions(question, action));
   const context = "\n资料：" + reference + "\n当前对话：[";
   const suffix = encode({ role: "user", text: question.trim() }) + "]";
   let remaining = promptLimit - bytes(prefix) - bytes(context) - bytes(suffix);
   const parts: string[] = [];
   let count = 0;
-  if (includeHistory) {
+  if (includeHistory && !noteGuide) {
     for (const turn of turns) {
       if (turn.size > remaining) break;
       count += turn.count;
@@ -215,7 +223,12 @@ export function buildPrompt(
   const hint =
     remaining >= bytes(visual) + bytes(knowledgeHint) ? knowledgeHint : "";
   const style =
-    !action && personal !== undefined && includeHistory && !reference && hint
+    !action &&
+    !noteGuide &&
+    personal !== undefined &&
+    includeHistory &&
+    !reference &&
+    hint
       ? "\n" + personal + memoryInstruction + "\n"
       : "";
   const memory =

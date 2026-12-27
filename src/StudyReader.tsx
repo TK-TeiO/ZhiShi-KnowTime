@@ -27,7 +27,9 @@ import { DemoDeck, NoteEditor } from "./NoteBlocks";
 import { usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
 import { exportNotebookFile } from "./NoteFiles";
-import { StudyContent } from "./StudyContent";
+import { NoteFlow } from "./NoteFlow";
+import { packLayout, type Layout } from "./noteLayout";
+import { pageCells } from "./noteFormat";
 import { noteMatches } from "./noteSearch";
 import { buildNoteTree, sectionPath } from "./noteTree";
 import {
@@ -83,6 +85,32 @@ export function confirmDiscardNote() {
   });
 }
 
+// 清空、切页再填回原文会重新生成块编号。文字与栏位相同应沿用旧标识和原有引用。
+function editedLayout(
+  value: string,
+  layout: Layout | undefined,
+  original: string,
+  prior?: Layout,
+) {
+  if (value !== original || prior === layout) return layout;
+  if (!prior && layout?.widths.length === 1) return prior;
+  if (
+    !layout ||
+    !prior ||
+    layout.widths.length !== prior.widths.length ||
+    layout.items.length !== prior.items.length
+  )
+    return layout;
+  if (layout.widths.some((w, i) => Math.abs(w - prior.widths[i]) > 1e-6))
+    return layout;
+  return layout.items.every(
+    (item, i) =>
+      item.lane === prior.items[i].lane &&
+      item.length === prior.items[i].length,
+  )
+    ? prior
+    : layout;
+}
 function sameItems(a: string[] = [], b: string[] = []) {
   return a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 }
@@ -230,7 +258,19 @@ function ReaderView({
     [note, inline?.chat],
   );
   function restoreDemos() {
-    setText([...recovered.map((c) => c.fence), text].join("\n\n"));
+    const next = packLayout(
+      [
+        ...recovered.map((c) => ({
+          lane: 0,
+          source: c.fence,
+          id: crypto.randomUUID(),
+        })),
+        ...pageCells(text, doc.layout),
+      ],
+      doc.layout?.widths ?? [1],
+    );
+    setText(next.text);
+    setDoc({ ...doc, layout: next.layout });
     jump(-1);
   }
   const [assets, attach] = useState<Assets>(doc.assets ?? {});
@@ -238,6 +278,7 @@ function ReaderView({
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
+  const multiColumn = (doc.layout?.widths.length ?? 1) > 1;
   const related = useMemo(
     () => relatedPages(doc, index, library, note.id, links),
     [doc.tags, doc.points, page?.tags, index, library, note.id, links],
@@ -289,6 +330,7 @@ function ReaderView({
     !sameItems(doc.points, original.points) ||
     links.length !== originalLinks.length ||
     links.some((l, i) => !sameLink(l, originalLinks[i])) ||
+    doc.layout !== original.layout ||
     text !== note.text ||
     question !== (note.question || "") ||
     !!hidden.length ||
@@ -299,6 +341,7 @@ function ReaderView({
         const before = original.pages[i];
         return (
           p.question !== before.question ||
+          p.layout !== before.layout ||
           p.answer !== before.answer ||
           !sameItems(p.tags, before.tags)
         );
@@ -338,11 +381,26 @@ function ReaderView({
       ?.scrollIntoView({ block: "nearest" });
     zoom(false);
   }, [index, panel]);
-  function update(value: string, name: "question" | "answer") {
+  function update(value: string, name: "question" | "answer", layout?: Layout) {
     setDoc({
       ...doc,
       pages: doc.pages.map((p, i) =>
-        i === index ? { ...p, [name]: value } : p,
+        i === index
+          ? {
+              ...p,
+              [name]: value,
+              ...(name === "answer"
+                ? {
+                    layout: editedLayout(
+                      value,
+                      layout,
+                      original.pages[i].answer,
+                      original.pages[i].layout,
+                    ),
+                  }
+                : {}),
+            }
+          : p,
       ),
     });
   }
@@ -798,12 +856,14 @@ function ReaderView({
                   key={index}
                   label="解答"
                   value={page.answer}
-                  change={(value) => update(value, "answer")}
+                  layout={page.layout}
+                  change={(value, layout) => update(value, "answer", layout)}
                 />
               ) : (
                 <div className="nb-markdown">
                   {panel !== "demos" && (
-                    <StudyContent
+                    <NoteFlow
+                      layout={page.layout}
                       key={index}
                       text={page.answer}
                       assets={assets}
@@ -850,7 +910,19 @@ function ReaderView({
                     {...imageProps}
                     label="核心笔记正文"
                     value={text}
-                    change={setText}
+                    layout={doc.layout}
+                    change={(s, layout) => {
+                      setText(s);
+                      setDoc((old) => ({
+                        ...old,
+                        layout: editedLayout(
+                          s,
+                          layout,
+                          note.text,
+                          original.layout,
+                        ),
+                      }));
+                    }}
                     extras={extra}
                   />
                 </>
@@ -859,11 +931,14 @@ function ReaderView({
                   {(query || inline) && question && (
                     <p className="ks-self-test">自测问题 · {question}</p>
                   )}
-                  {extra.length > 0 && panel !== "demos" && (
+                  {!multiColumn && extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
                   {panel !== "demos" && (
-                    <StudyContent text={text} assets={assets} />
+                    <NoteFlow layout={doc.layout} text={text} assets={assets} />
+                  )}
+                  {multiColumn && extra.length > 0 && panel !== "demos" && (
+                    <DemoDeck demos={extra} jump={jump} />
                   )}
                 </div>
               )}

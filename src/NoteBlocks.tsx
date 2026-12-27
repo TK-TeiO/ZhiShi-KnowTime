@@ -1,5 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
+  Columns2,
+  PanelLeftOpen,
+  PanelRightOpen,
+  ArrowRight,
   ArrowDown,
   ImagePlus,
   Sigma,
@@ -37,7 +41,15 @@ import {
 import "./richNotes.css";
 import { SmartUI } from "./SmartUI";
 import { StudyContent } from "./StudyContent";
-import { parseBody, type Demo, type NoteBlock } from "./noteFormat";
+import { Divider, laneStyle, LaneJump } from "./NoteFlow";
+import {
+  maxLanes,
+  equalWidths,
+  unpackLayout,
+  packLayout,
+  type Layout,
+} from "./noteLayout";
+import { pageCells, type Demo, type NoteBlock } from "./noteFormat";
 
 export function DemoDeck({
   demos,
@@ -115,7 +127,10 @@ export function DemoDeck({
   );
 }
 
+type Slot = { lane: number; at: number };
 type Piece = NoteBlock & {
+  id: string;
+  lane: number;
   key: number;
   tex?: string;
   grid?: Grid;
@@ -124,20 +139,21 @@ type Piece = NoteBlock & {
 type Props = {
   value: string;
   label: string;
-  change: (s: string) => void;
+  layout?: Layout;
+  change: (s: string, layout?: Layout) => void;
   extras?: Demo[];
   assets: Assets;
   attach: (a: Assets) => void;
   pictures: { page: number; src: string }[];
   busy: (state: boolean) => void;
 };
-type Snapshot = { blocks: Piece[]; text: string };
-function join(pieces: Piece[]) {
-  return pieces
-    .map((p) => p.source)
-    .filter((s) => s.trim())
-    .join("\n\n");
-}
+type Snapshot = {
+  blocks: Piece[];
+  text: string;
+  layout?: Layout;
+  widths: number[];
+  lane: number;
+};
 const mathSource = (s: string) => "$$\n" + s + "\n$$";
 const md = (source: string): NoteBlock => ({ kind: "markdown", source });
 const blockTitle = (b: Piece) =>
@@ -155,6 +171,7 @@ const blockTitle = (b: Piece) =>
 
 export function NoteEditor({
   value,
+  layout,
   label,
   change,
   extras = [],
@@ -166,7 +183,13 @@ export function NoteEditor({
   const next = useRef(0);
   function piece(b: NoteBlock): Piece {
     const source = b.source.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, "");
-    const base = { ...b, source, key: next.current++ };
+    const base = {
+      ...b,
+      id: crypto.randomUUID(),
+      lane: 0,
+      source,
+      key: next.current++,
+    };
     if (b.kind !== "markdown") return base;
     const photo = readPhoto(source);
     if (photo) return { ...base, photo };
@@ -175,13 +198,27 @@ export function NoteEditor({
     const grid = readGrid(source);
     return grid ? { ...base, grid } : base;
   }
-  function parts(s: string) {
-    const blocks = parseBody(s, true)
-      .blocks.filter((b) => b.source.trim())
-      .map(piece);
-    return blocks.length ? blocks : [piece(md(s))];
+  function parts(s: string, layout?: Layout, lane = 0) {
+    const blocks = pageCells(s, layout).map((b) => ({
+      ...piece(b),
+      id: layout || lane === 0 ? b.id : crypto.randomUUID(),
+      lane: layout ? b.lane : lane,
+    }));
+    return blocks.length ? blocks : [{ ...piece(md(s)), lane }];
   }
-  const [pieces, setPieces] = useState(() => parts(value));
+  const [pieces, setPieces] = useState(() => parts(value, layout));
+  const [widths, setWidths] = useState(() =>
+    unpackLayout(value, layout) ? layout!.widths : [1],
+  );
+  const [selected, selectLane] = useState(0);
+  const lane = Math.min(selected, widths.length - 1);
+  const multi = widths.length > 1;
+  const activeSource = () =>
+    pieces
+      .filter((b) => b.lane === lane)
+      .map((b) => b.source)
+      .join("\n\n");
+  const [rawText, setRawText] = useState("");
   const [raw, showRaw] = useState(false);
   const [past, undo] = useState<Snapshot[]>([]);
   const [future, redo] = useState<Snapshot[]>([]);
@@ -191,28 +228,86 @@ export function NoteEditor({
   const cursor = useRef<number | undefined>(undefined);
   const loading = useRef(false);
   const [pending, wait] = useState(false);
-  const [drop, setDrop] = useState<number | null>(null);
+  const [drop, setDrop] = useState<Slot | null>(null);
+  const [sizing, setSizing] = useState<number[]>();
   function blur() {
     lastEdited.current = undefined;
   }
-  function commit(blocks: Piece[], typing?: number) {
+  function snapshot() {
+    return { blocks: pieces, text: value, layout, widths, lane };
+  }
+  function commit(blocks: Piece[], typing?: number, nextWidths = widths) {
     if (!blocks.length) blocks = [piece(md(""))];
     if (typing === undefined || lastEdited.current !== typing)
-      undo((old) => [...old.slice(-19), { blocks: pieces, text: value }]);
+      undo((old) => [...old.slice(-19), snapshot()]);
     lastEdited.current = typing;
     redo([]);
-    setPieces(blocks);
-    change(join(blocks));
+    const ordered = blocks.slice().sort((a, b) => a.lane - b.lane);
+    setPieces(ordered);
+    setWidths(nextWidths);
+    const data = packLayout(ordered, nextWidths);
+    change(data.text, data.layout);
   }
   function history(forward: boolean) {
     const stack = forward ? future : past;
     if (!stack.length) return;
-    (forward ? undo : redo)((old) => [...old, { blocks: pieces, text: value }]);
+    (forward ? undo : redo)((old) => [...old, snapshot()]);
     (forward ? redo : undo)(stack.slice(0, -1));
-    const item = stack[stack.length - 1];
+    const item = stack.at(-1)!;
     setPieces(item.blocks);
-    change(item.text);
+    setWidths(item.widths);
+    selectLane(item.lane);
+    change(item.text, item.layout);
+    cursor.current = undefined;
     blur();
+  }
+  function codeParts(source: string) {
+    const rest = pieces.filter((b) => b.lane !== lane);
+    const own = pieces.filter((b) => b.lane === lane);
+    const next = parts(source).map((b) => {
+      const match = own.findIndex((old) => old.source === b.source);
+      return {
+        ...b,
+        lane,
+        id: match < 0 ? crypto.randomUUID() : own.splice(match, 1)[0].id,
+      };
+    });
+    return [...rest, ...next];
+  }
+  function toggleCode() {
+    if (!raw) setRawText(multi ? activeSource() : value);
+    showRaw(!raw);
+    blur();
+  }
+  function choose(n: number) {
+    selectLane(n);
+    cursor.current = undefined;
+  }
+  function addLane(n: number) {
+    if (widths.length >= maxLanes || pending) return;
+    commit(
+      pieces.map((p) => (p.lane >= n ? { ...p, lane: p.lane + 1 } : p)),
+      undefined,
+      equalWidths(widths.length + 1),
+    );
+    choose(n);
+    requestAnimationFrame(() =>
+      area.current
+        ?.querySelector<HTMLElement>('[data-lane="' + n + '"]')
+        ?.scrollIntoView({ inline: "nearest", block: "nearest" }),
+    );
+  }
+  function merge(n: number) {
+    if (!multi || pending) return;
+    const to = Math.max(0, n - 1);
+    commit(
+      pieces.map((p) =>
+        p.lane >= n ? { ...p, lane: Math.max(0, p.lane - 1) } : p,
+      ),
+      undefined,
+      equalWidths(widths.length - 1),
+    );
+    choose(to);
   }
   function replace(b: Piece, patch: Partial<Piece>, typing = true) {
     commit(
@@ -233,21 +328,38 @@ export function NoteEditor({
     });
   }
   function move(i: number, to: number) {
-    if (i < 0 || to === i || to < 0 || to >= pieces.length) return;
+    if (!pieces[to] || pieces[to].lane !== pieces[i].lane) return;
     const copy = pieces.slice();
     copy.splice(to, 0, ...copy.splice(i, 1));
     commit(copy);
+    selectLane(pieces[i].lane);
     reveal(pieces[i].key);
   }
-  function insert(blocks: Piece[], at?: number) {
+  function transfer(i: number, { lane: n, at }: Slot) {
+    const target = at > i ? at - 1 : at;
+    if (n < 0 || n >= widths.length || (n === pieces[i].lane && target === i))
+      return;
+    const copy = pieces.slice();
+    const [item] = copy.splice(i, 1);
+    copy.splice(target, 0, { ...item, lane: n });
+    commit(copy);
+    selectLane(n);
+    reveal(item.key);
+  }
+  function insert(blocks: Piece[], slot?: Slot) {
+    const n = slot?.lane ?? lane;
     const items = pieces.slice();
-    const active = items.findIndex((p) => p.key === cursor.current);
-    const i = at ?? (active < 0 ? items.length : active + 1);
+    const active = items.findIndex(
+      (p) => p.key === cursor.current && p.lane === n,
+    );
+    const at = slot?.at ?? (active < 0 ? items.length : active + 1);
+    const next = blocks.map((b) => ({ ...b, lane: n }));
     if (items.length === 1 && !items[0].source.trim())
-      items.splice(0, 1, ...blocks);
-    else items.splice(i, 0, ...blocks);
+      items.splice(0, 1, ...next);
+    else items.splice(at, 0, ...next);
+    selectLane(n);
     commit(items);
-    reveal(blocks[0].key);
+    reveal(next[0].key);
   }
   function add(b: NoteBlock) {
     insert([piece(b)]);
@@ -277,7 +389,7 @@ export function NoteEditor({
       el.setSelectionRange(start + 1, start + tex.length + 1);
     });
   }
-  function addImages(data: string[], at?: number) {
+  function addImages(data: string[], at?: Slot) {
     const pool = { ...assets };
     const ids = new Map(Object.entries(pool).map(([id, data]) => [data, id]));
     const blocks = data.map((src) => {
@@ -306,7 +418,7 @@ export function NoteEditor({
   useLayoutEffect(() => {
     latest.current = addImages;
   });
-  async function files(list: File[], at?: number) {
+  async function files(list: File[], at?: Slot) {
     if (loading.current || !list.length) return;
     if (list.length > 10)
       return inform("一次最多插入 10 张图片", "请分批选择。");
@@ -384,21 +496,30 @@ export function NoteEditor({
     paper.addEventListener("paste", paste);
     return () => paper.removeEventListener("paste", paste);
   });
-  function pointerIndex(y: number) {
-    const items = area.current?.querySelectorAll<HTMLElement>(
-      ":scope > [data-piece]",
+  function pointerIndex(x: number, y: number) {
+    const elements = Array.from(
+      area.current?.querySelectorAll<HTMLElement>("[data-lane]") ?? [],
     );
-    if (!items) return pieces.length;
-    const at = Array.from(items).findIndex((el) => {
-      const r = el.getBoundingClientRect();
-      return y < r.top + r.height / 2;
+    const target =
+      elements.find((el) => el.getBoundingClientRect().right + 6 >= x) ??
+      elements.at(-1);
+    const n = Number(target?.dataset.lane ?? 0);
+    const items = target ?? area.current;
+    const next = Array.from(
+      items?.querySelectorAll<HTMLElement>("[data-piece]") ?? [],
+    ).find((el) => {
+      const rect = el.getBoundingClientRect();
+      return y < rect.top + rect.height / 2;
     });
-    return at < 0 ? pieces.length : at;
+    const at = next
+      ? pieces.findIndex((p) => p.key === Number(next.dataset.piece))
+      : pieces.length;
+    return { lane: n, at };
   }
   function fileIndex(e: React.DragEvent<HTMLDivElement>) {
     return e.target === area.current && !e.clientY
-      ? pieces.length
-      : pointerIndex(e.clientY);
+      ? { at: pieces.length, lane }
+      : pointerIndex(e.clientX, e.clientY);
   }
   function dragOver(e: React.DragEvent<HTMLDivElement>) {
     if (raw || pending || !e.dataTransfer.types.includes("Files")) return;
@@ -411,12 +532,161 @@ export function NoteEditor({
     if (raw || pending) return;
     void files(Array.from(e.dataTransfer.files), fileIndex(e));
   }
+  const scroll = useRef<HTMLDivElement>(null);
   const many =
+    multi ||
     pieces.length > 1 ||
     pieces.some(
       (b) =>
         b.kind === "interactive" || b.photo || b.grid || b.tex !== undefined,
     );
+  const renderBlock = (b: Piece, i: number) => (
+    <div
+      key={b.key}
+      data-piece={b.key}
+      data-drop={
+        drop?.at === i
+          ? "before"
+          : !multi && drop?.at === pieces.length && i === drop.at - 1
+            ? "after"
+            : undefined
+      }
+      onFocusCapture={() => {
+        selectLane(b.lane);
+        cursor.current = b.key;
+      }}
+    >
+      {many && (
+        <div className="kn-tools kn-block-head">
+          <span
+            title="拖动调整顺序"
+            className="nr-grip"
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const paper = area.current?.closest(".ks-paper");
+              if (paper) {
+                const rect = paper.getBoundingClientRect();
+                if (e.clientY < rect.top + 52) paper.scrollBy(0, -18);
+                else if (e.clientY > rect.bottom - 45) paper.scrollBy(0, 18);
+              }
+              const row = scroll.current;
+              if (row) {
+                const bounds = row.getBoundingClientRect();
+                if (e.clientX < bounds.left + 24) row.scrollBy(-25, 0);
+                else if (e.clientX > bounds.right - 24) row.scrollBy(25, 0);
+              }
+              setDrop(pointerIndex(e.clientX, e.clientY));
+            }}
+            onPointerUp={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+              const at = pointerIndex(e.clientX, e.clientY);
+              e.currentTarget.releasePointerCapture(e.pointerId);
+              setDrop(null);
+              transfer(i, at);
+            }}
+            onLostPointerCapture={() => setDrop(null)}
+          >
+            <GripVertical />
+          </span>
+          <small>
+            {blockTitle(b)} · {i + 1}
+          </small>
+          <span className="spacer" />
+          {multi && (
+            <>
+              <button
+                title="移到左栏"
+                disabled={!b.lane}
+                onClick={() =>
+                  transfer(i, { lane: b.lane - 1, at: pieces.length })
+                }
+              >
+                <ArrowLeft />
+              </button>
+              <button
+                title="移到右栏"
+                disabled={b.lane === widths.length - 1}
+                onClick={() =>
+                  transfer(i, { lane: b.lane + 1, at: pieces.length })
+                }
+              >
+                <ArrowRight />
+              </button>
+            </>
+          )}
+          <button
+            title="上移内容块"
+            disabled={pieces[i - 1]?.lane !== b.lane}
+            onClick={() => move(i, i - 1)}
+          >
+            <ArrowUp />
+          </button>
+          <button
+            title="下移内容块"
+            disabled={pieces[i + 1]?.lane !== b.lane}
+            onClick={() => move(i, i + 1)}
+          >
+            <ArrowDown />
+          </button>
+          <button
+            title="移除内容块"
+            className="kn-delete"
+            onClick={() => commit(pieces.filter((p) => p !== b))}
+          >
+            <Trash2 />
+          </button>
+        </div>
+      )}
+      {b.kind === "interactive" ? (
+        <StudyContent text={b.source} />
+      ) : b.photo ? (
+        <NoteImage
+          photo={b.photo}
+          src={assets[b.photo.id]}
+          change={(photo, typing) =>
+            replace(b, { source: photoBlock(photo), photo }, !!typing)
+          }
+          blur={blur}
+        />
+      ) : b.tex !== undefined ? (
+        <EquationInput
+          value={b.tex}
+          onChange={(tex) => replace(b, { tex, source: mathSource(tex) })}
+          blur={blur}
+        />
+      ) : b.grid ? (
+        <TableEditor
+          grid={b.grid}
+          update={(grid, typing) =>
+            replace(b, { grid, source: gridSource(grid) }, !!typing)
+          }
+          blur={blur}
+        />
+      ) : (
+        <>
+          <textarea
+            data-prose
+            aria-label={i ? label + " · " + (i + 1) : label}
+            placeholder="写下你的想法，支持 Markdown、行内公式和粘贴图片"
+            value={b.source}
+            onBlur={blur}
+            onChange={(e) => replace(b, { source: e.target.value })}
+          />
+          {/\$[^$\n]+\$|\\\(.+?\\\)/.test(b.source) &&
+            blockTitle(b) === "文字" && (
+              <div className="nb-markdown nf-inline-preview">
+                <StudyContent text={b.source} />
+              </div>
+            )}
+        </>
+      )}
+    </div>
+  );
   return (
     <div
       className="kn-editor"
@@ -553,6 +823,14 @@ export function NoteEditor({
                 ))}
               </select>
             )}
+            <button
+              title="在当前栏右侧加一栏"
+              disabled={pending || widths.length >= maxLanes}
+              onClick={() => addLane(lane + 1)}
+            >
+              <Columns2 />
+              {multi ? "加栏" : "分栏"}
+            </button>
             <span className="spacer" />
             <button
               aria-label="撤销内容修改"
@@ -572,148 +850,106 @@ export function NoteEditor({
             </button>
           </>
         )}
-        <button
-          aria-pressed={raw}
-          disabled={pending}
-          onClick={() => {
-            if (raw) {
-              setPieces(parts(value));
-              undo([]);
-              redo([]);
-              blur();
-            }
-            showRaw(!raw);
-          }}
-        >
+        <button aria-pressed={raw} disabled={pending} onClick={toggleCode}>
           {raw ? "返回内容块" : "源码"}
         </button>
       </div>
       {raw ? (
-        <textarea
-          aria-label={label}
-          value={value}
-          onChange={(e) => change(e.target.value)}
-        />
-      ) : (
-        pieces.map((b, i) => (
-          <div
-            key={b.key}
-            data-piece={b.key}
-            data-drop={
-              drop === i
-                ? "before"
-                : drop === pieces.length && i === drop - 1
-                  ? "after"
-                  : undefined
-            }
-            onFocusCapture={() => {
-              cursor.current = b.key;
+        <>
+          {multi && (
+            <small className="zl-raw">
+              编辑第 {lane + 1} 栏的 Markdown，其他栏保持不变
+            </small>
+          )}
+          <textarea
+            aria-label={label}
+            value={rawText}
+            onChange={(e) => {
+              setRawText(e.target.value);
+              commit(codeParts(e.target.value), -1);
             }}
-          >
-            {many && (
-              <div className="kn-tools kn-block-head">
-                <span
-                  title="拖动调整顺序"
-                  className="nr-grip"
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                  }}
-                  onPointerMove={(e) => {
-                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const paper = area.current?.closest(".ks-paper");
-                    if (paper) {
-                      const rect = paper.getBoundingClientRect();
-                      if (e.clientY < rect.top + 52) paper.scrollBy(0, -18);
-                      else if (e.clientY > rect.bottom - 45)
-                        paper.scrollBy(0, 18);
+          />
+        </>
+      ) : multi ? (
+        <>
+          <LaneJump row={scroll} widths={widths} pick={choose} />
+          <div className="zl-scroll" ref={scroll}>
+            <div className="zl-grid" style={laneStyle(sizing ?? widths)}>
+              {widths.map((_, n) => {
+                const own = pieces.filter((b) => b.lane === n);
+                return (
+                  <section
+                    key={n}
+                    data-lane={n}
+                    data-drop-lane={
+                      (drop?.lane === n && drop.at === pieces.length) ||
+                      undefined
                     }
-                    setDrop(pointerIndex(e.clientY));
-                  }}
-                  onPointerUp={(e) => {
-                    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-                    const at = pointerIndex(e.clientY);
-                    e.currentTarget.releasePointerCapture(e.pointerId);
-                    setDrop(null);
-                    move(i, at > i ? at - 1 : at);
-                  }}
-                  onLostPointerCapture={() => setDrop(null)}
-                >
-                  <GripVertical />
-                </span>
-                <small>
-                  {blockTitle(b)} · {i + 1}
-                </small>
-                <span className="spacer" />
-                <button
-                  title="上移内容块"
-                  disabled={!i}
-                  onClick={() => move(i, i - 1)}
-                >
-                  <ArrowUp />
-                </button>
-                <button
-                  title="下移内容块"
-                  disabled={i === pieces.length - 1}
-                  onClick={() => move(i, i + 1)}
-                >
-                  <ArrowDown />
-                </button>
-                <button
-                  title="移除内容块"
-                  className="kn-delete"
-                  onClick={() => commit(pieces.filter((p) => p !== b))}
-                >
-                  <Trash2 />
-                </button>
-              </div>
-            )}
-            {b.kind === "interactive" ? (
-              <StudyContent text={b.source} />
-            ) : b.photo ? (
-              <NoteImage
-                photo={b.photo}
-                src={assets[b.photo.id]}
-                change={(photo, typing) =>
-                  replace(b, { source: photoBlock(photo), photo }, !!typing)
-                }
-                blur={blur}
-              />
-            ) : b.tex !== undefined ? (
-              <EquationInput
-                value={b.tex}
-                onChange={(tex) => replace(b, { tex, source: mathSource(tex) })}
-                blur={blur}
-              />
-            ) : b.grid ? (
-              <TableEditor
-                grid={b.grid}
-                update={(grid, typing) =>
-                  replace(b, { grid, source: gridSource(grid) }, !!typing)
-                }
-                blur={blur}
-              />
-            ) : (
-              <>
-                <textarea
-                  data-prose
-                  aria-label={i ? label + " · " + (i + 1) : label}
-                  placeholder="写下你的想法，支持 Markdown、行内公式和粘贴图片"
-                  value={b.source}
-                  onBlur={blur}
-                  onChange={(e) => replace(b, { source: e.target.value })}
-                />
-                {/\$[^$\n]+\$|\\\(.+?\\\)/.test(b.source) &&
-                  blockTitle(b) === "文字" && (
-                    <div className="nb-markdown nf-inline-preview">
-                      <StudyContent text={b.source} />
+                    className={"zl-edit" + (lane === n ? " selected" : "")}
+                    onPointerDown={() => {
+                      if (n !== lane) choose(n);
+                    }}
+                  >
+                    <div className="zl-head">
+                      <button
+                        aria-pressed={n === lane}
+                        onClick={() => choose(n)}
+                      >
+                        第 {n + 1} 栏
+                      </button>
+                      <span className="spacer" />
+                      <button
+                        disabled={pending || widths.length >= maxLanes}
+                        title="在左侧加栏"
+                        onClick={() => addLane(n)}
+                      >
+                        <PanelLeftOpen />
+                      </button>
+                      <button
+                        disabled={pending || widths.length >= maxLanes}
+                        title="在右侧加栏"
+                        onClick={() => addLane(n + 1)}
+                      >
+                        <PanelRightOpen />
+                      </button>
+                      <button
+                        disabled={pending}
+                        title={
+                          n
+                            ? "合并到左栏，保留全部内容"
+                            : "合并到右栏，保留全部内容"
+                        }
+                        onClick={() => merge(n)}
+                      >
+                        <Columns2 />
+                      </button>
                     </div>
-                  )}
-              </>
-            )}
+                    {own.map((b) => renderBlock(b, pieces.indexOf(b)))}
+                    <button
+                      className="zl-add"
+                      onClick={() =>
+                        insert([piece(md(""))], { at: pieces.length, lane: n })
+                      }
+                    >
+                      <Plus />
+                      {own.length ? "添加文字" : "写点什么，或拖入内容块"}
+                    </button>
+                    {n < widths.length - 1 && (
+                      <Divider
+                        index={n}
+                        widths={widths}
+                        preview={setSizing}
+                        save={(w) => commit(pieces, undefined, w)}
+                      />
+                    )}
+                  </section>
+                );
+              })}
+            </div>
           </div>
-        ))
+        </>
+      ) : (
+        pieces.map(renderBlock)
       )}
     </div>
   );

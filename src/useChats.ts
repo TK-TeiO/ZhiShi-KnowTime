@@ -1,4 +1,12 @@
 import { useMemo, useRef, useState, type RefObject } from "react";
+import {
+  grounding,
+  material,
+  lookup,
+  maxSources,
+  type Passage,
+  type Evidence,
+} from "./knowledgeBase";
 import { readKnowledge, type Knowledge } from "./answerKnowledge";
 import type { ReadPosition } from "./chatReading";
 import { rememberPicture } from "./studyPages";
@@ -288,7 +296,60 @@ export function useChats(
     () => contextTurns(current.messages),
     [current.messages],
   );
-  async function send(plan: ReturnType<typeof buildPrompt>) {
+  function askNotes(rows: Passage[], strict: boolean) {
+    const live = ref.current;
+    const now = threadService(
+      live,
+      current.provider
+        ? current
+        : {
+            ...draft.choice,
+            apiModel: current.apiModel ?? draft.choice?.apiModel,
+          },
+    );
+    if (
+      live.chat.selected !== current.id ||
+      now.provider !== service.provider ||
+      now.model !== service.model ||
+      now.endpoint !== service.endpoint ||
+      active.current.has(current.id) ||
+      current.archived
+    )
+      return false;
+    if (
+      !draft.q.trim() ||
+      draft.image ||
+      draft.imageRequest ||
+      draft.shareUntil ||
+      !rows.length ||
+      rows.length > maxSources
+    )
+      return false;
+    if (
+      rows.some((p) => {
+        const result = lookup(live.notes, p.ref);
+        return (
+          !result.passage || !!result.state || result.passage.title !== p.title
+        );
+      })
+    )
+      return false;
+    const plan = buildPrompt(
+      [],
+      draft.q,
+      material(rows),
+      false,
+      undefined,
+      grounding(strict),
+    );
+    if (!plan.prompt) return false;
+    void send(plan, { refs: rows.map((p) => p.ref), strict });
+    return true;
+  }
+  async function send(
+    plan: ReturnType<typeof buildPrompt>,
+    evidence?: Evidence,
+  ) {
     if (
       active.current.has(current.id) ||
       draft.imageRequest ||
@@ -305,6 +366,7 @@ export function useChats(
     // 在发送时固定授权范围，预填、粘贴、拖入及整理指令都不作为本人提问。
     try {
       if (
+        !evidence &&
         profile?.enabled &&
         !draft.externalText &&
         !draft.image &&
@@ -321,6 +383,7 @@ export function useChats(
     const question: Message = {
       originId,
       role: "user",
+      ...(evidence ? { viaNotes: true } : {}),
       text: draft.q.trim(),
       at: Date.now(),
       ...(draft.image ? { imageAttached: true } : {}),
@@ -373,6 +436,7 @@ export function useChats(
           ...latest.messages,
           {
             role: "assistant",
+            ...(evidence ? { evidence } : {}),
             originId,
             knowledge,
             text,
@@ -437,6 +501,8 @@ export function useChats(
     remove,
     fork,
     send,
+    askNotes,
+    notes: d.notes,
   };
 }
 export type Chats = ReturnType<typeof useChats>;

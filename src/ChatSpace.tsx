@@ -18,6 +18,7 @@ import {
   ChevronUp,
   GitBranch,
   Image as Picture,
+  BookOpen,
   Monitor,
   NotebookPen,
   Paperclip,
@@ -33,6 +34,8 @@ import {
   Shield,
 } from "lucide-react";
 import { StudyContent as MessageBody } from "./StudyContent";
+import { AskLibrary, GroundedAnswer } from "./KnowledgeBaseView";
+import { noteRequest } from "./knowledgeBase";
 import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
@@ -187,6 +190,26 @@ export function ChatSpace({
   const omitted = messages.length - plan.count;
   const noNoteContext =
     !!plan.noteOmitted && plan.count === 0 && !image && !share;
+  const [library, showLibrary] = useState<string>();
+  const scopeKey = JSON.stringify([
+    current.id,
+    chats.service.provider,
+    chats.service.model,
+    chats.service.endpoint,
+  ]);
+  useLayoutEffect(() => showLibrary(undefined), [scopeKey]);
+  function consult() {
+    if (!editable) return;
+    if (image || share || addingImage) {
+      void inform(
+        "请先移除其他附件",
+        "查笔记时只会发送你选中的文字。请先移除截图、取消附带计划和七日记录，或单独发送其他资料。",
+      );
+      return;
+    }
+    toggleScope(false);
+    showLibrary(scopeKey);
+  }
   const [showScope, toggleScope] = useState(false);
   const editable = !current.archived && !waiting;
   function focusInput() {
@@ -322,6 +345,7 @@ export function ChatSpace({
     return () => window.removeEventListener("keydown", key);
   }, [current.id]);
   function send() {
+    if (noteRequest(q)) return consult();
     if (addingImage || !q.trim() || plan.tooLarge || noNoteContext || !editable)
       return;
     searchFor();
@@ -390,7 +414,15 @@ export function ChatSpace({
                     条历史消息。保存笔记时仍可查看原问答。
                   </div>
                 ) : null}
-                <MessageBody text={m.text} />
+                {!mine && m.evidence ? (
+                  <GroundedAnswer
+                    text={m.text}
+                    evidence={m.evidence}
+                    notes={chats.notes}
+                  />
+                ) : (
+                  <MessageBody text={m.text} />
+                )}
               </div>
               {!mine && m.knowledge && (
                 <AnswerTags
@@ -454,10 +486,13 @@ export function ChatSpace({
           </div>
         );
       }),
-    [messages, focus, today, current.id, current.bookmarks],
+    [messages, focus, today, current.id, current.bookmarks, chats.notes],
   );
   return (
     <div className="chat-space">
+      {library === scopeKey && editable && (
+        <AskLibrary chats={chats} close={() => showLibrary(undefined)} />
+      )}
       {!hidden && (
         <ChatLibrary
           chats={chats}
@@ -763,6 +798,17 @@ export function ChatSpace({
                       }}
                     />
                   </label>
+                  <button
+                    type="button"
+                    className="file zb-ask"
+                    aria-label="查我的笔记"
+                    title="查我的笔记 · 仅发送本次选中的片段"
+                    disabled={waiting}
+                    onClick={consult}
+                  >
+                    <BookOpen />
+                    <span>查我的笔记</span>
+                  </button>
                   <label
                     className="chat-share"
                     title={
@@ -872,7 +918,11 @@ export function ChatSpace({
                             ? plan.noteOmitted
                               ? "AI 仅整理本次发送的内容，原问答仍可保存"
                               : "AI 整理后预览笔记，确认后保存"
-                            : "截图仅本次发送，存入笔记后可保留"}
+                            : noteRequest(q)
+                              ? "发送前将先预览笔记片段"
+                              : messages.some((m) => m.viaNotes)
+                                ? "笔记问答不会随历史自动重发"
+                                : "截图仅本次发送，存入笔记后可保留"}
                       </small>
                     )}
                   </>

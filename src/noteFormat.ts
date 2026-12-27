@@ -1,3 +1,4 @@
+import { revisionOf, unpackLayout, type Layout } from "./noteLayout.ts";
 import {
   assetId,
   richTree,
@@ -70,6 +71,47 @@ export function parseBody(text: string, split = false) {
   return { blocks, clips };
 }
 
+// 未编辑的旧笔记也有可定位编号。首次排版时接续原编号，之后不再依赖块序。
+export function pageCells(text: string, layout?: Layout) {
+  const stored = unpackLayout(text, layout);
+  if (stored)
+    return stored.map((c) => ({
+      ...c,
+      kind: parseBody(c.source).clips.length
+        ? ("interactive" as const)
+        : ("markdown" as const),
+    }));
+  return parseBody(text, true)
+    .blocks.filter((c) => c.source.trim())
+    .map((b, i) => {
+      const source = b.source.replace(/^(?:\r?\n)+|(?:\r?\n)+$/g, "");
+      return {
+        ...b,
+        source,
+        lane: 0,
+        id: "old-" + i + "-" + revisionOf(source),
+      };
+    });
+}
+
+function portableLayout(text: string, layout?: Layout) {
+  if (!layout || layout.widths.length === 1) return;
+  check(!!unpackLayout(text, layout));
+  return {
+    widths: layout.widths,
+    revision: layout.revision,
+    items: layout.items.map(({ length, lane }, i) => ({
+      length,
+      lane,
+      id: "b" + i,
+    })),
+  };
+}
+function importLayout(text: string, value: unknown, version: number) {
+  if (value === undefined) return;
+  check(version === 3 && !!unpackLayout(text, value as Layout));
+  return portableLayout(text, value as Layout);
+}
 const pageCache = new WeakMap<StudyPage, Clip[]>();
 function pageClips(p: StudyPage) {
   let clips = pageCache.get(p);
@@ -252,7 +294,14 @@ export function encodeNote(entry: Entry) {
   const assets = usedAssets(text, d.pages, d.assets);
   const data = JSON.stringify({
     format: "zhishi-note",
-    version: assets ? 2 : 1,
+    version:
+      (d.layout?.widths.length ?? 1) > 1 ||
+      d.pages.some((p) => (p.layout?.widths.length ?? 1) > 1)
+        ? 3
+        : assets
+          ? 2
+          : 1,
+    layout: portableLayout(text, d.layout),
     assets,
     title: d.title,
     section: d.section,
@@ -263,6 +312,7 @@ export function encodeNote(entry: Entry) {
     pages: d.pages.map((p) => ({
       question: p.question,
       tags: p.tags,
+      layout: portableLayout(p.answer, p.layout),
       blocks: parseBody(p.answer).blocks,
       picture: p.picture,
       missing: p.missing,
@@ -281,7 +331,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
     throw Error("无法读取文件，请选择知时导出的 .zsn 笔记。");
   }
   check(file?.format === "zhishi-note");
-  if (file.version !== 1 && file.version !== 2)
+  if (file.version !== 1 && file.version !== 2 && file.version !== 3)
     throw Error("当前版本无法打开这种知时笔记，请检查版本。");
   check(Array.isArray(file.pages) && file.pages.length <= 2048);
   const pages: StudyPage[] = [];
@@ -291,9 +341,13 @@ export function decodeNote(raw: string, day: string): SavedNote {
         (p.missing === undefined || typeof p.missing === "boolean") &&
         !(p.missing && p.picture),
     );
+    const answer = body(p.blocks);
     pages.push({
       question: str(p.question, true),
-      answer: body(p.blocks),
+      answer,
+      ...(p.layout === undefined
+        ? {}
+        : { layout: importLayout(answer, p.layout, file.version) }),
       tags: strings(p.tags),
       picture: image(p.picture),
       missing: p.missing,
@@ -301,7 +355,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
   }
   const text = body(file.blocks);
   let assets: Assets | undefined;
-  if (file.version === 2) {
+  if (file.version === 2 || (file.version === 3 && file.assets !== undefined)) {
     check(
       file.assets &&
         typeof file.assets === "object" &&
@@ -330,6 +384,9 @@ export function decodeNote(raw: string, day: string): SavedNote {
     document: {
       version: 1,
       ...(assets ? { assets } : {}),
+      ...(file.layout === undefined
+        ? {}
+        : { layout: importLayout(text, file.layout, file.version) }),
       title: str(file.title, true, 240),
       section,
       tags: strings(file.tags),

@@ -5,6 +5,7 @@ import type { Entry } from "./model";
 import type { Message, Thread } from "./conversations";
 
 export type StudyPage = {
+  layout?: import("./noteLayout").Layout;
   tags?: string[];
   originId?: string;
   question: string;
@@ -13,6 +14,7 @@ export type StudyPage = {
   missing?: boolean;
 };
 export type StudyDocument = {
+  layout?: import("./noteLayout").Layout;
   assets?: import("./richBlocks").Assets;
   tags?: string[];
   points?: string[];
