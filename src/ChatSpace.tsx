@@ -586,7 +586,7 @@ export function ChatSpace({
                   </button>
                   <button onClick={example} title="本机示例，不发起问答">
                     <Play />
-                    交互笔记示例
+                    智能 UI 示例
                   </button>
                 </div>
               </div>

@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
-import { sampleSequence } from "./StudyContent";
+import { Examples } from "./SmartExamples";
 import { collectPages } from "./studyPages";
 import { snapshotQueue } from "./snapshotQueue";
 import { Notebook } from "./Notebook";
@@ -212,6 +212,7 @@ function App({ initial }: { initial: Data }) {
     set(next);
     persist(next);
   }
+  const [examples, showExamples] = useState(false);
   const [status, report] = useState("已保存在本机"),
     [page, setPage] = useState(0),
     [now, tick] = useState(Date.now()),
@@ -798,6 +799,13 @@ function App({ initial }: { initial: Data }) {
       style={theme(d.theme)}
     >
       <PromptHost />
+      {examples && (
+        <Examples
+          close={() => showExamples(false)}
+          save={journal}
+          today={today}
+        />
+      )}
       <div className="topbar">
         <button
           className="sideToggle"
@@ -1147,21 +1155,7 @@ function App({ initial }: { initial: Data }) {
                 const n = collectPages(chats.current, today);
                 if (n) journal(n);
               }}
-              example={() =>
-                journal({
-                  id: "",
-                  day: today,
-                  kind: "知识笔记",
-                  text: sampleSequence,
-                  question: "TCP 为什么会触发快速重传？",
-                  document: {
-                    version: 1,
-                    title: "TCP · 丢包与快速重传",
-                    section: "计算机网络",
-                    pages: [],
-                  },
-                })
-              }
+              example={() => showExamples(true)}
             />
           )}
           {page === notesPage && (

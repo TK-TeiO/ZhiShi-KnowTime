@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import type { Entry } from "./model";
+import { diagramAbstract } from "./chatReading";
 import "./notebook.css";
 
 type Props = {
@@ -59,7 +60,7 @@ export const Snippet = memo(function Snippet({
 }) {
   const raw = text.replace(/\s+/g, " ").trim();
   // 折叠时只显示正文，搜索到链接地址或标记本身时保留命中位置。
-  const plain = text
+  const plain = diagramAbstract(text)
     .replace(/!?\[([^\]\n]*)\]\([^\n)]*\)/g, "$1")
     .replace(/^\s{0,3}(?:#{1,6}|>|[-*+])\s+/gm, "")
     .replace(/\*\*|~~|\x60/g, "")

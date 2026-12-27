@@ -1902,3 +1902,172 @@ test("本人自述仅生成候选，不能从假设、第三人、否定推断�
   assert.deepEqual(clearScope(saved,"profile",true),emptyTraits());
   assert.throws(()=>readTraits({...saved,confirmed:[{field:"unknown",value:"invalid"}]}));
 });
+
+import { readDiagram, handshake, scaleAmounts } from "./src/diagramSpec.ts";
+import { diagramAbstract } from "./src/chatReading.ts";
+
+test("智能 UI 文本约定跨模型，普通 JSON、错误版本和未知组件保留原文", () => {
+  const spec = {
+    zhishi: 1,
+    kind: "compare",
+    title: "通勤",
+    unit: "分钟",
+    labels: ["骑车", "公交"],
+    values: [30, 50],
+  };
+  for (const lang of ["json", "ZHISHI-UI", "", "zhishi-ui"]) {
+    const safe = readDiagram(
+      lang,
+      JSON.stringify({ ...spec, onClick: "ignored text" }),
+    );
+    assert.equal(safe.kind, "compare");
+    assert(!Object.hasOwn(safe, "onClick"));
+    for (const patch of [
+      { zhishi: undefined },
+      { zhishi: 2 },
+      { kind: "custom" },
+      { unit: "" },
+      { values: [1] },
+      { values: [0, -1] },
+      { labels: [1, "a"] },
+      { values: ["1", 2] },
+    ])
+      assert.equal(
+        readDiagram(lang, JSON.stringify({ ...spec, ...patch })),
+        undefined,
+      );
+  }
+  assert(!readDiagram("typescript", JSON.stringify(spec)));
+  assert(!readDiagram("zhishi-ui", JSON.stringify(spec) + " ".repeat(36001)));
+  assert(!readDiagram("json", "{broken}"));
+  assert(
+    readDiagram(
+      "json",
+      JSON.stringify({ ...spec, kind: "trend", values: [-4, -4] }),
+    ),
+  );
+  assert(
+    !readDiagram(
+      "json",
+      JSON.stringify({
+        ...spec,
+        kind: "trend",
+        values: Array(49).fill(1),
+        labels: Array(49).fill("x"),
+      }),
+    ),
+  );
+});
+
+test("份量换算按基准总量计算，固定项不变，异常输入不绘制", () => {
+  const base = {
+    zhishi: 1,
+    kind: "scale",
+    title: "物资",
+    unit: "人",
+    base: 5,
+    items: [
+      { name: "杯子", unit: "个", value: 10 },
+      { name: "白板", value: 1, unit: "块", fixed: true },
+    ],
+  };
+  const parse = (patch) =>
+    readDiagram("zhishi-ui", JSON.stringify({ ...base, ...patch }));
+  assert.deepEqual(
+    scaleAmounts(parse({}), 10).map((x) => x.amount),
+    [20, 1],
+  );
+  for (const args of [
+    { base: 0 },
+    { base: 1.5 },
+    { items: [] },
+    { items: [base.items[1]] },
+    { items: [{ ...base.items[0], fixed: "false" }] },
+    { items: [{ ...base.items[0], value: -1 }] },
+  ])
+    assert(!parse(args));
+});
+
+test("工作流、双方过程与旧版步骤均可用，状态有长度和数量上限", () => {
+  const steps = [
+    { label: "拍摄", detail: "列分镜" },
+    { label: "剪辑", detail: "挑素材" },
+  ];
+  const flow = { zhishi: 1, kind: "steps", title: "视频", steps };
+  assert(readDiagram("zhishi-ui", JSON.stringify(flow)));
+  assert(readDiagram("zhishi-steps", JSON.stringify({ title: "视频", steps })));
+  const seq = {
+    ...flow,
+    left: "甲",
+    right: "乙",
+    steps: steps.map((s, i) => ({
+      ...s,
+      from: i ? "right" : "left",
+      states: ["等待", "处理"],
+    })),
+  };
+  assert.equal(
+    readDiagram("json", JSON.stringify(seq)).sequence.steps[0].states[1],
+    "处理",
+  );
+  for (const patch of [
+    { states: [] },
+    { states: [1, "乙"] },
+    { states: ["甲", "乙", "丙"] },
+    { meta: { bad: "data" } },
+    { why: "x".repeat(125) },
+  ])
+    assert(
+      !readDiagram(
+        "json",
+        JSON.stringify({
+          ...seq,
+          steps: [seq.steps[0], { ...seq.steps[1], ...patch }],
+        }),
+      ),
+    );
+});
+
+test("握手的第二步仅客户端进入 ESTABLISHED，第三步丢失和 32 位回绕可重算", () => {
+  const seq = handshake(100, 300, false);
+  assert.deepEqual(seq.steps[1].states, ["ESTABLISHED", "SYN-RECEIVED"]);
+  assert.equal(seq.steps[2].meta, "Seq 101   Ack 301");
+  assert.equal(seq.steps[2].states[1], "ESTABLISHED");
+  assert.equal(handshake(100, 300, true).steps[2].states[1], "SYN-RECEIVED");
+  assert.equal(
+    handshake(4294967295, 4294967295, false).steps[2].meta,
+    "Seq 0   Ack 0",
+  );
+  assert(
+    !readDiagram(
+      "json",
+      JSON.stringify({ zhishi: 1, title: "握手", kind: "tcp", client: -1 }),
+    ),
+  );
+});
+
+test("问答提示不依赖厂商，不挤掉完整历史，计划与笔记指令单独处理", () => {
+  const request = buildPrompt([], "比较三条路线", "");
+  assert.match(request.prompt, /~~~zhishi-ui/);
+  assert.doesNotMatch(request.prompt, /DeepSeek|Qwen|GPT|Codex/i);
+  for (const action of ["整理成笔记", "把计划加入计划书"])
+    assert.doesNotMatch(buildPrompt([], action, "").prompt, /~~~zhishi-ui/);
+  const past = contextTurns([
+    { role: "user", text: "虚构问题" },
+    { role: "assistant", text: "虚构回复" },
+  ]);
+  const close = buildPrompt(past, "继续", "a".repeat(149000));
+  assert.equal(close.count, 2);
+  assert(!close.tooLarge);
+  assert(Buffer.byteLength(close.prompt) <= 150000);
+});
+
+test("列表和历史摘要隐藏演示格式，普通 JSON 保持原文", () => {
+  const json = '{"title":"示例","zhishi":1,"kind":"tcp"}';
+  for (const lang of ["json", "ZHISHI-UI", "", "zhishi-steps"]) {
+    const value = diagramAbstract("文字\n~~~" + lang + "\n" + json + "\n~~~");
+    assert(value.includes("交互演示"));
+    assert(!value.includes("zhishi"));
+  }
+  assert(diagramAbstract('~~~json\n{"other":1}\n~~~').includes("other"));
+});

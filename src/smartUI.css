@@ -1,0 +1,784 @@
+.ks-demo.si-card {
+  --si-blue: #215fc7;
+  --si-teal: #077967;
+  --si-hot: #ba4729;
+  --si-hair: #b9c8da;
+  --si-fog: #f0f5fe;
+  --si-sea: #eaf7f4;
+  --si-coral: #fff0eb;
+  --si-rail: var(--edge);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  margin: 15px 0;
+  padding: 0;
+  border-radius: 17px;
+  line-height: 1.6;
+  font-size: 14px;
+  box-shadow: 0 4px 15px #12294306;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  min-width: 0;
+  max-width: 100%;
+}
+.shell[data-scheme="night"] .si-card {
+  --si-blue: #92bfff;
+  --si-teal: #7be1c7;
+  --si-hot: #ffab91;
+  --si-hair: #607186;
+  --si-fog: #1b2d45;
+  --si-sea: #183630;
+  --si-coral: #3b2521;
+}
+.si-body {
+  container-type: inline-size;
+  --si-padding: clamp(12px, 3.4cqi, 26px);
+}
+.si-expanded,
+.si-examples {
+  padding: 0;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  box-shadow: 0 20px 80px #14273929;
+  width: min(94vw, 1000px);
+  max-height: 92dvh;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.si-expanded::backdrop,
+.si-examples::backdrop {
+  background: #0a182552;
+  backdrop-filter: blur(4px);
+}
+.si-expanded .si-body {
+  font-size: 16px;
+}
+.si-body .si-head,
+.si-body .si-actions,
+.si-actors,
+.si-body .si-switch,
+.si-message,
+.si-body .si-play,
+.si-play > div,
+.si-body .si-adjust,
+.si-quantity,
+.si-reading,
+.si-axis,
+.si-compare > div > div:first-child,
+.si-examples > header,
+.si-examples > footer,
+.si-samples {
+  display: flex;
+  align-items: center;
+}
+.si-body .si-head {
+  gap: 9px;
+  padding: 14px var(--si-padding);
+  border-bottom: 1px solid var(--edge);
+  flex-wrap: wrap;
+  line-height: 1.45;
+}
+.si-head > strong {
+  font-size: 1.16em;
+  flex: 1 1 128px;
+  min-width: 0;
+  color: var(--ink);
+}
+.si-body button,
+.si-examples .si-samples button,
+.si-examples > header button {
+  font-size: 13px;
+  color: var(--muted);
+  border: 0;
+  background: transparent;
+  padding: 7px;
+  min-height: 30px;
+  line-height: 1.45;
+  border-radius: 8px;
+  gap: 5px;
+}
+.si-body button:not(:disabled):hover,
+.si-examples .si-samples button:hover,
+.si-examples > header button:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.si-body button:focus-visible,
+.si-body input:focus-visible {
+  outline-color: var(--si-blue);
+}
+.si-actions {
+  gap: 1px;
+  margin-left: auto;
+}
+.si-body button svg {
+  width: 16px;
+  height: 16px;
+}
+.si-body .si-switch {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.si-switch button {
+  min-height: 27px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.si-body .si-switch [aria-pressed="true"],
+.si-body .si-switch [aria-pressed="true"]:hover {
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 5px #0a15261c;
+}
+.si-manual {
+  display: block;
+  padding: 10px var(--si-padding);
+  font-size: 12px;
+}
+.si-manual textarea {
+  display: block;
+  max-height: 100px;
+  min-height: 60px;
+}
+.si-actors {
+  padding-top: 16px;
+  justify-content: space-between;
+}
+.si-actors > div {
+  width: 28%;
+  text-align: center;
+  color: var(--si-blue);
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+.si-actors > div + div {
+  color: var(--si-teal);
+}
+.si-actors b {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+.si-actors span,
+.si-message > span {
+  font:
+    500 13px/1.45 Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+}
+.si-actors span {
+  padding: 2px 6px;
+  background: var(--si-fog);
+  border-radius: 6px;
+  max-width: 100%;
+  font-size: 12px;
+}
+.si-actors > div + div span {
+  background: var(--si-sea);
+}
+.si-wires {
+  margin: 5px 14% 0;
+  position: relative;
+  padding: 1px 0 14px;
+}
+.si-wires::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-inline: 1px dashed var(--si-hair);
+  pointer-events: none;
+}
+.si-step {
+  --source: var(--si-blue);
+  --wash: var(--si-fog);
+}
+.si-step[data-reverse] {
+  --source: var(--si-teal);
+  --wash: var(--si-sea);
+}
+.si-step[data-lost] {
+  --source: var(--si-hot);
+  --wash: var(--si-coral);
+}
+.si-body .si-step {
+  position: relative;
+  width: 100%;
+  color: var(--source);
+  min-height: 54px;
+  gap: 9px;
+}
+.si-wires button.si-step {
+  padding: 12px 4px 17px;
+  min-height: clamp(55px, 9cqi, 76px);
+}
+.si-wires button.si-step:not(:disabled):hover {
+  color: var(--source);
+  background: linear-gradient(90deg, transparent, var(--wash), transparent);
+}
+.si-message {
+  gap: 6px 12px;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
+}
+.si-message > b {
+  font-size: 1.08em;
+  font-weight: 600;
+}
+.si-message > span {
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.si-num {
+  background: var(--surface);
+  font:
+    600 12px/1 "Segoe UI",
+    sans-serif;
+  color: var(--muted);
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+}
+.si-wires .si-num {
+  position: absolute;
+  left: -10%;
+  bottom: 6px;
+  transform: translate(-50%, 50%);
+}
+.si-step[data-state="now"] .si-num {
+  background: var(--source);
+  color: var(--surface);
+  border-color: transparent;
+  box-shadow: 0 0 0 4px var(--wash);
+}
+.si-step[data-state="future"]:not([data-lost]) .si-message b {
+  color: var(--muted);
+}
+.si-wires [data-state="now"] .si-message b {
+  background: var(--wash);
+  border-radius: 7px;
+  padding: 2px 9px;
+}
+.si-wire {
+  height: 2px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 5px;
+  background: var(--source);
+  color: var(--source);
+  opacity: 0.65;
+}
+.si-wire::before,
+.si-wire::after {
+  position: absolute;
+  content: "";
+  top: 50%;
+  transform: translateY(-50%);
+  background: currentColor;
+}
+.si-wire::before {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  left: -3px;
+}
+.si-wire::after {
+  height: 11px;
+  width: 12px;
+  right: -1px;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 21% 50%);
+}
+.si-step[data-reverse] .si-wire {
+  transform: rotate(180deg);
+}
+.si-step[data-state="now"] .si-wire {
+  opacity: 1;
+  height: 3px;
+}
+.si-step[data-state="now"] .si-wire::before {
+  box-shadow: 0 0 0 5px var(--wash);
+}
+.si-step[data-state="future"]:not([data-lost]) .si-wire {
+  color: var(--si-hair);
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 6px,
+    transparent 6px 10px
+  );
+  opacity: 1;
+}
+.si-step[data-lost] .si-wire {
+  right: 30%;
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 7px,
+    transparent 7px 11px
+  );
+}
+.si-step[data-reverse][data-lost] .si-wire {
+  left: 30%;
+  right: 0;
+}
+.si-step[data-lost] .si-wire:after {
+  clip-path: none;
+  content: "×";
+  font: 600 23px/1 "Segoe UI";
+  height: 25px;
+  width: 24px;
+  background: var(--surface);
+  right: -15px;
+}
+.si-wire i {
+  position: absolute;
+  display: block;
+  top: -3px;
+  background: currentColor;
+  width: 16px;
+  height: 9px;
+  opacity: 0;
+  box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 18%, transparent);
+  animation: si-pass 0.72s ease-in-out both;
+  border-radius: 6px;
+}
+@keyframes si-pass {
+  0% {
+    left: 0;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    left: calc(100% - 16px);
+    opacity: 0;
+  }
+}
+.si-steps {
+  display: grid;
+  gap: 4px;
+  padding: 13px var(--si-padding) 0;
+}
+.si-steps .si-step {
+  justify-content: flex-start;
+  text-align: left;
+  min-height: 40px;
+  padding: 7px 11px;
+  color: var(--ink);
+  gap: 13px;
+}
+.si-steps .si-step[aria-current="step"] {
+  background: var(--wash);
+  color: var(--source);
+}
+.si-steps .si-message {
+  justify-content: flex-start;
+}
+.si-status,
+.si-card .ks-cells {
+  margin: 10px var(--si-padding) 0;
+  font-size: 13px;
+}
+.si-status {
+  color: var(--muted);
+}
+.si-fact {
+  --tone: var(--si-blue);
+  background: var(--si-fog);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  margin: 14px var(--si-padding) 16px;
+  line-height: 1.75;
+  min-height: 100px;
+  white-space: pre-wrap;
+  font-size: 1em;
+}
+.si-fact[data-side="right"] {
+  --tone: var(--si-teal);
+  background: var(--si-sea);
+}
+.si-fact[data-side="lost"] {
+  --tone: var(--si-hot);
+  background: var(--si-coral);
+}
+.si-fact svg,
+.si-fact b {
+  color: var(--tone);
+}
+.si-fact svg {
+  margin-top: 4px;
+}
+.si-fact b {
+  display: block;
+  font-size: 1.06em;
+  margin-bottom: 3px;
+}
+.si-body .si-play {
+  border-top: 1px solid var(--edge);
+  padding: 12px var(--si-padding);
+  gap: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.si-play > span {
+  font-size: 13px;
+}
+.si-play > div {
+  gap: 5px;
+}
+.si-play button.primary,
+.si-play button.primary:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--surface);
+  padding: 8px 11px;
+  min-width: 70px;
+}
+.si-play button.primary:hover:not(:disabled) {
+  opacity: 0.85;
+}
+.si-play select {
+  width: auto;
+  min-width: 58px;
+  padding: 5px;
+  background: var(--soft);
+  font-size: 13px;
+  border: none;
+  cursor: pointer;
+  color: var(--ink);
+}
+.si-body input[type="range"] {
+  flex: 1;
+  min-width: 50px;
+  cursor: pointer;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  margin: 0;
+  border: 0;
+  accent-color: var(--si-blue);
+}
+.si-body input[type="range"]::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 8px;
+  background: linear-gradient(
+    to right,
+    var(--si-blue) var(--fill),
+    var(--si-hair) var(--fill)
+  );
+}
+.si-body input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border: 3px solid var(--si-blue);
+  border-radius: 50%;
+  background: var(--surface);
+  margin-top: -5px;
+  box-shadow: 0 1px 3px #0d213033;
+}
+.si-quantity,
+.si-reading,
+.si-axis,
+.si-compare > div > div:first-child {
+  justify-content: space-between;
+  gap: 10px;
+}
+.si-body .si-quantity,
+.si-amounts,
+.si-compare,
+.si-trend {
+  padding: 18px var(--si-padding);
+}
+.si-quantity strong,
+.si-reading strong {
+  display: block;
+  color: var(--si-blue);
+  font-size: 1.5em;
+  line-height: 1.45;
+  letter-spacing: -0.02em;
+}
+.si-body small,
+.si-reading > span,
+.si-axis {
+  color: var(--muted);
+  font-size: 13px;
+}
+.si-quantity .si-adjust {
+  flex: 1;
+  gap: 10px;
+  min-width: 110px;
+}
+.si-adjust button {
+  background: var(--si-fog);
+  color: var(--si-blue);
+  border-radius: 50%;
+}
+.si-amounts {
+  padding-top: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  font-variant-numeric: tabular-nums;
+}
+.si-amounts > div {
+  background: var(--soft);
+  padding: 11px 15px;
+  border-radius: 10px;
+  display: flex;
+  gap: 5px 12px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.si-amounts strong {
+  font-size: 16px;
+}
+.si-amounts strong small {
+  font-weight: 400;
+}
+.si-compare {
+  display: grid;
+  gap: 16px;
+}
+.si-bar,
+.si-bar span {
+  display: block;
+  border-radius: 5px;
+  height: 10px;
+}
+.si-bar {
+  background: var(--soft);
+  margin-top: 5px;
+}
+.si-bar span {
+  background: var(--si-blue);
+}
+.si-compare strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--si-blue);
+}
+.si-chart {
+  position: relative;
+  height: clamp(108px, 26cqi, 210px);
+  margin: 17px 7px 9px;
+  cursor: crosshair;
+  touch-action: pan-y;
+  background: repeating-linear-gradient(
+    0deg,
+    var(--edge) 0 1px,
+    transparent 1px 25%
+  );
+  border-top: 1px solid var(--edge);
+  color: var(--si-blue);
+}
+.si-card svg.si-path:not(.hills, .mascot) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.si-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 2px solid currentColor;
+  pointer-events: none;
+}
+.si-dot[data-on="true"] {
+  background: currentColor;
+  box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 18%, transparent);
+  width: 11px;
+  height: 11px;
+}
+.si-examples {
+  width: min(890px, 94vw);
+  padding: 18px clamp(12px, 3vw, 24px);
+}
+.si-examples > header,
+.si-examples > footer {
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.si-examples > header strong {
+  font-size: 18px;
+}
+.si-samples {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0;
+}
+.si-samples button[aria-pressed="true"] {
+  color: var(--green);
+  background: var(--mint);
+  font-weight: 600;
+}
+.si-examples .si-samples button {
+  padding: 6px 10px;
+}
+@container (max-width:530px) {
+  .si-head .si-options:has(.si-switch) {
+    flex-basis: 100%;
+    order: 5;
+  }
+  .si-switch {
+    width: fit-content;
+  }
+  .si-play {
+    justify-content: space-between;
+  }
+  .si-body .si-play input[type="range"] {
+    order: -1;
+    flex-basis: 100%;
+    height: 18px;
+  }
+  .si-actors > div {
+    width: 33%;
+  }
+  .si-actors span {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  .si-wires {
+    margin-inline: 16.5%;
+  }
+  .si-wires .si-num {
+    left: -14%;
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+  }
+  .si-actors b {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .si-fact {
+    padding: 11px;
+    gap: 7px;
+    font-size: 13px;
+  }
+  .si-amounts {
+    grid-template-columns: 1fr;
+  }
+  .si-body .si-play {
+    gap: 5px;
+  }
+  .si-message {
+    gap: 2px 5px;
+  }
+  .si-message > span {
+    font-size: 12px;
+  }
+  .si-steps .si-step {
+    padding: 6px;
+  }
+  .si-quantity .si-adjust {
+    gap: 4px;
+  }
+}
+
+.si-extremes {
+  display: flex;
+  gap: 5px 20px;
+  color: var(--muted);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.si-reading > span {
+  text-align: right;
+}
+.si-body .si-axis span[data-selected="true"] {
+  font-weight: 600;
+  color: var(--si-blue);
+}
+.si-amounts small {
+  white-space: normal;
+}
+.si-amounts > div > div small {
+  padding: 2px 5px;
+  margin-inline-start: 4px;
+  font-size: 11px;
+  border-radius: 5px;
+  background: var(--mint);
+}
+@container (max-width:430px) {
+  .si-axis span:not(:first-child, :last-child, [data-selected="true"]) {
+    display: none;
+  }
+  .si-fact {
+    font-size: 13px;
+  }
+}
+@media (max-height: 720px) {
+  .si-examples {
+    padding-block: 10px;
+    max-height: 96dvh;
+  }
+  .si-samples {
+    margin-block: 5px;
+  }
+  .si-examples .si-card {
+    margin-block: 7px;
+  }
+  .si-body .si-head {
+    padding-block: 8px;
+  }
+  .si-actors {
+    padding-top: 8px;
+  }
+  .si-wires button.si-step {
+    min-height: 40px;
+    padding-block: 6px 12px;
+  }
+  .si-wires {
+    padding-bottom: 6px;
+  }
+  .si-fact {
+    margin-block: 7px;
+    padding-block: 8px;
+    min-height: 74px;
+  }
+  .si-body .si-play {
+    padding-block: 6px;
+  }
+  .si-wires .si-num {
+    width: 19px;
+    height: 19px;
+    font-size: 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-wire i {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .si-body input[type="range"] {
+    appearance: auto;
+  }
+}

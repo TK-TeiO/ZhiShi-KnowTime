@@ -21,8 +21,6 @@
 }
 .ks-top,
 .ks-foot,
-.ks-line,
-.ks-buttons,
 .ks-picture,
 .ks-open,
 .ks-collect {
@@ -210,166 +208,6 @@
   padding: 7px 10px;
   font-size: 14px;
 }
-.ks-demo {
-  margin: 14px 0;
-  padding: 16px 19px;
-  background: var(--surface);
-  border: 1px solid var(--edge);
-  border-radius: 16px;
-  overflow: hidden;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--ink);
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.ks-line {
-  justify-content: space-between;
-}
-.ks-line strong {
-  font-size: 16px;
-}
-.ks-line span {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
-.ks-actors {
-  margin: 17px 0 5px;
-  text-align: center;
-}
-.ks-actors b {
-  max-width: 44%;
-  font-size: 13px;
-}
-.ks-sequence {
-  margin: 0 7%;
-  padding: 1px 0;
-  border-inline: 1px dashed var(--edge);
-}
-.ks-sequence button {
-  position: relative;
-  display: flex;
-  width: 100%;
-  height: 42px;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-  padding: 0 6px 6px;
-  opacity: 0.68;
-  font-size: 13px;
-  border-radius: 3px;
-}
-.ks-sequence button span {
-  color: inherit;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ks-sequence button[aria-current] {
-  opacity: 1;
-  font-weight: 600;
-  color: var(--green);
-  background: var(--mint);
-}
-.ks-sequence button i {
-  width: auto;
-  height: 0;
-  background: none;
-  border-radius: 0;
-  position: absolute;
-  bottom: 6px;
-  left: 0;
-  right: 0;
-  border-bottom: 1px solid currentColor;
-  transform: rotate(1deg);
-}
-.ks-sequence button[aria-current] i {
-  border-width: 2px;
-}
-.ks-sequence button i:after {
-  content: "";
-  position: absolute;
-  right: 1px;
-  top: -3px;
-  width: 7px;
-  height: 7px;
-  border-top: 1.5px solid currentColor;
-  border-right: 1.5px solid currentColor;
-  transform: rotate(45deg);
-}
-.ks-sequence button.ks-reverse i {
-  transform: rotate(179deg);
-}
-.ks-sequence button:not(.ks-lost)[aria-current] {
-  color: var(--green);
-}
-.ks-sequence button.ks-lost i {
-  right: 40%;
-  border-bottom-style: dashed;
-}
-.ks-sequence button.ks-lost i:after {
-  content: "×";
-  transform: none;
-  top: -12px;
-  right: 0;
-  font-size: 17px;
-  border: none;
-}
-.ks-sequence button.ks-lost,
-.ks-sequence .ks-lost small {
-  color: #bd493b;
-}
-.ks-sequence button.ks-reverse.ks-lost i {
-  left: 40%;
-  right: 0;
-}
-.ks-list {
-  margin-top: 14px;
-  display: grid;
-  gap: 4px;
-}
-.ks-list button {
-  justify-content: start;
-  text-align: left;
-  gap: 10px;
-  padding: 7px 10px;
-  font-size: 14px;
-}
-.ks-list button span {
-  font-variant-numeric: tabular-nums;
-}
-.ks-list button[aria-current] {
-  color: var(--green);
-  background: var(--mint);
-}
-.ks-explain {
-  background: var(--soft);
-  padding: 12px 14px;
-  border-radius: 11px;
-  min-height: 80px;
-  margin: 14px 0;
-}
-.ks-buttons {
-  gap: 6px;
-}
-.ks-buttons button {
-  flex: none;
-  padding: 8px;
-  min-height: 32px;
-  font-size: 13px;
-}
-.ks-buttons .primary {
-  padding-inline: 12px;
-}
-.ks-buttons input[type="range"] {
-  min-width: 44px;
-  flex: 1;
-  margin: 0 4px;
-  padding: 0;
-  accent-color: var(--green);
-  cursor: pointer;
-}
 @media (max-width: 1050px) {
   .ks-collect span {
     display: none;
@@ -409,21 +247,6 @@
   background: #e0ebfc;
   color: #285995;
 }
-.ks-line.ks-status {
-  font-size: 12px;
-  color: var(--muted);
-  margin-top: 13px;
-}
-.ks-status + .ks-cells {
-  margin-top: 5px;
-}
-.ks-line.ks-status strong {
-  font-size: 12px;
-}
-.ks-sequence button small {
-  flex: none;
-}
-
 .ks-scope {
   display: flex;
   flex-wrap: wrap;

@@ -182,6 +182,9 @@ type Step = {
   from?: "left" | "right";
   lost?: boolean;
   cells?: string[];
+  states?: [string, string];
+  meta?: string;
+  why?: string;
   status?: string;
 };
 export type Sequence = {
@@ -218,6 +221,16 @@ export function sequenceFrom(text: string): Sequence | undefined {
           !step.cells.every((c: unknown) => valid(c, 48)))
       )
         return;
+      if (
+        step.states !== undefined &&
+        (!pair ||
+          !Array.isArray(step.states) ||
+          step.states.length !== 2 ||
+          !step.states.every((v: unknown) => valid(v, 40)))
+      )
+        return;
+      if (step.meta !== undefined && !valid(step.meta, 100)) return;
+      if (step.why !== undefined && !valid(step.why, 120)) return;
       if (step.status !== undefined && !valid(step.status, 90)) return;
       if (step.lost !== undefined && typeof step.lost !== "boolean") return;
     }

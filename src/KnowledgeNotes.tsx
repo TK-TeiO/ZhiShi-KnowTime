@@ -201,9 +201,7 @@ export function KnowledgeNotes({
               <ListPreview note={n} term={needle} />
               <span className="kn-abstract">
                 <Snippet
-                  text={n.text
-                    .slice(0, 1200)
-                    .replace(/(?:~{3}|`{3})zhishi-steps[\s\S]*/, "交互演示")}
+                  text={n.text.slice(0, 1200)}
                   needle={
                     n.text.toLowerCase().includes(query.text.toLowerCase())
                       ? query.text.toLowerCase()
