@@ -9,13 +9,13 @@ export type VoiceUpdate = {
     | "listening"
     | "decoding"
     | "thinking"
-    | "reading"
     | "answer"
     | "error"
     | "replay"
     | "paused";
   text: string;
   heard?: string;
+  manual?: boolean;
 };
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
@@ -30,43 +30,6 @@ function encode(pcm: Int16Array) {
 const recognize = (pcm: Int16Array) =>
   call<string>("voice_input", { pcm: encode(pcm) });
 
-// Kokoro v1.1-zh 的 0–2 为英文发音人，3–57 为中文女声，58–102 为中文男声。
-export function speakerId(id?: number) {
-  return typeof id === "number" && Number.isInteger(id) && id >= 3 && id <= 102 ? id : 3;
-}
-export function speakerName(id: number) {
-  return (id < 58 ? "女声 " : "男声 ") + String(id < 58 ? id - 2 : id - 57).padStart(2, "0");
-}
-
-export type SpokenAudio = { pcm: string; sampleRate: number };
-export function speechBuffer(ctx: AudioContext, audio: SpokenAudio) {
-  if (!audio?.pcm || audio.sampleRate !== 24000)
-    throw Error("Kokoro 音频格式异常。");
-  const pcm = new Int16Array(Uint8Array.from(atob(audio.pcm), x => x.charCodeAt(0)).buffer);
-  const buffer = ctx.createBuffer(1, pcm.length, audio.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
-  return buffer;
-}
-function spokenText(answer: string) {
-  return Array.from(
-    answer
-      .replace(/```[\s\S]*?```/g, "")
-      .replace(/https?:\/\/\S+/g, "")
-      .replace(/[*#_`>|~]/g, "")
-      .replace(/\d+/g, digits => {
-        const read = (n: string) => "零一二三四五六七八九"[Number(n)];
-        if (digits.length === 2 && digits[0] !== "0")
-          return (digits[0] === "1" ? "" : read(digits[0])) + "十" +
-            (digits[1] === "0" ? "" : read(digits[1]));
-        return Array.from(digits, read).join("");
-      })
-      .trim(),
-  )
-    .slice(0, 300)
-    .join("");
-}
-
 export class VoiceLoop {
   private ctx: AudioContext;
   private provider: LiveProvider;
@@ -74,12 +37,10 @@ export class VoiceLoop {
   private snapshot: () => Promise<Snapshot>;
   private captions: Caption[] = [];
   private captionOrder = 0;
-  private player?: AudioBufferSourceNode;
   private taps: (() => void)[] = [];
   private input?: Utterance;
   private background?: Utterance;
   private pending?: Promise<void>;
-  private outputUntil = 0;
   private epoch = 0;
   private ended = false;
   private paused = false;
@@ -87,7 +48,6 @@ export class VoiceLoop {
   private working = false;
   private request?: AbortController;
   private previous?: { time: number; question: string; answer: string };
-  private speaking = false;
   private notify: (text: string) => void;
   constructor(
     ctx: AudioContext,
@@ -95,7 +55,6 @@ export class VoiceLoop {
     emit: (event: VoiceUpdate) => void,
     snapshot: () => Promise<Snapshot>,
     notify: (text: string) => void,
-    private speaker = 3,
   ) {
     this.ctx = ctx;
     this.provider = provider;
@@ -145,8 +104,6 @@ export class VoiceLoop {
         this.ended ||
         this.paused ||
         this.replay ||
-        this.speaking ||
-        now() < this.outputUntil ||
         (isMic && this.working)
       )
         return;
@@ -222,6 +179,10 @@ export class VoiceLoop {
     const ended = now(),
       through = this.captionOrder,
       pending = this.pending;
+    const captionsReady = pending && Promise.race([
+      pending,
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
     const visual = this.snapshot().catch(() => ({ image: "", count: 0 }));
     try {
       const heard = (await recognize(pcm)).trim();
@@ -231,13 +192,8 @@ export class VoiceLoop {
         return;
       }
       this.emit({ stage: "thinking", text: "正在想…", heard });
-      const frame = await visual;
-      if (!valid()) return;
-      if (pending)
-        await Promise.race([
-          pending,
-          new Promise((r) => setTimeout(r, 1500)),
-        ]);
+      // 字幕的等待上限从发言结束计时，与千问和截图并行。
+      const [frame] = await Promise.all([visual, captionsReady]);
       if (!valid()) return;
       const captions = this.recent(ended - 15000, ended, through);
       const previous = this.previous;
@@ -259,45 +215,12 @@ export class VoiceLoop {
         answer: answer.slice(0, 300),
       };
       this.emit({ stage: "answer", text: answer, heard });
-      const words = spokenText(answer);
-      if (!words) return;
-      try {
-        const audio = await call<SpokenAudio>("voice_output", {
-          text: words, speaker: this.speaker,
-        });
-        if (!valid()) return;
-        const buffer = speechBuffer(this.ctx, audio);
-        if (this.ctx.state === "suspended") await this.ctx.resume();
-        if (!valid()) return;
-        this.background?.reset();
-        this.speaking = true;
-        const player = (this.player = this.ctx.createBufferSource());
-        player.buffer = buffer;
-        player.connect(this.ctx.destination);
-        this.emit({ stage: "reading", text: answer, heard });
-        await new Promise<void>((resolve) => {
-          player.onended = () => resolve();
-          player.start();
-        });
-        player.disconnect();
-        if (valid()) this.emit({ stage: "answer", text: answer, heard });
-      } catch {
-        if (valid())
-          this.emit({
-            stage: "error",
-            heard,
-            text: answer + "（Kokoro 朗读失败，请在桌宠与语音中检查音色包）",
-          });
-      }
     } catch (e) {
       if (valid()) this.emit({ stage: "error", text: String(e).slice(0, 250) });
     } finally {
       if (valid()) {
         this.request = undefined;
         this.working = false;
-        this.player = undefined;
-        if (this.speaking) this.outputUntil = now() + 650;
-        this.speaking = false;
       }
     }
   }
@@ -314,12 +237,6 @@ export class VoiceLoop {
     this.input?.reset();
     this.background?.reset();
     this.working = false;
-    this.speaking = false;
-    this.outputUntil = now() + 550;
-    if (this.player) {
-      this.player.stop();
-      this.player = undefined;
-    }
   }
   setPaused(paused: boolean) {
     if (
@@ -341,7 +258,7 @@ export class VoiceLoop {
   duringPlayback(play: boolean) {
     if (this.ended || this.replay === play) return;
     this.replay = play;
-    // 回放时取消旧听写、还未发送的问题与朗读；用户主动暂停时不自动恢复。
+    // 回放时取消旧听写、还未发送的问题；用户主动暂停时不自动恢复。
     this.interrupt();
     if (this.input)
       this.emit(
@@ -351,12 +268,6 @@ export class VoiceLoop {
             ? { stage: "paused", text: "已暂停听写和自动提问。" }
             : { stage: "ready", text: "已回到实时，可以继续对话。" },
       );
-  }
-  stopReading() {
-    if (this.speaking) {
-      this.interrupt();
-      this.emit({ stage: "ready", text: "已停止朗读，我在听。" });
-    }
   }
   close() {
     this.ended = true;

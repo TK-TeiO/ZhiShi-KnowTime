@@ -1,5 +1,5 @@
-import { speakerName, type VoiceUpdate } from "./liveVoice";
-import { useState, useRef, useEffect, memo } from "react";
+import type { VoiceUpdate } from "./liveVoice";
+import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
 import {
   MonitorPlay,
   Settings,
@@ -40,56 +40,46 @@ export function usePetSpeech() {
 export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   const state = voice.stage;
   const canInterrupt = state === "thinking" || state === "decoding";
-  const action = canInterrupt
-    ? "打断"
-    : state === "reading"
-      ? "停止朗读"
-      : state === "paused"
-        ? "继续对话"
-        : "暂停对话";
+  const action = canInterrupt ? "打断" : state === "paused" ? "继续对话" : "暂停对话";
+  const labels = {
+    replay: "回放中", thinking: "正在想…", listening: "正在听…", paused: "已暂停",
+    error: "语音提示", decoding: "正在识别", answer: "伙伴", ready: "语音对话",
+  };
+  const [compact, setCompact] = useState(false);
+  const [long, setLong] = useState(false);
+  const content = useRef<HTMLSpanElement>(null);
+  const body = state === "thinking" && voice.heard
+    ? "你说「" + voice.heard + "」"
+    : state === "listening" ? "说完后停顿一下就好。" : voice.text;
+  useLayoutEffect(() => {
+    const text = content.current!;
+    text.parentElement!.scrollTop = 0;
+    const measure = () => setLong(text.offsetHeight > 42);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [body]);
   function send() {
     const channel = new BroadcastChannel(topic);
     channel.postMessage(
-      canInterrupt
-        ? "skip-turn"
-        : state === "reading"
-          ? "stop-reading"
-          : state === "paused"
-            ? "resume-voice"
-            : "pause-voice",
+      canInterrupt ? "skip-turn" : state === "paused" ? "resume-voice" : "pause-voice",
     );
     channel.close();
   }
   return (
     <div className={"pet-speech stage-" + state} role="status">
       <div>
-        <b>
-          {state === "replay"
-            ? "回放中"
-            : state === "thinking"
-              ? "正在想…"
-              : state === "listening"
-                ? "正在听…"
-                : state === "reading"
-                  ? "正在回答"
-                  : state === "paused"
-                    ? "已暂停"
-                    : state === "error"
-                      ? "语音提示"
-                      : state === "decoding"
-                        ? "正在识别"
-                        : state === "answer"
-                          ? "伙伴"
-                          : "语音对话"}
-        </b>
-        {state !== "replay" && <button onClick={send}>{action}</button>}
+        <b>{labels[state]}</b>
+        {long && (
+          <button aria-expanded={!compact} onClick={() => setCompact(!compact)}>
+            {compact ? "展开" : "缩小"}
+          </button>
+        )}
+        {state !== "replay" && !voice.manual && <button onClick={send}>{action}</button>}
       </div>
-      <span title={voice.text}>
-        {state === "thinking" && voice.heard
-          ? "你说「" + voice.heard + "」"
-          : state === "listening"
-            ? "说完后停顿一下就好。"
-            : voice.text}
+      <span className="speech-scroll" data-compact={long && compact}>
+        <span ref={content}>{body}</span>
       </span>
     </div>
   );
@@ -177,13 +167,11 @@ function Replay({ clip, back }: { clip: Clip; back: () => void }) {
 }
 
 export const LiveCompanion = memo(function LiveCompanion({
-  speaker,
   wake,
   service,
   configure,
   onActive,
 }: {
-  speaker: number;
   wake: () => void;
   service: LiveProvider;
   configure: () => void;
@@ -222,7 +210,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   }
   function publish(next?: VoiceUpdate) {
     currentVoice.current = next;
-    showVoice(next);
+    showVoice(next?.manual ? undefined : next);
     bus.current?.postMessage({ type: "voice", voice: next });
   }
   // 图片解码可能晚于切换范围或重新打开面板。只接受当前选择的结果。
@@ -278,7 +266,6 @@ export const LiveCompanion = memo(function LiveCompanion({
       if (e.data === "voice-status")
         ch.postMessage({ type: "voice", voice: currentVoice.current });
       if (e.data === "skip-turn") session.current?.skipTurn();
-      if (e.data === "stop-reading") session.current?.stopReading();
       if (e.data === "pause-voice" || e.data === "resume-voice")
         session.current?.pauseVoice(e.data === "pause-voice");
       if (e.data === "end-session") end();
@@ -332,7 +319,6 @@ export const LiveCompanion = memo(function LiveCompanion({
     shareStatus("starting");
     try {
       await active.start({
-        speaker,
         shared: voiceOnly ? false : shared,
         mic,
         voiceOnly,
@@ -389,7 +375,11 @@ export const LiveCompanion = memo(function LiveCompanion({
         },
         s.signal,
       );
-      if (s === session.current) reply(result);
+      if (s === session.current) {
+        reply(result);
+        if (captureMode.current === "screen")
+          publish({ stage: "answer", text: result, manual: true });
+      }
     } catch (e) {
       if (s === session.current) report(String(e));
     } finally {
@@ -622,7 +612,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div>
                     <b>麦克风对话 · 免按键</b>
                     <small>
-                      千问本机听写 · Kokoro {speakerName(speaker)}。说完自动提问并朗读回答。
+                      千问本机听写。说完自动提问，回答显示在桌宠上方，不朗读。
                     </small>
                   </div>
                   <input
@@ -673,11 +663,6 @@ export const LiveCompanion = memo(function LiveCompanion({
                           打断
                         </button>
                       )}
-                      {voice.stage === "reading" && (
-                        <button onClick={() => session.current?.stopReading()}>
-                          停止朗读
-                        </button>
-                      )}
                       <button
                         disabled={!!clip}
                         onClick={() =>
@@ -696,7 +681,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                         ? "回到实时后继续，已暂停的对话需手动恢复。"
                         : voice.stage === "paused"
                           ? "已暂停自动提问。停止并清空才会关闭采集。"
-                          : "说完稍停，自动发送。要改口时先点「打断」或「停止朗读」。"}
+                          : "说完稍停，自动发送。回答显示后可直接接着说。要改口时点「打断」。"}
                     </small>
                   </div>
                 )}

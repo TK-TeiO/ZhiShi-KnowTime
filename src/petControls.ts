@@ -42,6 +42,12 @@ type ScreenArea = {
 // Tauri returns physical coordinates. Keep the entire bubble on a single
 // work area, including when a secondary display has a negative origin.
 export function fitPet(point: Point | null, monitors: ScreenArea[]) {
+  return petLayout(point, monitors, 400)?.base;
+}
+
+// Always save the compact 320×400 anchor. A long reply grows upward from
+// the feet, then uses available space below if it would cross the top edge.
+export function petLayout(point: Point | null, monitors: ScreenArea[], wanted: number) {
   const home = monitors[0];
   if (!home) return;
   const saved =
@@ -70,7 +76,7 @@ export function fitPet(point: Point | null, monitors: ScreenArea[]) {
   const right = p.x + s.width - Math.round(320 * scale);
   const bottom = p.y + s.height - Math.round(400 * scale);
   const gap = Math.round(16 * scale);
-  return {
+  const base = {
     x: Math.max(
       p.x,
       Math.min(right, best && saved ? Math.round(saved.x) : right - gap),
@@ -79,5 +85,13 @@ export function fitPet(point: Point | null, monitors: ScreenArea[]) {
       p.y,
       Math.min(bottom, best && saved ? Math.round(saved.y) : bottom - gap),
     ),
+  };
+  const width = Math.round(320 * scale);
+  const height = Math.min(s.height, Math.round(Math.max(400, wanted) * scale));
+  const extra = height - Math.round(400 * scale);
+  return {
+    base, width, height, extra,
+    x: base.x,
+    y: Math.max(p.y, base.y - extra),
   };
 }

@@ -353,22 +353,46 @@ label.live-option:has(:checked) {
 .live-voice small {
   display: block;
 }
+.petwrap .bubble:has(.pet-speech) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--pet-height) - 26px);
+  flex: none;
+}
+.petwrap .bubble:has(.pet-speech) > :is(header, .row),
+.pet-speech > div {
+  flex: none;
+}
 .pet-speech {
   font-size: 12px;
-  height: 56px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   margin: 3px 0 6px;
   line-height: 1.35;
 }
-.pet-speech > span {
-  font-size: 13px;
+.pet-speech .speech-scroll {
+  font-size: 14px;
+  line-height: 21px;
   display: block;
-  margin-top: 3px;
+  margin-top: 4px;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 36px;
+  max-height: 294px;
+  scrollbar-width: thin;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.speech-scroll[data-compact="true"] {
+  max-height: 42px;
+}
+.speech-scroll > span {
+  display: block;
+  user-select: text;
+  cursor: text;
+}
 .pet-speech.stage-listening b:before,
-.pet-speech.stage-reading b:before {
+.pet-speech.stage-thinking b:before {
   content: "";
   display: inline-block;
   background: #229b73;

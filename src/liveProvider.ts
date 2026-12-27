@@ -2,6 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { call, native } from "./model";
 import {
   customReady,
+  effortNames,
   petFrames,
   serviceArgs,
   serviceName,
@@ -39,7 +40,10 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
       ? " · " + new URL(args.endpoint).host
       : "";
   return {
-    name: serviceName(args.provider, d) + host,
+    name: args.petCodex
+      ? "Codex · " + (args.petCodex.model || "默认模型") +
+        (args.petCodex.effort ? " · " + effortNames[args.petCodex.effort] + "思考" : "")
+      : serviceName(args.provider, d) + host,
     kind: args.provider,
     images,
     issue,
@@ -57,7 +61,7 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
             " 个画面，标注相对秒数。未看清的细节不要猜。"
           : "当前没有提供画面。",
         voice
-          ? "用户正通过麦克风和你聊天。用适合朗读的一两句自然口语回答，尽量在80个字以内，不用 Markdown。打招呼时自然回应，不要机械复读用户的话。"
+          ? "回答显示在桌宠小气泡里。先给结论或下一步，通常只说一两句，尽量在60字以内。不复述问题，不用 Markdown。"
           : "简明回答。",
         previous
           ? "本次陪伴刚才的一轮对话：" +

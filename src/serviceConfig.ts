@@ -2,12 +2,31 @@ import type { ChatBook } from "./conversations";
 
 // 学习库只保存服务偏好。密钥由各自的会话或 Windows 凭据文件提供。
 export type ServiceScope = "chat" | "pet";
+export type PetModel = { id: string; efforts: string[] };
+export type PetCodex = { model: string; effort: string };
+export const effortNames: Record<string, string> = {
+  minimal: "最低", low: "低", medium: "中", high: "高",
+  xhigh: "很高", max: "最大", ultra: "超高",
+};
+
+export function petChoice(models: PetModel[], saved?: PetCodex): PetCodex {
+  // Respect explicit choices, including an empty override for CLI defaults.
+  if (saved) return saved;
+  const quick = models.find(m => m.id === "gpt-6.2-sol" && m.efforts.includes("low"));
+  return { model: quick?.id ?? "", effort: quick ? "low" : "" };
+}
+
+export function petEfforts(models: PetModel[], id: string) {
+  return models.find(m => m.id === id)?.efforts ?? ["low", "medium", "high", "xhigh"];
+}
+
 export type ServiceConfig = {
   provider: string;
   endpoint: string;
   model: string;
   apiFrames?: boolean;
   deepseekFrames?: boolean;
+  petCodex?: PetCodex;
 };
 export type ModelChoice = { provider: string; apiModel?: string };
 export type ChatSettings = ServiceConfig & {
@@ -108,5 +127,8 @@ export function serviceArgs(scope: ServiceScope, d: ServiceConfig, key: string) 
     endpoint: api ? d.endpoint.trim() : "",
     model: api ? d.model.trim() : "",
     key: api ? key.trim() : "",
+    ...(scope === "pet" && d.provider === "codex" && d.petCodex
+      ? { petCodex: { model: d.petCodex.model, effort: d.petCodex.effort } }
+      : {}),
   };
 }

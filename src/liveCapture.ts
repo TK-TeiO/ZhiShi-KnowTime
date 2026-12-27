@@ -1,10 +1,10 @@
 import { VoiceLoop, type VoiceUpdate } from "./liveVoice";
-import { RecentMedia, SEGMENT_MS, WINDOW_MS, LIMIT_BYTES } from "./liveMemory";
+import { RecentMedia, voiceFrames, SEGMENT_MS, WINDOW_MS, LIMIT_BYTES } from "./liveMemory";
 import type { Clip, Sample, LiveSummary } from "./liveMemory";
 
 import type { LiveProvider } from "./liveProvider";
 
-type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean; speaker?: number };
+type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean };
 const clock = () => performance.now();
 
 function surface(track: MediaStreamTrack) {
@@ -48,9 +48,6 @@ export class CaptureSession {
   private broadcast: (event: VoiceUpdate) => void;
   pauseVoice(paused: boolean) {
     this.voice?.setPaused(paused);
-  }
-  stopReading() {
-    this.voice?.stopReading();
   }
   playing(value: boolean) {
     this.voice?.duringPlayback(value);
@@ -195,11 +192,10 @@ export class CaptureSession {
         () =>
           this.voiceOnly
             ? Promise.resolve({ image: "", count: 0 })
-            : this.sheet(6),
+            : this.sheet(6, undefined, true),
         (warning) => {
           this.warning = warning;
         },
-        sound.speaker,
       );
       await this.voice.init(
         this.microphone?.getAudioTracks()[0],
@@ -322,7 +318,7 @@ export class CaptureSession {
       ...this.media.read(now),
     });
   }
-  async sheet(seconds: number, clip?: Clip) {
+  async sheet(seconds: number, clip?: Clip, voice = false) {
     const now = clock();
     const captions = this.voice?.recent(
       clip?.start ?? now - seconds * 1000,
@@ -330,7 +326,8 @@ export class CaptureSession {
     );
     if (this.voiceOnly || !this.service.images)
       return { image: "", count: 0, at: now, captions };
-    const frames = this.media.select(now, seconds, clip);
+    const selected = this.media.select(now, seconds, clip);
+    const frames = voice ? voiceFrames(selected) : selected;
     if (!frames.length)
       throw new CaptureError(
         "暂时没有可用画面。请保持共享窗口可见，稍后重试。",

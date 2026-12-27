@@ -5,6 +5,9 @@ import {
   customReady,
   serviceName as name,
   newChatService,
+  effortNames,
+  petEfforts,
+  type PetModel,
   petFrames,
   type ChatSettings,
   type ServiceScope,
@@ -31,6 +34,7 @@ type Props = {
   setToken: (value: string) => void;
   clearError: () => void;
   settings?: boolean;
+  petModels?: PetModel[];
 };
 export function Services({
   d,
@@ -41,6 +45,7 @@ export function Services({
   clearError,
   scope = "chat",
   settings = false,
+  petModels = [],
 }: Props) {
   const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
   const [deep, setDeep] = useState(false);
@@ -54,6 +59,8 @@ export function Services({
     trigger = useRef<HTMLButtonElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const pet = scope === "pet";
+  const choice = pet ? d.petCodex : undefined;
+  const efforts = choice ? petEfforts(petModels, choice.model) : [];
   const locked = busy || testing;
   const ready = options.filter((p) =>
     p === "codex"
@@ -118,7 +125,7 @@ export function Services({
     test(true);
     report("");
     try {
-      await call("test_codex");
+      await call("test_codex", choice ? { petCodex: choice } : {});
       report("连接成功，已收到 Codex 回答。");
       setLogin("ready");
       clearError();
@@ -156,6 +163,50 @@ export function Services({
               <b>Codex CLI</b>
               <small role="status">{loginText[login]}</small>
             </div>
+            {choice && (
+              <>
+                <div className="pet-model-fields">
+                  <label>
+                    桌宠模型
+                    <select disabled={locked} value={choice.model}
+                      onChange={e => {
+                        const model = e.target.value;
+                        const allowed = petEfforts(petModels, model);
+                        const effort = allowed.includes(choice.effort) ? choice.effort : "";
+                        patch({ petCodex: { model, effort } });
+                        report("");
+                      }}>
+                      <option value="">CLI 默认模型</option>
+                      {choice.model && !petModels.some(m => m.id === choice.model) &&
+                        <option value={choice.model}>{choice.model}（已保存）</option>}
+                      {petModels.map(({ id }) =>
+                        <option key={id} value={id}>{id}</option>)}
+                    </select>
+                  </label>
+                  <label>
+                    思考强度
+                    <select disabled={locked} value={choice.effort}
+                      onChange={e => {
+                        patch({ petCodex: { ...choice, effort: e.target.value } });
+                        report("");
+                      }}>
+                      <option value="">模型默认</option>
+                      {choice.effort && !efforts.includes(choice.effort) &&
+                        <option value={choice.effort}>{choice.effort}（已保存）</option>}
+                      {efforts.map(id => <option key={id} value={id}>
+                        {effortNames[id]} · {id}
+                      </option>)}
+                    </select>
+                  </label>
+                </div>
+                <p>
+                  {petModels.length
+                    ? "列出本机 Codex 缓存中支持图片的模型。看屏幕建议先试低思考，复杂画面可调高。"
+                    : "暂未读到本机看图模型列表，请在 Codex 登录并刷新模型后重启知时。"}
+                  只影响桌宠，不改终端或知识问答。CLI 默认模型由独立会话决定。
+                </p>
+              </>
+            )}
             <p>
               使用本机 Codex
               的登录和额度。两处都选 Codex 时共用本机登录。测试仅发送一个简短问题，不附带聊天、截图或学习记录。

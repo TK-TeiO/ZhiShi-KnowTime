@@ -64,7 +64,6 @@ export type Data = ChatSettings & {
   petId?: string;
   petSize?: "small" | "medium" | "large";
   petMotion?: boolean;
-  petSpeaker?: number;
   petService?: ServiceConfig;
 };
 export function blank(): Data {

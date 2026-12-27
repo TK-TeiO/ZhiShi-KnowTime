@@ -991,10 +991,30 @@ import {
   modelChoice,
   newChatService,
   defaultService,
+  petChoice,
+  petEfforts,
   petFrames,
   serviceArgs,
   threadService,
 } from "./src/serviceConfig.ts";
+
+test("桌宠优先使用低思考看图模型，显式默认和知识问答不受影响", () => {
+  const models = [{ id: "gpt-6.2-sol", efforts: ["low", "medium"] }];
+  const defaults = { model: "", effort: "" };
+  const choice = petChoice(models);
+  assert.deepEqual(choice, { model: "gpt-6.2-sol", effort: "low" });
+  assert.deepEqual(petChoice([], undefined), defaults);
+  assert.deepEqual(petChoice(models, defaults), defaults);
+  assert.deepEqual(petChoice([{ ...models[0], efforts: ["high"] }]), defaults);
+  assert.deepEqual(petEfforts(models, choice.model), ["low", "medium"]);
+  const d = { ...defaultService(), petCodex: choice };
+  const sent = serviceArgs("pet", d, "unused");
+  assert.deepEqual(sent.petCodex, choice);
+  assert.equal(sent.key + sent.model + sent.endpoint, "");
+  assert.equal(serviceArgs("chat", d, "").petCodex, undefined);
+  for (const provider of ["deepseek", "api"])
+    assert.equal(serviceArgs("pet", { ...d, provider }, "").petCodex, undefined);
+});
 
 test("旧版问答配置不自动成为桌宠服务，密钥和模型按用途传入", () => {
   const chat = {
@@ -1541,7 +1561,22 @@ test("分支只继承已有问题的书签，清空和发送回滚不留下旧�
   assert.deepEqual(t.bookmarks, [0, 2]);
 });
 
-import { fitPet, petTimerKey } from "./src/petControls.ts";
+import { fitPet, petLayout, petTimerKey } from "./src/petControls.ts";
+
+test("长气泡向上展开，不改变缩回后的锚点，短屏上限制在工作区内", () => {
+  const screen = { scaleFactor: 1.5, workArea: {
+    position: { x: -1280, y: 20 }, size: { width: 1280, height: 810 },
+  } };
+  const base = fitPet(null, [screen]);
+  const grown = petLayout(base, [screen], 500);
+  assert.equal(grown.y + grown.height, base.y + 600);
+  assert.deepEqual(fitPet(grown.base, [screen]), base);
+  const max = petLayout(base, [screen], 760);
+  assert.equal(max.height, 810);
+  assert.equal(max.y, 20);
+  assert.equal(max.width, 480);
+  assert.deepEqual(petLayout(max.base, [screen], 400).base, base);
+});
 
 test("桌宠位置使用可用屏幕区域，支持负坐标、缩放和拔掉副屏", () => {
   const home = {
@@ -1592,7 +1627,15 @@ test("同一任务下一轮待机和重新唤醒的桌宠都不接收旧窗口�
   assert.equal(sum(d.logs), 60000);
 });
 
-import { previewDeadline, RecentMedia } from "./src/liveMemory.ts";
+import { previewDeadline, RecentMedia, voiceFrames } from "./src/liveMemory.ts";
+
+test("语音问答合并连续相同画面，保留最新帧、切换顺序和手动预览原图", () => {
+  const frames = ["A", "A", "B", "A", "A"].map((jpeg, time) => ({ jpeg, time }));
+  assert.deepEqual(voiceFrames(frames).map(f => f.time), [1, 2, 4]);
+  assert.deepEqual(voiceFrames(frames.slice(0, 2)), [frames[1]]);
+  assert.equal(frames.length, 5);
+  assert.deepEqual(voiceFrames([]), []);
+});
 
 test("桌宠回放预览和所选片段一起过期，不能再延长三十秒", () => {
   const clip = { start: 1000, end: 4000, blob: new Blob(["demo"]) };

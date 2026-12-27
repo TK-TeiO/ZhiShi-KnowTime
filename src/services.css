@@ -102,6 +102,26 @@
   background: var(--mint);
   padding-inline: 18px;
 }
+.pet-model-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.review .pet-model-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.pet-model-fields select {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+@media (max-width: 530px) {
+  .pet-model-fields { grid-template-columns: 1fr; }
+}
 
 .ai-service { scroll-margin-top: 18px; }
 .ai-heading {

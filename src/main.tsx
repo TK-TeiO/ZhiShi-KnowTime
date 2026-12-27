@@ -4,11 +4,12 @@ import {
   getCurrentWindow,
   getAllWindows,
   PhysicalPosition,
+  PhysicalSize,
   availableMonitors,
   primaryMonitor,
 } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { petTimerKey, fitPet, positionKey } from "./petControls";
+import { petTimerKey, petLayout, positionKey } from "./petControls";
 import {
   AlarmClock,
   BookOpen,
@@ -88,11 +89,12 @@ import { Services } from "./Services";
 import {
   defaultService,
   initChatPreferences,
+  petChoice,
+  type PetModel,
   type ServiceConfig,
 } from "./serviceConfig";
 import { petProvider } from "./liveProvider";
 import { VoiceSettings } from "./VoiceSettings";
-import { speakerId } from "./liveVoice";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
@@ -793,10 +795,18 @@ function App({ initial }: { initial: Data }) {
         总结: sharedNotes(d.notes, days),
       })
     : "";
-  const petConfig = d.petService ?? defaultService();
+  const [petModels, setPetModels] = useState<PetModel[]>([]);
+  useEffect(() => {
+    if (native)
+      void call<PetModel[]>("pet_models").then(setPetModels).catch(() => {});
+  }, []);
+  const petConfig = React.useMemo(() => ({
+    ...(d.petService ?? defaultService()),
+    petCodex: petChoice(petModels, d.petService?.petCodex),
+  }), [d.petService, petModels]);
   const liveService = React.useMemo(
-    () => petProvider(d.petService ?? defaultService(), petKey),
-    [d.petService, petKey],
+    () => petProvider(petConfig, petKey),
+    [petConfig, petKey],
   );
   function configurePet() {
     go(3, () => selectSettings(2));
@@ -873,7 +883,6 @@ function App({ initial }: { initial: Data }) {
         </nav>
         <div className="spacer" />
         <LiveCompanion
-          speaker={speakerId(d.petSpeaker)}
           service={liveService}
           configure={configurePet}
           onActive={setLiveActive}
@@ -1302,17 +1311,12 @@ function App({ initial }: { initial: Data }) {
                   wake={() => togglePet(!pet)}
                   choose={() => choosePet(true)}
                 />
-                {settingsPage === 2 && (
-                  <VoiceSettings
-                    current={speakerId(d.petSpeaker)}
-                    busy={liveActive}
-                    choose={(petSpeaker) => patch({ petSpeaker })}
-                  />
-                )}
+                {settingsPage === 2 && <VoiceSettings />}
                 <Services
                   settings
                   scope="pet"
                   d={petConfig}
+                  petModels={petModels}
                   busy={liveActive}
                   patch={(fields: Partial<ServiceConfig>) => {
                     patch({
@@ -1519,24 +1523,42 @@ function Pet() {
   const origin = useRef<Grab | null>(null);
   const moveFrame = useRef<number | undefined>(undefined);
   const movement = useRef(0);
+  const bubble = useRef<HTMLDivElement>(null);
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  const wantedHeight = useRef(400);
+  const windowSize = useRef({ width: 0, height: 0, extra: 0 });
+  const resizing = useRef(Promise.resolve());
   async function settle(
     point: { x: number; y: number } | null,
     version: number,
   ) {
     if (!native) return;
+    anchor.current = point;
     try {
       const monitors = await availableMonitors(),
         primary = await primaryMonitor();
-      const position = fitPet(
+      const layout = petLayout(
         point,
         primary ? [primary, ...monitors] : monitors,
+        wantedHeight.current,
       );
-      if (!position || version !== movement.current) return;
-      await getCurrentWindow().setPosition(
-        new PhysicalPosition(position.x, position.y),
-      );
-      if (version === movement.current)
-        localStorage.setItem(positionKey, JSON.stringify(position));
+      if (!layout || version !== movement.current) return;
+      // Serialize native changes. A newer answer may arrive during setSize.
+      resizing.current = resizing.current.catch(() => {}).then(async () => {
+        if (version !== movement.current) return;
+        const win = getCurrentWindow();
+        const { width, height, extra, x, y, base } = layout;
+        if (height !== windowSize.current.height || width !== windowSize.current.width) {
+          await win.setSize(new PhysicalSize(width, height));
+          windowSize.current = { width, height, extra };
+        }
+        if (version !== movement.current) return;
+        await win.setPosition(new PhysicalPosition(x, y));
+        if (version !== movement.current) return;
+        anchor.current = base;
+        localStorage.setItem(positionKey, JSON.stringify(base));
+      });
+      await resizing.current;
     } catch {
       say("暂时无法调整位置，请重新唤醒。");
     }
@@ -1562,7 +1584,7 @@ function Pet() {
         Math.round(pos.y + dy * from.scale),
       );
       try {
-        if (final) await settle(dest, version);
+        if (final) await settle({ x: dest.x, y: dest.y + windowSize.current.extra }, version);
         else await getCurrentWindow().setPosition(dest);
       } catch {
         say("暂时无法移动窗口，请收起后重新唤醒。");
@@ -1570,6 +1592,32 @@ function Pet() {
     });
   }
   const dragged = useRef(false);
+  React.useLayoutEffect(() => {
+    const box = bubble.current;
+    if (!native || !box) return;
+    const scroll = box.querySelector<HTMLElement>(".speech-scroll");
+    const content = scroll?.firstElementChild;
+    const measure = () => {
+      let height = 400;
+      if (scroll && content) {
+        const body = Math.min(content.getBoundingClientRect().height,
+          parseFloat(getComputedStyle(scroll).maxHeight));
+        const avatar = parseFloat(getComputedStyle(box).getPropertyValue("--pet-height"));
+        const chrome = box.getBoundingClientRect().height - scroll.getBoundingClientRect().height;
+        // Include the wrapper padding and gap without shrinking the character.
+        height = Math.max(400, Math.ceil(chrome + body + avatar + 26));
+      }
+      if (height === wantedHeight.current || !Number.isFinite(height)) return;
+      wantedHeight.current = height;
+      if (!origin.current || !dragged.current)
+        void settle(anchor.current, ++movement.current);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (content) observer.observe(content);
+    return () => observer.disconnect();
+  }, [info.petId, info.size, speech]);
   useEffect(() => {
     if (!reply) return;
     const id = window.setTimeout(() => say(""), 3600);
@@ -1609,7 +1657,7 @@ function Pet() {
         "petwrap pet-size-" + info.size + (info.motion ? "" : " pet-still")
       }
     >
-      <div className="bubble">
+      <div className="bubble" ref={bubble}>
         <header>
           <b title={look.name + " · " + look.variant}>{look.name}</b>
           {companions.length > 1 && (
@@ -1761,7 +1809,7 @@ function Pet() {
       >
         <Portrait
           look={look}
-          happy={speech ? speech.stage === "reading" : !!reply}
+          happy={speech ? speech.stage === "answer" : !!reply}
           pose={
             speech?.stage === "thinking" || speech?.stage === "decoding"
               ? "think"

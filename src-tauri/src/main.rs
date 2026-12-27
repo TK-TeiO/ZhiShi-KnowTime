@@ -6,6 +6,7 @@ mod codex_reply;
 mod codex_stream;
 mod deepseek;
 mod local_protection;
+mod pet_codex;
 mod private_store;
 mod storage;
 #[cfg(windows)]
@@ -136,11 +137,12 @@ async fn codex_status() -> &'static str {
 }
 
 #[tauri::command]
-async fn test_codex() -> R<()> {
+async fn test_codex(pet_codex: Option<Value>) -> R<()> {
     let reply = run_codex(
         "请仅回复 OK，不要使用工具。".into(),
         "",
         codex_reply::Request::short(),
+        pet_codex,
     )
     .await?;
     if reply.trim().is_empty() {
@@ -162,6 +164,7 @@ fn stop_pet_request(request_id: u32) -> bool {
 async fn ask(
     webview: tauri::Webview,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
+    pet_codex: Option<Value>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -214,7 +217,8 @@ async fn ask(
             }
             notify(json!("compatibility"));
         }
-        return run_codex(prompt, &image, request).await;
+        let choice = if scope == "pet" { pet_codex } else { None };
+        return run_codex(prompt, &image, request, choice).await;
     }
     request
         .api(ask_api(
@@ -298,7 +302,12 @@ async fn ask_api(
     Err("未知的问答服务，请重新选择。".into())
 }
 
-async fn run_codex(prompt: String, image: &str, request: codex_reply::Request) -> R<String> {
+async fn run_codex(
+    prompt: String,
+    image: &str,
+    request: codex_reply::Request,
+    choice: Option<Value>,
+) -> R<String> {
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
     let dir = tempfile::Builder::new()
         .prefix("zhishi-qa-")
@@ -325,6 +334,7 @@ async fn run_codex(prompt: String, image: &str, request: codex_reply::Request) -
             "-o",
         ])
         .arg(&out);
+    pet_codex::configure(&mut cmd, choice)?;
     if !image.is_empty() {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&image[22..])
@@ -476,7 +486,7 @@ fn voice_status() -> Value {
     #[cfg(windows)]
     return voice::status();
     #[cfg(not(windows))]
-    json!({"asr":false, "tts":false})
+    json!({"asr":false})
 }
 
 #[tauri::command]
@@ -498,19 +508,6 @@ async fn voice_input(pcm: String) -> R<String> {
     Err("本地听写仅支持 Windows。".into())
 }
 
-#[tauri::command]
-async fn voice_output(text: String, speaker: i32) -> R<Value> {
-    if text.trim().is_empty() || text.chars().count() > 340 || text.contains('\0') {
-        return Err("朗读文字格式错误。".into());
-    }
-    #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || voice::synthesize(&text, speaker))
-        .await
-        .map_err(err)?;
-    #[cfg(not(windows))]
-    Err("本地朗读仅支持 Windows。".into())
-}
-
 fn main() {
     if let Some(status) = coach::handle_args() {
         std::process::exit(status);
@@ -528,9 +525,9 @@ fn main() {
             stop_pet_request,
             voice_status,
             voice_input,
-            voice_output,
             codex_status,
             test_codex,
+            pet_codex::pet_models,
             deepseek::deepseek_status,
             deepseek::verify_deepseek,
             deepseek::remove_deepseek,
@@ -586,7 +583,7 @@ mod tests {
     fn desktop_codex_smoke() {
         tauri::async_runtime::block_on(async {
             assert_eq!(codex_status().await, "ready");
-            test_codex().await.unwrap();
+            test_codex(None).await.unwrap();
         });
     }
     #[test]

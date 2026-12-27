@@ -4,6 +4,12 @@ export const SEGMENT_MS = 3000;
 export const LIMIT_BYTES = 24 * 1024 * 1024;
 export type Clip = { start: number; end: number; blob: Blob };
 export type Sample = { time: number; jpeg: string };
+
+// Adjacent identical captures need only one panel. Use the most recent
+// timestamp of each run and keep transitions, including a return to A.
+export function voiceFrames(frames: Sample[]) {
+  return frames.filter((frame, i) => frame.jpeg !== frames[i + 1]?.jpeg);
+}
 export type LiveSummary = {
   source: string;
   audio: string;

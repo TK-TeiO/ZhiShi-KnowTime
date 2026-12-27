@@ -1,12 +1,8 @@
-//! Windows 本地语音。设备和回放由前端持有，模型只接收内存中的单声道采样或文字。
+//! Windows 本地语音。设备和回放由前端持有，模型只接收内存中的单声道采样。
 use crate::R;
-use base64::Engine;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use sherpa_onnx::{
-    GenerationConfig, OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig,
-    OfflineTts, OfflineTtsConfig, OfflineTtsKokoroModelConfig,
-};
+use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
@@ -14,7 +10,6 @@ use std::{
 };
 
 const ASR: &str = "Qwen3-ASR";
-const TTS: &str = "Kokoro";
 const RUNTIME: &[(&str, &str)] = &[
     (
         "onnxruntime.dll",
@@ -76,13 +71,6 @@ const QWEN_FILES: &[&str] = &[
     "tokenizer/vocab.json",
     "tokenizer/tokenizer_config.json",
 ];
-const KOKORO_FILES: &[&str] = &[
-    "model.int8.onnx",
-    "voices.bin",
-    "tokens.txt",
-    "lexicon-zh.txt",
-    "lexicon-us-en.txt",
-];
 
 fn models() -> R<PathBuf> {
     #[cfg(test)]
@@ -117,8 +105,7 @@ pub fn status() -> Value {
             .all(|(name, _)| r.join("runtime").join(name).is_file())
     });
     json!({
-        "asr":ready && root.as_ref().is_ok_and(|r| check(r,ASR,QWEN_FILES).is_ok()),
-        "tts":ready && root.as_ref().is_ok_and(|r| check(r,TTS,KOKORO_FILES).is_ok())
+        "asr":ready && root.as_ref().is_ok_and(|r| check(r,ASR,QWEN_FILES).is_ok())
     })
 }
 
@@ -126,7 +113,7 @@ fn file(dir: &Path, name: &str) -> String {
     dir.join(name).to_string_lossy().into_owned()
 }
 
-// 每个模型独立串行使用，避免重复加载。最后一轮结束后限时释放模型内存。
+// 麦克风和共享对白串行使用识别器，避免重复加载。最后一轮结束后限时释放模型内存。
 struct Model<T>(Mutex<Option<(T, Instant)>>);
 impl<T: Send + 'static> Model<T> {
     const fn new() -> Self {
@@ -165,7 +152,6 @@ impl<T: Send + 'static> Model<T> {
 }
 
 static RECOGNIZER: Model<OfflineRecognizer> = Model::new();
-static READER: Model<OfflineTts> = Model::new();
 
 fn load_asr() -> R<OfflineRecognizer> {
     let dir = check(&models()?, ASR, QWEN_FILES)?;
@@ -186,33 +172,6 @@ fn load_asr() -> R<OfflineRecognizer> {
         .ok_or_else(|| "千问本机识别加载失败，请检查模型文件和可用内存。".into())
 }
 
-fn load_tts() -> R<OfflineTts> {
-    let dir = check(&models()?, TTS, KOKORO_FILES)?;
-    runtime()?;
-    let mut config = OfflineTtsConfig::default();
-    config.model.kokoro = OfflineTtsKokoroModelConfig {
-        model: Some(file(&dir, "model.int8.onnx")),
-        voices: Some(file(&dir, "voices.bin")),
-        tokens: Some(file(&dir, "tokens.txt")),
-        lexicon: Some(
-            [
-                file(&dir, "lexicon-zh.txt"),
-                file(&dir, "lexicon-us-en.txt"),
-            ]
-            .join(","),
-        ),
-        ..Default::default()
-    };
-    config.model.provider = Some("cpu".into());
-    config.model.num_threads = 3;
-    config.max_num_sentences = 1;
-    config.silence_scale = 0.25;
-    // 可选 FST 组件不支持 Windows 中文路径。基础数字读法在朗读前处理。
-    OfflineTts::create(&config)
-        .filter(|tts| tts.num_speakers() == 103 && tts.sample_rate() == 24000)
-        .ok_or_else(|| "Kokoro 中文音色包加载失败，请检查模型版本。".into())
-}
-
 pub fn transcribe(pcm: &[u8]) -> R<String> {
     let samples: Vec<_> = pcm
         .chunks_exact(2)
@@ -229,41 +188,14 @@ pub fn transcribe(pcm: &[u8]) -> R<String> {
     })
 }
 
-pub fn synthesize(text: &str, speaker: i32) -> R<Value> {
-    if !(3..=102).contains(&speaker) {
-        return Err("请选择有效的 Kokoro 中文音色。".into());
-    }
-    READER.run(load_tts, |engine| {
-        let options = GenerationConfig { sid: speaker, ..Default::default() };
-        let audio = engine.generate_with_config(text, &options, None::<fn(&[f32], f32) -> bool>)
-            .ok_or("Kokoro 未生成声音，请换一段文字重试。")?;
-        let samples = audio.samples();
-        if samples.is_empty() || samples.len() > 24000 * 120 {
-            return Err("Kokoro 生成的音频长度异常。".into());
-        }
-        let pcm: Vec<u8> = samples.iter()
-            .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes())
-            .collect();
-        Ok(json!({"sampleRate":audio.sample_rate(), "pcm":base64::engine::general_purpose::STANDARD.encode(pcm)}))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn reject_unknown_speakers_before_loading() {
-        for sid in [-1, 0, 2, 103] {
-            assert!(synthesize("你好", sid).is_err());
-        }
-    }
-
-    #[test]
     fn missing_files_do_not_initialize_engine() {
         let empty = tempfile::tempdir().unwrap();
         assert!(check(empty.path(), ASR, QWEN_FILES).is_err());
-        assert!(check(empty.path(), TTS, KOKORO_FILES).is_err());
     }
 
     #[test]
@@ -271,25 +203,5 @@ mod tests {
     fn load_qwen() {
         let engine = load_asr().unwrap();
         let _stream = engine.create_stream();
-    }
-
-    #[test]
-    #[ignore = "需要 Kokoro 中文包，只核对试听输出，不送入识别器"]
-    fn preview_voices() {
-        let mut previous = String::new();
-        for sid in [3, 57, 58, 102] {
-            let reply = synthesize("别着急，我们一起看看下一步。", sid).unwrap();
-            assert_eq!(reply["sampleRate"], 24000);
-            let data = reply["pcm"].as_str().unwrap();
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .unwrap();
-            assert!(bytes.len() > 24000 && bytes.len() % 2 == 0);
-            assert!(bytes
-                .chunks_exact(2)
-                .any(|s| i16::from_le_bytes([s[0], s[1]]).unsigned_abs() > 200));
-            assert!(previous != data);
-            previous = data.to_owned();
-        }
     }
 }
