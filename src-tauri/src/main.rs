@@ -11,6 +11,7 @@ mod official;
 mod pet_codex;
 mod private_store;
 mod storage;
+mod sync_device;
 #[cfg(windows)]
 mod voice;
 use base64::Engine;
@@ -539,7 +540,10 @@ fn main() {
             github::github_open,
             github::github_scan,
             github::github_read,
-            github::github_write,
+            github::github_put_library,
+            sync_device::sync_key,
+            sync_device::sync_poll,
+            sync_device::sync_reply,
             private_store::trait_load,
             private_store::trait_save,
             private_store::pet_memory_load,

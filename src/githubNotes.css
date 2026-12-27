@@ -50,3 +50,23 @@
 .gh-dialog .gh-warn, .gh-entry span[data-warn="true"] { color: var(--red, #b55235); }
 .gh-dialog .gh-warn { line-height: 1.6; }
 .gh-dialog button:disabled { opacity: .55; cursor: default; }
+.topbar .sync-cloud {
+  color: var(--muted);
+  flex-shrink: 0;
+  padding: 8px;
+  margin-right: 4px;
+  border-radius: 10px;
+}
+.sync-cloud.warn { color: var(--red, #b55235); }
+.topbar .sync-cloud:hover { background: var(--soft); color: var(--green); }
+.sync-dialog { width: min(492px, 94vw); line-height: 1.55; }
+.sync-dialog b svg { width: 18px; height: 18px; flex-shrink: 0; color: var(--green); }
+.sync-dialog .sync-check { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.sync-check input[type=checkbox] { width: 17px; height: 17px; padding: 0; accent-color: var(--green); }
+.sync-code, .sync-answer { display: flex; align-items: center; gap: 12px; justify-content: space-between; background: var(--soft); color: var(--green); padding: 9px 13px; border-radius: 12px; }
+.sync-code code { user-select:text; overflow-wrap:anywhere; }
+.sync-answer { margin-bottom: 6px; font-size: 14px; }
+.sync-conflict { display:grid; gap:8px; }
+.sync-conflict > button { text-align:left; white-space:normal; display:grid; gap:4px; padding:10px; border:1px solid var(--edge); border-radius:12px; }
+.sync-conflict > button span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.sync-conflict > button:hover { background:var(--soft); }

@@ -33,7 +33,7 @@ export function MemoryControl({ compact = false }: { compact?: boolean }) {
     <small>{!ready ? (status === "读取中" ? "正在读取本机记忆…" : "无法读写，已暂停。请重新打开知时核对。")
       : book.enabled ? "本机记住互动要点和语气。每次可向当前桌宠服务附带语气和最多 3 条相关记忆。"
       : "暂停期间不使用或新增长期记忆。保留原有内容。"}
-      {!compact && " 各造型共用，不保存原始音视频，不随笔记或学习备份同步。"}</small>
+      {!compact && " 各造型共用，不保存原始音视频，不随学习备份导出。开启多设备同步后会加密同步记忆。"}</small>
     {open && createPortal(<MemoryPanel close={() => setOpen(false)} />, document.querySelector(".shell")!)}
   </section>;
 }

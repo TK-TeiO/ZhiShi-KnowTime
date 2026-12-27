@@ -1,3 +1,4 @@
+import { syncIntent } from "./libraryTransfer";
 import {
   useState,
   useMemo,
@@ -140,6 +141,7 @@ function CopyMessage({ text }: { text: string }) {
 }
 type Props = {
   chats: Chats;
+  syncCommand: (action: "run"|"status")=>Promise<string>;
   hidden: boolean;
   today: string;
   days: string[];
@@ -159,7 +161,7 @@ type Props = {
   review: () => void;
 };
 export function ChatSpace({
-  chats,
+  chats, syncCommand,
   hidden,
   today,
   days,
@@ -382,7 +384,18 @@ export function ChatSpace({
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [current.id]);
+  const [syncReply, showSync] = useState("");
+  const syncAction=syncIntent(q);
   function send() {
+    if(syncAction&&editable){
+      if(draft.externalText||image||share||addingImage){
+        showSync("为避免误触，请在空白输入框直接键入「同步一下」，不要附带粘贴内容或附件。");return;
+      }
+      edit({q:"",error:""});
+      showSync("正在核对知时资料…");
+      void syncCommand(syncAction).then(showSync);
+      return;
+    }
     if (noteRequest(q)) return consult();
     if (addingImage || !q.trim() || plan.tooLarge || noNoteContext || !editable)
       return;
@@ -765,6 +778,7 @@ export function ChatSpace({
             </div>
           ) : (
             <>
+              {syncReply&&<div className="sync-answer" role="status"><span>知时 · {syncReply}</span><button aria-label="关闭同步结果" onClick={()=>showSync("")}><X/></button></div>}
               {error && (
                 <div role="alert" className="error">
                   {error}
@@ -930,8 +944,7 @@ export function ChatSpace({
                         waiting ||
                         addingImage ||
                         !q.trim() ||
-                        plan.tooLarge ||
-                        noNoteContext
+                        (!syncAction && (plan.tooLarge || noNoteContext))
                       }
                       onClick={send}
                     >

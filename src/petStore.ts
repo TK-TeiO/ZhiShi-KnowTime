@@ -18,6 +18,7 @@ function subscribe(listen: () => void) {
   listeners.add(listen);
   return () => { listeners.delete(listen); };
 }
+export function readPetState() { return state; }
 export function usePetMemory() {
   return useSyncExternalStore(subscribe, () => state);
 }

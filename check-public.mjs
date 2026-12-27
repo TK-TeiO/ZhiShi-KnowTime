@@ -14,6 +14,7 @@ const approved = new Set([
   "model.test.mjs",
   "noteSync.test.mjs",
   "petMemory.test.mjs",
+  "librarySync.test.mjs",
   "package.json",
   "package-lock.json",
   "rust-toolchain",

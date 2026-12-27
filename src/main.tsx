@@ -37,7 +37,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
-import { useGitHubNotes } from "./GitHubNotes";
+import { useGitHubNotes, LibraryPanel } from "./GitHubNotes";
 import { Examples } from "./SmartExamples";
 import { collectPages } from "./studyPages";
 import { snapshotQueue } from "./snapshotQueue";
@@ -215,7 +215,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, ...data }: Data) {
+function download({ github: _connection, librarySync: _library, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -328,9 +328,6 @@ function App({ initial }: { initial: Data }) {
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
-  const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
-    unsavedNote.current || modal === "journal" || !!document.querySelector(".zs-prompt[open]"),
-  );
   const changingPet = useRef(false);
   const petSession = useRef(0);
   useEffect(() => {
@@ -349,6 +346,9 @@ function App({ initial }: { initial: Data }) {
   }, []);
   const traits = usePrivateTraits(d.chat, d.logs);
   const chats = useChats(d, ref, patch, key, traits);
+  const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
+    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open]"), traits,
+  );
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
   const sideOpen =
@@ -499,7 +499,7 @@ function App({ initial }: { initial: Data }) {
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
             "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。" +
-            (localOnly(n) ? "仅删除本机版本，仓库已有版本保持不变。" : d.github ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
+            (localOnly(n) ? "仅删除本机版本，仓库已有版本保持不变。" : (d.github || d.librarySync) ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: "删除记录",
         danger: true,
@@ -988,6 +988,7 @@ function App({ initial }: { initial: Data }) {
           })}
         </nav>
         <div className="spacer" />
+        <LibraryPanel controls={github} />
         <LiveCompanion
           petOpen={pet}
           choices={d.liveChoices}
@@ -1301,6 +1302,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === 1 && !webMode && (
             <ChatSpace
+              syncCommand={github.command}
               chats={chats}
               excerpt={(i) => basket.rounds(chats.current.messages, i)}
               hidden={chatHidden || basket.open}

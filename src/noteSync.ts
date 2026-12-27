@@ -5,7 +5,7 @@ import { validLinks } from "./noteLinks.ts";
 import { readableNote } from "./noteTree.ts";
 
 export type Target = { repo: string; repoId: string; branch: string };
-export type Remote = { target: Target; files: Record<string, string> };
+export type Remote = { library?: string | null; target: Target; files: Record<string, string> };
 type Base = Record<string, { sha: string; digest: string }>;
 export type GitHubSync = {
   target: Target;

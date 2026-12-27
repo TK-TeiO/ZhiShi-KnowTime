@@ -216,6 +216,9 @@ export function usePrivateTraits(book: ChatBook, logs?: Log[]) {
     clear,
     switchMemory,
     available: ready,
+    syncData: data,
+    readSync: () => current.current,
+    applySync: (next: Traits) => change(() => next, "all"),
     active: ready && !data.paused && !!data.allowed.length,
     configured: !!data.allowed.length,
     limited: !!data.allowed.length && !unified(data.allowed),
@@ -287,7 +290,7 @@ export function TraitsSettings({
                 <b>{native ? "本机加密保存" : "仅在当前预览会话中保存"}</b>
                 <small>
                   近期记录最多保留 30
-                  天。不会把整份资料或其他对话原文加入请求，也不随学习备份导出。
+                  天。不会把整份资料或其他对话原文加入请求，也不随学习备份导出。开启多设备同步后会加密同步学习记忆。
                 </small>
               </div>
             </div>

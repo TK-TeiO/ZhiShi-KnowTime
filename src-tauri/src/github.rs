@@ -1,4 +1,4 @@
-//! Only the main window can exchange individual notes with the user's private repository.
+//! Only the main window can exchange encrypted libraries or legacy notes with the user's private repository.
 use crate::{data_dir, R};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::{Client, Response};
@@ -17,7 +17,7 @@ const INVALID: &str = "仓库中的笔记目录或 GitHub 响应不完整，已�
 
 fn main_only(window: &tauri::Window) -> R<()> {
     if window.label() != "main" {
-        return Err("请在主窗口使用笔记同步。".into());
+        return Err("请在主窗口使用同步。".into());
     }
     Ok(())
 }
@@ -258,9 +258,10 @@ impl Api {
         if matches!(r.status().as_u16(), 409 | 404)
             && self.get("/commits?per_page=1").await?.status().as_u16() == 409
         {
-            return Ok(json!({}));
+            return Ok(json!({"files":{},"library":null}));
         }
-        files(&body(r).await?)
+        let tree = body(r).await?;
+        Ok(json!({"files":files(&tree)?,"library":vault_sha(&tree)?}))
     }
 }
 fn files(tree: &Value) -> R<Value> {
@@ -298,11 +299,17 @@ pub async fn github_scan(
 ) -> R<Value> {
     main_only(&window)?;
     let api = Api::connect(&repo, interactive, expected.as_ref()).await?;
-    let files = api.scan().await?;
-    Ok(json!({"target":api.target,"files":files}))
+    let mut result = api.scan().await?;
+    result["target"] = api.target;
+    Ok(result)
 }
 #[tauri::command]
-pub async fn github_read(window: tauri::Window, target: Value, hash: String) -> R<String> {
+pub async fn github_read(
+    window: tauri::Window,
+    target: Value,
+    hash: String,
+    library: Option<bool>,
+) -> R<String> {
     main_only(&window)?;
     if !sha(&hash) {
         return Err(INVALID.into());
@@ -320,50 +327,87 @@ pub async fn github_read(window: tauri::Window, target: Value, hash: String) -> 
     .await?;
     let mut data = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|_| NETWORK)? {
-        if data.len() + chunk.len() > LIMIT {
+        if data.len() + chunk.len()
+            > if library == Some(true) {
+                MAX_VAULT
+            } else {
+                LIMIT
+            }
+        {
             return Err(INVALID.into());
         }
         data.extend_from_slice(&chunk);
     }
     String::from_utf8(data).map_err(|_| INVALID.into())
 }
+const VAULT: &str = "zhishi/library-v2.zse";
+const MAX_VAULT: usize = 64 * 1024 * 1024;
+fn vault_sha(tree: &Value) -> R<Value> {
+    let mut result = Value::Null;
+    for item in tree["tree"].as_array().ok_or(INVALID)? {
+        if item["path"] == VAULT {
+            if !result.is_null()
+                || item["type"] != "blob"
+                || item["mode"] != "100644"
+                || !item["sha"].as_str().is_some_and(sha)
+                || item["size"]
+                    .as_u64()
+                    .is_none_or(|n| n == 0 || n > MAX_VAULT as u64)
+            {
+                return Err("加密资料包格式或大小异常。".into());
+            }
+            result = item["sha"].clone();
+        }
+    }
+    Ok(result)
+}
+fn valid_vault(raw: &str) -> bool {
+    if raw.len() > MAX_VAULT {
+        return false;
+    }
+    let Ok(v) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    let base64 = |s: &str| {
+        s.bytes()
+            .all(|x| x.is_ascii_alphanumeric() || matches!(x, b'+' | b'/' | b'='))
+    };
+    v.as_object().is_some_and(|m| m.len() == 3)
+        && v["format"] == "zhishi-v2"
+        && v["iv"].as_str().is_some_and(|s| s.len() == 16 && base64(s))
+        && v["cipher"]
+            .as_str()
+            .is_some_and(|s| s.len() >= 24 && base64(s))
+}
 #[tauri::command]
-pub async fn github_write(
+pub async fn github_put_library(
     window: tauri::Window,
     target: Value,
-    id: String,
     previous: Option<String>,
     raw: String,
 ) -> R<String> {
     main_only(&window)?;
-    if !file_id(&id) || previous.as_deref().is_some_and(|s| !sha(s)) || raw.len() > LIMIT {
-        return Err(INVALID.into());
-    }
-    let file: Value = serde_json::from_str(&raw).map_err(|_| INVALID)?;
-    if file["sync"]["id"] != id
-        || file["sync"]["version"] != 1
-        || !matches!(
-            file["format"].as_str(),
-            Some("zhishi-note" | "zhishi-deleted")
-        )
-    {
-        return Err(INVALID.into());
+    if !valid_vault(&raw) || previous.as_deref().is_some_and(|s| !sha(s)) {
+        return Err("只能提交加密的知时资料包。".into());
     }
     let api = Api::bound(&target).await?;
-    let author = json!({"name":"Zhishi Notes","email":"noreply@localhost"});
-    let mut data = json!({"message":"Sync Zhishi note","content":STANDARD.encode(raw),"committer":author,"author":author});
+    let author = json!({"name":"Zhishi Sync","email":"noreply@localhost"});
+    let mut data = json!({"message":"Sync encrypted library","content":STANDARD.encode(raw),"author":author,"committer":author});
     if let Some(hash) = previous {
         data["sha"] = json!(hash);
         data["branch"] = json!(api.branch());
     }
     let res = api
         .client
-        .put(format!("{}/contents/{ROOT}{id}.zsn", api.url))
+        .put(format!("{}/contents/{VAULT}", api.url))
         .bearer_auth(api.key.as_str())
         .json(&data)
         .send()
         .await
         .map_err(|_| NETWORK)?;
+    if matches!(res.status().as_u16(), 409 | 422) {
+        return Err("仓库可能已更新或拒绝写入。请重新同步，不会强制覆盖。".into());
+    }
     body(res).await?["content"]["sha"]
         .as_str()
         .filter(|s| sha(s))
@@ -403,6 +447,21 @@ mod tests {
         m["visibility"] = json!("private");
         m["permissions"]["push"] = json!(false);
         assert!(binding(&m, "test/notes").is_err());
+    }
+    #[test]
+    fn encrypted_file_has_a_fixed_path_and_schema() {
+        let mut tree = json!({"tree":[{"path":VAULT,"mode":"100644","type":"blob","size":99,"sha":"b".repeat(40)}]});
+        assert_eq!(vault_sha(&tree).unwrap(), "b".repeat(40));
+        tree["tree"][0]["mode"] = json!("120000");
+        assert!(vault_sha(&tree).is_err());
+        tree["tree"][0]["mode"] = json!("100644");
+        tree["tree"][0]["size"] = json!(MAX_VAULT + 1);
+        assert!(vault_sha(&tree).is_err());
+        let mut sealed = json!({"format":"zhishi-v2","iv":"a".repeat(16),"cipher":"b".repeat(64)});
+        assert!(valid_vault(&sealed.to_string()));
+        sealed["debug"] = json!("extra");
+        assert!(!valid_vault(&sealed.to_string()));
+        assert!(!valid_vault(r#"{"format":"zhishi-note"}"#));
     }
     #[test]
     fn reject_partial_trees_and_non_files() {

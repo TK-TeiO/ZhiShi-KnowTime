@@ -26,7 +26,7 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs
+          node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs
           if ($LASTEXITCODE) { throw "Model tests failed" }
           npm run build
           if ($LASTEXITCODE) { throw "Frontend build failed" }
