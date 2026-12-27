@@ -1,3 +1,5 @@
+import { readProgram, type Program } from "./programFormat.ts";
+
 type Step = {
   label: string;
   detail: string;
@@ -90,6 +92,7 @@ export type Handshake = {
   server: number;
 };
 export type Diagram =
+  | Program
   | { kind: "steps"; sequence: Sequence; title: string }
   | Scale
   | Plot
@@ -108,8 +111,9 @@ function steps(s?: Sequence): Diagram | undefined {
   if (s) return { kind: "steps", title: s.title, sequence: s };
 }
 export function readDiagram(lang: string, raw: string): Diagram | undefined {
-  if (!raw || raw.length > 36000) return;
   const name = lang.toLowerCase();
+  if (name === "zhishi-app") return readProgram(name, raw);
+  if (!raw || raw.length > 36000) return;
   if (name === "zhishi-steps") return steps(sequenceFrom(raw));
   if (!["zhishi-ui", "json", ""].includes(name)) return;
   if (!raw.includes('"zhishi"')) return;

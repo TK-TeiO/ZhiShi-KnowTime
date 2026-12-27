@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CodeXml, Copy, WrapText } from "lucide-react";
 import "./studyCode.css";
+import { readProgram } from "./programFormat";
+import { SmartUI } from "./SmartUI";
 
 const names = new Map([
   ["js", "JavaScript"],
@@ -44,6 +46,9 @@ export function StudyCode({
   source: string;
 }) {
   const label = languageLabel(language);
+  const preview =
+    /^(html|htm|)$/i.test(language) && readProgram("zhishi-app", source);
+  const [running, run] = useState<string>();
   const code = useRef<HTMLElement>(null);
   const [wrap, setWrap] = useState(false);
   const [status, setStatus] = useState<CopyState>("idle");
@@ -77,6 +82,15 @@ export function StudyCode({
           <CodeXml aria-hidden="true" />
           <span>{label}</span>
         </div>
+        {preview && (
+          <button
+            type="button"
+            aria-pressed={running === source}
+            onClick={() => run(running === source ? undefined : source)}
+          >
+            {running === source ? "关闭演示" : "隔离预览"}
+          </button>
+        )}
         <button
           type="button"
           aria-pressed={wrap}
@@ -106,11 +120,15 @@ export function StudyCode({
           </span>
         )}
       </div>
-      <pre className="ks-source" data-wrap={wrap} tabIndex={0}>
-        <code ref={code}>{source}</code>
-        {/* 末行留空时让浏览器保留其行高，避免手动选区吞掉末尾换行。 */}
-        {(!source || source.endsWith("\n")) && <br aria-hidden="true" />}
-      </pre>
+      {preview && running === source ? (
+        <SmartUI spec={preview} />
+      ) : (
+        <pre className="ks-source" data-wrap={wrap} tabIndex={0}>
+          <code ref={code}>{source}</code>
+          {/* 末行留空时让浏览器保留其行高，避免手动选区吞掉末尾换行。 */}
+          {(!source || source.endsWith("\n")) && <br aria-hidden="true" />}
+        </pre>
+      )}
     </div>
   );
 }

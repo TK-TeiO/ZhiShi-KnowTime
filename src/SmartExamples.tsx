@@ -3,6 +3,8 @@ import { X, NotebookPen } from "lucide-react";
 import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
+import { bubbleExample } from "./programSample";
+
 const samples = [
   {
     name: "烘焙配方",
@@ -108,6 +110,13 @@ const samples = [
     },
   },
   {
+    name: "冒泡实验",
+    section: "算法/排序",
+    title: "冒泡排序 · 追踪相等的两个数",
+    question: "交换时，两个相同数字的相对顺序会发生变化吗？",
+    spec: undefined,
+  },
+  {
     name: "三次握手",
     section: "计算机网络",
     title: "TCP 三次握手",
@@ -139,13 +148,16 @@ export function Examples({
   }, []);
   const [index, choose] = useState(0);
   const { section, title, question, spec } = samples[index];
-  const text = spec
-    ? [
-        "~~~zhishi-ui",
-        JSON.stringify({ zhishi: 1, title, ...spec }),
-        "~~~",
-      ].join("\n")
-    : sampleSequence;
+  const text =
+    spec === undefined
+      ? bubbleExample
+      : spec
+        ? [
+            "~~~zhishi-ui",
+            JSON.stringify({ zhishi: 1, title, ...spec }),
+            "~~~",
+          ].join("\n")
+        : sampleSequence;
   return (
     <dialog
       ref={ref}

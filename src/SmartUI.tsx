@@ -34,6 +34,7 @@ import {
 } from "./diagramSpec";
 import type { Sequence } from "./studyPages";
 import "./smartUI.css";
+import { ProgramCard } from "./ProgramCard";
 
 const formatValue = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 4,
@@ -50,11 +51,13 @@ function Frame({
   title,
   summary,
   extra,
+  persistent,
   children,
 }: {
   title: string;
   summary: string;
   extra?: ReactNode;
+  persistent?: boolean;
   children: ReactNode;
 }) {
   const [wide, expand] = useState(false);
@@ -65,14 +68,18 @@ function Frame({
   const fallback = useRef<HTMLTextAreaElement>(null);
   const heading = useId();
   useLayoutEffect(() => {
-    if (!wide) return;
-    const d = dialog.current!;
+    const d = dialog.current;
+    if (!d) return;
+    if (!wide) {
+      if (persistent) d.setAttribute("open", "");
+      return () => d.removeAttribute("open");
+    }
     d.showModal();
     return () => {
       d.close();
       trigger.current?.focus({ preventScroll: true });
     };
-  }, [wide]);
+  }, [wide, persistent]);
   useEffect(() => {
     if (copied === "manual") fallback.current?.select();
     if (copied !== "ok") return;
@@ -140,9 +147,9 @@ function Frame({
       aria-label={title}
       style={wide ? { minHeight: height } : undefined}
     >
-      {wide ? (
+      {wide || persistent ? (
         <dialog
-          className="si-expanded"
+          className={wide ? "si-expanded" : "program-inline"}
           ref={dialog}
           aria-labelledby={heading}
           onCancel={(e) => {
@@ -150,7 +157,9 @@ function Frame({
             e.stopPropagation();
             expand(false);
           }}
-          onKeyDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (wide) e.stopPropagation();
+          }}
         >
           <div className="si-body">{content}</div>
         </dialog>
@@ -759,6 +768,12 @@ function PlotView({
   );
 }
 export function SmartUI({ spec }: { spec: Diagram }) {
+  if (spec.kind === "program")
+    return (
+      <Frame persistent title={spec.title} summary={spec.html}>
+        <ProgramCard key={spec.html} html={spec.html} />
+      </Frame>
+    );
   if (spec.kind === "steps" || spec.kind === "tcp")
     return <ProcessView spec={spec} />;
   if (spec.kind === "scale") return <ScaleView spec={spec} />;

@@ -1,7 +1,7 @@
 {
   "name": "zhishi-desktop",
   "private": true,
-  "version": "0.17.1",
+  "version": "0.18.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
@@ -10,10 +10,13 @@
     "package": "tauri build --debug --no-bundle"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-browser-release-sync": "0.32.0",
     "@tauri-apps/api": "^2.5.0",
     "katex": "0.16.47",
+    "linkedom": "0.18.15",
     "lucide-react": "0.511.0",
     "mdast-util-from-markdown": "2.1.0",
+    "quickjs-emscripten-core": "0.32.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",

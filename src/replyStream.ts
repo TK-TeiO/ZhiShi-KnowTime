@@ -20,19 +20,24 @@ export function previewText(text: string, marker?: string) {
     }
   }
   const fence =
-    /^(?:[ \t]{0,3})(~{3,}|`{3,})[ \t]*(?:zhishi-(?:ui|steps)\b|(?:json)?[ \t]*\r?\n\s*\{(?=[^{}]{0,1000}"zhishi"\s*:\s*1\b))/gim;
+    /^(?:[ \t]{0,3})(~{3,}|`{3,})[ \t]*(?:zhishi-(?:ui|steps|app)\b|(?:json)?[ \t]*\r?\n\s*\{(?=[^{}]{0,1000}"zhishi"\s*:\s*1\b))/gim;
   for (const start of text.matchAll(fence)) {
     const closing = new RegExp(
       "^ {0,3}" + start[1][0] + "{" + start[1].length + ",}[ \\t]*\\r?$",
       "m",
     );
-    if (!closing.test(text.slice(start.index + start[0].length))) {
+    const after = text.slice(start.index + start[0].length);
+    const end = closing.exec(after);
+    if (!end) {
       return { text: text.slice(0, start.index).trimEnd(), diagram: true };
     }
+    // A completed closing fence is not the start of a new partial marker.
+    if (end.index + end[0].length === after.length)
+      return { text: text.trimEnd(), diagram: false };
   }
   const tail = text.lastIndexOf("\n") + 1;
   if (
-    /^ {0,3}(?:`{1,3}|~{1,3})[ \t]*(?:z|zh|zhi|zhis|zhish|zhishi|zhishi-|zhishi-s|zhishi-st|zhishi-ste|zhishi-step|zhishi-u)?$/i.test(
+    /^ {0,3}(?:`{1,3}|~{1,3})[ \t]*(?:z|zh|zhi|zhis|zhish|zhishi|zhishi-|zhishi-s|zhishi-st|zhishi-ste|zhishi-step|zhishi-u|zhishi-a|zhishi-ap)?$/i.test(
       text.slice(tail),
     )
   )

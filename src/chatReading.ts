@@ -26,7 +26,7 @@ export function readingTarget(
 // 列表只显示片段，避免渲染标记和数据淹没正文。原始 Markdown 保留在对话和笔记中。
 export function diagramAbstract(text: string) {
   return text.replace(
-    /(?:~{3}|`{3})[ \t]{0,16}(?:zhishi-(?:steps|ui)\b|(?:json)?[ \t]{0,16}\r?\n\s*\{(?=[^{}]{0,1000}"zhishi"\s*:\s*1\b))[\s\S]*/i,
+    /(?:~{3}|`{3})[ \t]{0,16}(?:zhishi-(?:steps|ui|app)\b|(?:json)?[ \t]{0,16}\r?\n\s*\{(?=[^{}]{0,1000}"zhishi"\s*:\s*1\b))[\s\S]*/i,
     " 交互演示",
   );
 }

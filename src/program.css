@@ -1,0 +1,70 @@
+.program-inline[open] {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  overflow: visible;
+}
+.program-card {
+  position: relative;
+  min-width: 0;
+}
+.program-card iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+.program-message {
+  color: var(--muted);
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 14px;
+}
+.program-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+}
+.program-actions span,
+.program-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.program-actions span {
+  margin-right: auto;
+}
+.program-actions button {
+  background: transparent;
+  border: none;
+  padding: 5px 7px;
+  color: inherit;
+  font-size: inherit;
+  border-radius: 8px;
+}
+.program-actions button:hover {
+  background: var(--mint);
+  color: var(--ink);
+}
+.program-actions svg {
+  width: 14px;
+  height: 14px;
+}
+.program-card pre {
+  overflow: auto;
+  max-height: 320px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

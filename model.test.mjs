@@ -2993,3 +2993,52 @@ test("兼容接口逐字节分割、注释和推理字段不混入正文",async(
  assert.equal(await readBrowserChat(new Response('{"choices":[{"message":{"content":"普通 JSON"}}]}'),()=>{}),"普通 JSON");
  await assert.rejects(readBrowserChat(new Response(data.split("data: [DONE]")[0]),()=>{}),/中断/);
 });
+import { bubbleExample } from "./src/programSample.ts";
+import { guestSource } from "./src/programGuest.ts";
+
+test("交互程序仅识别指定格式，普通代码、截断内容和过大文档不自动运行", () => {
+  const html = '<html><head><title>波形</title></head><body>频率</body></html>';
+  assert.deepEqual(readDiagram("ZHISHI-APP", html), {kind: "program", title: "波形", html});
+  for (const lang of ["", "html", "js", "zhishi-ui", "json"]) assert(!readDiagram(lang,html));
+  assert(!readDiagram("zhishi-app", html.slice(0,-1)));
+  assert(!readDiagram("zhishi-app", html + " ".repeat(80000)));
+  const head = "说明\n~~~zhishi-app";
+  for (const s of [head.slice(0,-1),head,head+"\n"+html]) assert.equal(previewText(s).text,"说明");
+  const full = head+"\n"+html+"\n~~~";
+  assert.equal(previewText(full).text,full);
+});
+test("整段问答与知时笔记往返保留交互源码和旧版步骤", () => {
+  const text=bubbleExample+"\n\n"+stepDiagram("复盘");
+  const note=collectPages({id:"t",title:"排序",messages:[
+    {role:"user",text:"解释排序"},{role:"assistant",text},
+  ]},"2026-01-01");
+  const restored=decodeNote(encodeNote(note),note.day);
+  const { demos }=demoIndex(restored.text,restored.document.pages);
+  assert.deepEqual(demos.map(d=>d.spec.kind),["program","steps"]);
+  assert.equal(demos[0].spec.html,parseBody(bubbleExample).clips[0].spec.html);
+});
+test("在独立虚拟机内执行样例并步进，来宾环境没有浏览器、网络与桌面接口", async () => {
+  const {newQuickJSWASMModuleFromVariant}=await import("quickjs-emscripten-core");
+  const {default:variant}=await import("@jitl/quickjs-singlefile-browser-release-sync");
+  const {readFileSync}=await import("node:fs");
+  const library=readFileSync(new URL(import.meta.resolve("linkedom/worker")),"utf8");
+  const module=await newQuickJSWASMModuleFromVariant(variant);
+  const vm=module.newContext();
+  const until=Date.now()+5000;
+  vm.runtime.setMemoryLimit(24*1024*1024);
+  vm.runtime.setInterruptHandler(()=>Date.now()>until);
+  function run(s) {
+    const handle=vm.unwrapResult(vm.evalCode(s));
+    try{return vm.dump(handle)}finally{handle.dispose()}
+  }
+  try{
+    const html=parseBody(bubbleExample).clips[0].spec.html;
+    const code=run(guestSource(library,html,510,"light"));
+    run(code);run("__ready()");
+    const a=JSON.parse(run("__step({time:0})"));
+    assert.match(JSON.stringify(a.tree),/0 \/ 21 次比较/);
+    assert.equal(run("[typeof fetch,typeof parent,typeof localStorage,typeof __TAURI_INTERNALS__,typeof require,typeof process].join(',')"),Array(6).fill("undefined").join(","));
+    run("document.getElementById('next').click()");
+    assert.match(run("__step({time:100})"),/1 \/ 21 次比较/);
+  }finally{vm.dispose()}
+});

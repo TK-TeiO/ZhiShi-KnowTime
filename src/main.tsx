@@ -798,7 +798,12 @@ function App({ initial }: { initial: Data }) {
   const [petModels, setPetModels] = useState<PetModel[]>([]);
   useEffect(() => {
     if (native)
-      void call<PetModel[]>("pet_models").then(setPetModels).catch(() => {});
+      void call<PetModel[]>("pet_models")
+        .then((list) => {
+          if (Array.isArray(list))
+            setPetModels(list.filter((m) => typeof m?.id === "string" && Array.isArray(m.efforts)));
+        })
+        .catch(() => {});
   }, []);
   const petConfig = React.useMemo(() => ({
     ...(d.petService ?? defaultService()),
