@@ -43,7 +43,7 @@ main > .review.rv-page {
   border-radius: 8px;
 }
 .rv-filters [aria-pressed="true"] {
-  color: #fff;
+  color: var(--on-accent, white);
   background: var(--green);
 }
 .rv-caption {
@@ -145,7 +145,7 @@ main > .review.rv-page {
   background: color-mix(in srgb, var(--mint) 55%, transparent);
 }
 .rv-bar span {
-  background: color-mix(in srgb, var(--green) 62%, white);
+  background: color-mix(in srgb, var(--green) 62%, var(--surface, white));
   width: 64%;
   max-width: 36px;
   border-radius: 5px 5px 0 0;
@@ -189,7 +189,7 @@ main > .review.rv-page {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  background: white;
+  background: var(--surface, white);
   border-radius: 50%;
   line-height: 1.45;
 }

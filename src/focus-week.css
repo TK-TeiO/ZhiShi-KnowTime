@@ -91,7 +91,7 @@
 }
 .fw-days button[aria-current="date"] b {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .fw-days button:focus-visible {
   outline-offset: -3px;
@@ -187,7 +187,7 @@
   border-radius: 5px;
   border-left: 3px solid currentColor;
   box-shadow: inset 0 -1px 0 var(--surface);
-  background: color-mix(in srgb, currentColor 12%, white);
+  background: color-mix(in srgb, currentColor 12%, var(--surface, white));
   text-align: left;
   overflow: hidden;
   line-height: 16px;
@@ -206,7 +206,7 @@
   font-size: 12px;
 }
 .fw-tiny {
-  background: color-mix(in srgb, currentColor 58%, white);
+  background: color-mix(in srgb, currentColor 58%, var(--surface, white));
   border-radius: 2px;
   padding: 0;
   border: 0;
@@ -214,7 +214,7 @@
 }
 .fw-block:hover .fw-paint,
 .fw-block:focus-visible .fw-paint {
-  background: color-mix(in srgb, currentColor 22%, white);
+  background: color-mix(in srgb, currentColor 22%, var(--surface, white));
   outline: 1px solid currentColor;
   outline-offset: -1px;
 }

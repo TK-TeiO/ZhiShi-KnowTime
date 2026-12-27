@@ -232,7 +232,7 @@
 }
 .pb-column:last-child .pb-level {
   background: var(--level);
-  color: white;
+  color: var(--on-accent, white);
 }
 @container plan (min-width: 910px) {
   .pb-label {
@@ -294,7 +294,7 @@
   background: color-mix(in srgb, var(--level) 13%, var(--surface));
   box-shadow:
     inset 3px 0 var(--level),
-    inset 0 0 0 1px color-mix(in srgb, var(--level) 50%, white);
+    inset 0 0 0 1px color-mix(in srgb, var(--level) 50%, var(--surface, white));
 }
 .pb-item.pb-timed .pb-open strong svg {
   width: 14px;

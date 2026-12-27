@@ -57,7 +57,7 @@ select:focus-visible {
 input:not([type="checkbox"]),
 select,
 textarea {
-  background: white;
+  background: var(--surface, white);
   border: 1px solid var(--edge);
   border-radius: 10px;
   padding: 10px 13px;
@@ -141,7 +141,7 @@ header button {
   display: grid;
   place-items: center;
   border-radius: 13px 13px 13px 3px;
-  color: #fff;
+  color: var(--on-accent, white);
 }
 .brand span svg {
   width: 22px;
@@ -328,7 +328,7 @@ main > * {
   grid-template-columns: minmax(0, 1fr);
 }
 section {
-  background: white;
+  background: var(--surface, white);
   border: 1px solid var(--edge);
   border-radius: 19px;
   padding: 21px 23px;
@@ -397,13 +397,13 @@ section > header:first-child {
 }
 .primary {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
   padding: 9px 18px;
   font-weight: 600;
 }
 .primary:hover {
   background: color-mix(in srgb, var(--green) 80%, black);
-  color: #fff;
+  color: var(--on-accent, white);
 }
 .big {
   font-size: 15px;
@@ -416,7 +416,7 @@ section > header:first-child {
   width: 15px;
 }
 .stop {
-  background: #fff;
+  background: var(--surface, white);
 }
 .metrics {
   display: grid;
@@ -594,7 +594,7 @@ article pre {
   padding: 14px;
 }
 .composer {
-  background: #fff;
+  background: var(--surface, white);
   border: 1px solid var(--edge);
   border-radius: 16px;
   padding: 10px;
@@ -634,7 +634,7 @@ article pre {
   border-radius: 19px;
   border: 1px solid var(--edge);
   padding: 10px 17px;
-  background: #fff;
+  background: var(--surface, white);
   box-shadow: 0 3px 10px #00251916;
   text-align: left;
 }

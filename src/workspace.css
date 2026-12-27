@@ -27,7 +27,7 @@
 .topbar {
   gap: 12px;
   padding: 13px clamp(12px, 2vw, 40px);
-  background: white;
+  background: var(--surface, white);
   border-bottom: 1px solid var(--edge);
   flex: none;
 }
@@ -76,7 +76,7 @@
   padding: 24px 14px;
   width: 215px;
   flex: none;
-  background: white;
+  background: var(--surface, white);
   border-right: 1px solid var(--edge);
   overflow: auto;
 }
@@ -144,7 +144,7 @@ main > .review {
 }
 .timerModes button[aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .durations {
   gap: 14px;

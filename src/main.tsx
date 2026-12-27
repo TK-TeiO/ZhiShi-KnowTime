@@ -97,6 +97,7 @@ import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, TimerControls } from "./Controls";
 import "./workspace.css";
 import "./companions.css";
+import "./appearance.css";
 import { ReviewStats } from "./ReviewStats";
 import {
   LiveCompanion,
@@ -789,7 +790,13 @@ function App({ initial }: { initial: Data }) {
     clearError: () => fail(""),
   };
   return (
-    <div className="shell" style={theme(d.theme)}>
+    <div
+      className="shell"
+      data-scheme={
+        d.theme === "day" || d.theme === "night" ? d.theme : undefined
+      }
+      style={theme(d.theme)}
+    >
       <PromptHost />
       <div className="topbar">
         <button
@@ -947,7 +954,7 @@ function App({ initial }: { initial: Data }) {
             <div className="columns">
               <div className="left">
                 <section className="hero">
-                  <Hills />
+                  <Hills night={d.theme === "night"} />
                   <div className="layer">
                     <TimerControls d={d} patch={patch} />
                     <div className="scene">

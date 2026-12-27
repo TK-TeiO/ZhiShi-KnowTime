@@ -75,7 +75,7 @@
   background: var(--mint);
 }
 .nt-tags button[aria-pressed="true"] {
-  color: white;
+  color: var(--on-accent, white);
   background: var(--green);
 }
 .nt-filter[data-compact="true"] {
@@ -121,7 +121,7 @@
   font-size: 12px;
 }
 .nb-item .nt-row button[aria-pressed="true"] {
-  color: white;
+  color: var(--on-accent, white);
 }
 @media (max-height: 700px) {
   .nt-filter[data-compact="true"] .nt-tags {

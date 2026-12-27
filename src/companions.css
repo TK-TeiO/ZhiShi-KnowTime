@@ -132,7 +132,7 @@
 }
 .pet-sizes {
   padding: 3px;
-  background: white;
+  background: var(--surface, white);
   border: 1px solid var(--edge);
   border-radius: 12px;
 }
@@ -145,7 +145,7 @@
 .pet-sizes [aria-pressed="true"],
 .look-tabs [aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
   font-weight: 600;
 }
 .companion-actions {
@@ -281,7 +281,7 @@
 .look-pager button,
 .look-greet {
   padding: 7px;
-  background: white;
+  background: var(--surface, white);
   border: 1px solid var(--edge);
   border-radius: 50%;
   color: var(--green);
@@ -308,7 +308,7 @@
 }
 .look-poses button[aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .look-gallery {
   min-height: 0;
@@ -368,7 +368,7 @@
   width: 17px;
   height: 17px;
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .look-list i svg {
   width: 12px;

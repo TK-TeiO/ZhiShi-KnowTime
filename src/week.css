@@ -111,7 +111,7 @@
 }
 .wk-step button[aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
   font-weight: 600;
 }
 .wk-tasks button,
@@ -180,7 +180,7 @@
 }
 .wk-head.wk-current b {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .wk-tracks {
   position: relative;
@@ -212,7 +212,7 @@
 }
 .wk-axis span {
   font-size: 11px;
-  color: color-mix(in srgb, var(--muted) 82%, white);
+  color: color-mix(in srgb, var(--muted) 82%, var(--surface, white));
 }
 .wk-column {
   position: relative;
@@ -227,7 +227,7 @@
     100% var(--tick);
 }
 .wk-column.wk-current {
-  background-color: color-mix(in srgb, var(--mint) 27%, white);
+  background-color: color-mix(in srgb, var(--mint) 27%, var(--surface, white));
 }
 .wk-column::before {
   content: "";
@@ -343,7 +343,7 @@
 }
 .wk-start:hover {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
 }
 .wk-start svg:not(.hills, .mascot) {
   width: 10px;
@@ -458,7 +458,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 11px;
-  color: white;
+  color: var(--on-accent, white);
   background: var(--ink);
   border-radius: 6px;
   pointer-events: none;
@@ -478,13 +478,13 @@
 }
 .wk-bar .wk-toggle {
   border: 1px solid var(--wk-rule);
-  background: white;
+  background: var(--surface, white);
   color: var(--green);
   font-weight: 600;
 }
 .wk-bar .wk-toggle[aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
   border-color: var(--green);
 }
 .wk-comparing {
@@ -649,12 +649,12 @@
   padding: 3px 4px 1px 6px;
   overflow: hidden;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--record) 11%, white);
+  background: color-mix(in srgb, var(--record) 11%, var(--surface, white));
   color: color-mix(in srgb, var(--record) 85%, black);
   font-size: 10.5px;
   line-height: 1.25;
   box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--record) 32%, white),
+    inset 0 0 0 1px color-mix(in srgb, var(--record) 32%, var(--surface, white)),
     inset 3px 0 0 var(--record);
 }
 .wk-paint > * {

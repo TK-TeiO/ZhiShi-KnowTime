@@ -94,7 +94,7 @@ main.chat-main {
 }
 .library-search:focus-within {
   border-color: var(--tint);
-  background: white;
+  background: var(--surface, white);
 }
 .library-search input[type="search"],
 .chat-search input[type="search"] {
@@ -457,7 +457,7 @@ main.chat-main {
   max-width: 80%;
   white-space: normal;
   color: var(--ink);
-  background: color-mix(in srgb, var(--green) 10%, white);
+  background: color-mix(in srgb, var(--green) 10%, var(--surface, white));
   padding: 11px 17px;
 }
 .me p {
@@ -728,7 +728,7 @@ main.chat-main {
   width: 35px;
   color: var(--green);
   border: 1px solid var(--edge);
-  background: white;
+  background: var(--surface, white);
   box-shadow: 0 2px 8px #15233814;
 }
 .chat-space .zero {
@@ -747,7 +747,7 @@ main.chat-main {
 }
 .chat-space .zero .row button {
   border-radius: 11px;
-  background: white;
+  background: var(--surface, white);
   color: var(--green);
   border: 1px solid var(--edge);
   padding: 8px 12px;
@@ -772,7 +772,7 @@ main.chat-main {
 }
 .chat-bottom .composer {
   border-radius: 20px;
-  border: 1px solid color-mix(in srgb, var(--green) 21%, white);
+  border: 1px solid color-mix(in srgb, var(--green) 21%, var(--surface, white));
   padding: 12px 14px 10px;
   box-shadow:
     0 5px 22px #1c35370b,
@@ -874,7 +874,7 @@ main.chat-main {
   position: absolute;
   bottom: 100%;
   padding: 6px;
-  background: white;
+  background: var(--surface, white);
   box-shadow: 0 5px 28px #15233219;
   border: 1px solid var(--edge);
   border-radius: 13px;

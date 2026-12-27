@@ -90,7 +90,7 @@
   padding: 6px 10px;
 }
 .check-in button:first-of-type {
-  color: white;
+  color: var(--on-accent, white);
   background: var(--green);
 }
 .journal-dialog {
@@ -100,7 +100,7 @@
   max-height: 94dvh;
   border: 1px solid var(--edge);
   color: var(--ink);
-  background: white;
+  background: var(--surface, white);
   box-shadow: 0 20px 80px #152f3030;
 }
 .journal-dialog::backdrop {

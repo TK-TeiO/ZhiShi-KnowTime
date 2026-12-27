@@ -146,7 +146,7 @@
 }
 .zs-cancel {
   border: 1px solid var(--edge);
-  background: white;
+  background: var(--surface, white);
   color: var(--ink);
 }
 .zs-cancel:hover {
@@ -154,12 +154,12 @@
 }
 .zs-accept {
   background: var(--action);
-  color: white;
+  color: var(--on-accent, white);
   box-shadow: 0 2px 4px color-mix(in srgb, var(--action) 15%, transparent);
 }
 .zs-accept:hover {
   background: color-mix(in srgb, var(--action) 90%, black);
-  color: white;
+  color: var(--on-accent, white);
 }
 .zs-accept:active {
   background: color-mix(in srgb, var(--action) 78%, black);

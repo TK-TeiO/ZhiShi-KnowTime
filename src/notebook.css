@@ -48,7 +48,7 @@
 }
 .nb-tabs [aria-pressed="true"] {
   background: var(--green);
-  color: white;
+  color: var(--on-accent, white);
   font-weight: 600;
 }
 .nb-search {
@@ -56,7 +56,7 @@
   color: var(--muted);
   flex: 0 1 230px;
   padding: 0 11px;
-  background: white;
+  background: var(--surface, white);
 }
 .nb-search input[type="search"] {
   border: 0;
@@ -72,7 +72,7 @@
 .nb-toolbar select {
   width: auto;
   padding: 6px 8px;
-  background: white;
+  background: var(--surface, white);
 }
 .nb-start,
 .nb-again {
@@ -92,7 +92,7 @@
 }
 .nb-start:hover,
 .nb-again:hover {
-  background: color-mix(in srgb, var(--green) 20%, white);
+  background: color-mix(in srgb, var(--green) 20%, var(--surface, white));
 }
 .nb-count,
 .nb-empty,

@@ -1,8 +1,12 @@
 import { useState, type CSSProperties, type RefObject } from "react";
-import { Check, Mic, Palette } from "lucide-react";
+import { Check, Mic, Moon, Palette, Sun } from "lucide-react";
 import type { Data, TimerMode } from "./model";
 
 type Props = { d: Data; patch: (update: Partial<Data>) => void };
+const schemes = [
+  ["白天", "day", Sun],
+  ["黑夜", "night", Moon],
+] as const;
 const colors = [
   ["松林", "#226c58"],
   ["海湾", "#275fa3"],
@@ -11,6 +15,10 @@ const colors = [
   ["莓果", "#a53359"],
 ];
 export function theme(color?: string) {
+  if (color === "day" || color === "night") {
+    const ink = color === "day" ? "#17181b" : "#f2f3f5";
+    return { "--accent": ink, "--green": ink } as CSSProperties;
+  }
   const value = color && /^#[0-9a-f]{6}$/i.test(color) ? color : colors[0][1];
   // Light custom colors still need readable white text on primary buttons.
   const [r, g, b] = value
@@ -37,6 +45,19 @@ export function Appearance({ d, patch }: Props) {
         主题色
       </h2>
       <div className="palette">
+        {schemes.map(([label, mode, Icon]) => (
+          <button
+            type="button"
+            key={mode}
+            aria-pressed={color === mode}
+            onClick={() => patch({ theme: mode })}
+          >
+            <span className={"scheme-" + mode}>
+              {color === mode ? <Check aria-hidden /> : <Icon aria-hidden />}
+            </span>
+            {label}
+          </button>
+        ))}
         {colors.map(([label, hex]) => (
           <button
             key={hex}
@@ -53,7 +74,7 @@ export function Appearance({ d, patch }: Props) {
           <input
             aria-label="自定义主题色"
             type="color"
-            value={color}
+            value={/^#[0-9a-f]{6}$/i.test(color) ? color : colors[0][1]}
             onChange={(e) => patch({ theme: e.target.value })}
           />
           自定义
