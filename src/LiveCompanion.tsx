@@ -24,6 +24,21 @@ import "./live.css";
 
 const topic = "zhishi-companion-panel";
 type Sheet = Awaited<ReturnType<CaptureSession["sheet"]>>;
+
+async function focusMainWindow() {
+  if (native) {
+    try {
+      const win = getCurrentWindow();
+      if (await win.isMinimized()) await win.unminimize();
+      await win.setFocus();
+      return;
+    } catch {
+      // 窗口管理不可用时，仍可在当前网页打开面板。
+    }
+  }
+  window.focus();
+}
+
 export function usePetSpeech() {
   const [voice, set] = useState<VoiceUpdate>();
   useEffect(() => {
@@ -127,6 +142,8 @@ export function LivePetButton({ text }: { text?: string }) {
   }
   return (
     <button
+      type="button"
+      aria-haspopup="dialog"
       className={on ? "live-on" : ""}
       title={on ? "管理实时陪伴" : "打开实时陪伴"}
       onClick={() => bus.current?.postMessage("show")}
@@ -252,9 +269,17 @@ export const LiveCompanion = memo(function LiveCompanion({
     session.current?.playing(!!next);
     replay(next);
   }
-  function open() {
+  function showPanel() {
     const el = dialog.current;
-    if (!el || el.open || document.querySelector("dialog[open],.shade")) return;
+    if (!el) return;
+    void focusMainWindow();
+    // 桌宠也能从另一个窗口发起请求。保留当前模态编辑，不让隐藏的非模态弹窗拦截入口。
+    if (
+      document.querySelector("dialog:modal") ||
+      document.querySelector(".shade")?.getClientRects().length
+    ) return;
+    if (el.open) el.close();
+    el.showModal();
     if (!session.current && currentService.current.kind === "deepseek") {
       setKeyState("正在检查桌宠密钥…");
       void call<boolean>("deepseek_status", { scope: "pet" })
@@ -263,7 +288,6 @@ export const LiveCompanion = memo(function LiveCompanion({
         )
         .catch(() => setKeyState("无法读取桌宠密钥，请在桌宠服务中重新验证。"));
     }
-    el.showModal();
   }
   function hide() {
     setEditing(false);
@@ -298,15 +322,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         session.current?.pauseVoice(e.data === "pause-voice");
       if (e.data === "end-session") end();
       if (e.data === "status") shareStatus(captureMode.current);
-      if (e.data === "show") {
-        if (native)
-          void getCurrentWindow()
-            .unminimize()
-            .then(() => getCurrentWindow().setFocus())
-            .catch(() => window.focus());
-        else window.focus();
-        open();
-      }
+      if (e.data === "show") showPanel();
     };
     function stop() {
       end();
@@ -448,7 +464,10 @@ export const LiveCompanion = memo(function LiveCompanion({
     <>
       <div className={"live-launch" + (on ? " active" : "")}>
         <button
-          onClick={open}
+          type="button"
+          aria-haspopup="dialog"
+          aria-controls="live-companion"
+          onClick={showPanel}
           title={
             summary ? summary.source + " · " + summary.audio : "打开实时陪伴"
           }
@@ -469,6 +488,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         </button>
         {on && (
           <button
+            type="button"
             className="live-stop-icon"
             aria-label="立即停止共享"
             title="停止并清空"
@@ -480,6 +500,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       </div>
       <dialog
         ref={dialog}
+        id="live-companion"
         className="live-dialog"
         aria-label="实时陪伴"
         onCancel={(e) => {
