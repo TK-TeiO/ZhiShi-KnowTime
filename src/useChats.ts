@@ -355,7 +355,7 @@ export function useChats(
   }
   async function send(
     plan: ReturnType<typeof buildPrompt>,
-    options?: { evidence: Evidence } | { summary: string },
+    options?: { evidence: Evidence } | { summary: string; service?: ServiceConfig },
   ) {
     const summary =
       options && "summary" in options ? options.summary : undefined;
@@ -410,8 +410,9 @@ export function useChats(
       ...(outgoing.image ? { imageAttached: true } : {}),
     };
     const messages = [...before, question];
-    const route = serviceArgs("chat", service, token);
-    const serviceLabel = serviceName(service.provider, service);
+    const requestService = options && "summary" in options && options.service ? options.service : service;
+    const route = serviceArgs("chat", requestService, token);
+    const serviceLabel = serviceName(requestService.provider, requestService);
     const buffer = replyBuffer(plan.knowledgeMarker);
     const progress = native ? new Channel<ProgressEvent>() : undefined;
     const controller = native ? undefined : new AbortController();
@@ -442,7 +443,7 @@ export function useChats(
         updated: question.at,
         ...choice,
       }),
-      lastChatModel: choice,
+      ...(!summary ? {lastChatModel: choice} : {}),
     });
     edit(summary ? { error: "" } : empty);
     try {

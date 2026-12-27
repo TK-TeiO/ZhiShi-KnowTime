@@ -7,7 +7,8 @@ import {
   X,
 } from "lucide-react";
 import { prepareNoteSummary } from "./studyPages";
-import { serviceName } from "./serviceConfig";
+import { serviceName, type ServiceConfig } from "./serviceConfig";
+import { NoteServicePicker, useNoteService } from "./NoteServicePicker";
 import type { Chats } from "./useChats";
 
 type Props = {
@@ -16,7 +17,7 @@ type Props = {
   close: () => void;
   single: () => void;
   collect: () => void;
-  summarize: (request: ReturnType<typeof prepareNoteSummary>) => void;
+  summarize: (request: ReturnType<typeof prepareNoteSummary>, service:ServiceConfig) => void;
 };
 
 export function SaveChatNote({
@@ -33,7 +34,9 @@ export function SaveChatNote({
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const { current, draft, waiting, service } = chats;
+  const { current, draft, waiting } = chats;
+  const route=useNoteService();
+  const service=route.service;
   const request = useMemo(
     () => prepareNoteSummary(current.messages, draft.includeHistory),
     [current.messages, draft.includeHistory],
@@ -75,12 +78,13 @@ export function SaveChatNote({
           {pictures > 0 && <> · 将保留 {pictures} 张原图</>}
           {missing > 0 && <> · {missing} 张原图已不可用</>}
         </p>
+        {!reason && <NoteServicePicker route={route} label="本次提炼服务"/>}
         <button
           className="chat-save-ai"
-          disabled={!!reason}
+          disabled={!!reason || !!route.issue}
           onClick={() => {
             close();
-            summarize(request);
+            summarize(request,service);
           }}
         >
           <Sparkles />

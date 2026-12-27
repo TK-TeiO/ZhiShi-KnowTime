@@ -2,29 +2,22 @@ import { createPortal } from "react-dom";
 import { pieceFor } from "./excerpts";
 import { checkSecrets } from "./quickIntake";
 import type { StudyDocument } from "./studyPages";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Channel } from "@tauri-apps/api/core";
 import { Sparkles, X } from "lucide-react";
 import { call, native } from "./model";
-import { serviceName, serviceArgs, type ServiceConfig } from "./serviceConfig";
+import { serviceArgs, type ServiceConfig } from "./serviceConfig";
 import { collectionSample, filingPrompt, withFiling } from "./collectionAI";
 import type { Intake } from "./noteIntake";
 
-export function filingDestination(service:ServiceConfig) {
-  const name=serviceName(service.provider,service);
-  if(service.provider==="api") {
-    try {
-      const url=new URL(service.endpoint);
-      if(!service.model.trim() || url.username || url.password || !["http:","https:"].includes(url.protocol)) return "";
-      return name+" · "+url.host;
-    } catch {return "";}
-  }
-  return ["codex","deepseek"].includes(service.provider) ? name : "";
-}
+import { NoteRoutes, NoteServicePicker, destination, noteService, pinnedProvider, rememberFiling, savedFiling, useNoteService, type FilingChoice, type NoteProvider } from "./NoteServicePicker";
+import { filingCatalog, resolveSection } from "./sectionMatch";
+import type { FilingRule } from "./noteFiling";
+import type { Entry } from "./model";
 
 export async function classify(input:Intake,service:ServiceConfig,token:string,controller:AbortController) {
   const sample=collectionSample(input);
-  if(!/[\p{L}\p{N}]/u.test(sample) || !filingDestination(service)) throw Error("无法归档");
+  if(!/[\p{L}\p{N}]/u.test(sample) || !destination(service)) throw Error("无法归档");
   const progress=native ? new Channel<unknown>() : undefined;
   if(progress) progress.onmessage=()=>{};
   const {signal}=controller;
@@ -46,27 +39,60 @@ export async function classify(input:Intake,service:ServiceConfig,token:string,c
   }
 }
 
-export type FilingChoice="ai"|"local";
-export function FilingDialog({destination,choice,preview,choose,close}:{
-  destination:string;choice?:FilingChoice;preview?:string;choose:(choice:FilingChoice)=>void;close:()=>void;
+type SelectFiling=(choice:FilingChoice, selected:NoteProvider, service:ServiceConfig)=>void;
+
+export function FilingDialog({choice,preview,choose,close}:{
+  choice?:FilingChoice;preview?:string;choose:SelectFiling;close:()=>void;
 }) {
   const box=useRef<HTMLDialogElement>(null);
+  const route=useNoteService(pinnedProvider());
   useEffect(()=>{const el=box.current!;el.showModal();return ()=>el.close();},[]);
   return <dialog ref={box} className="zs-inbox zs-filing" aria-label="收藏归档方式" onCancel={close}>
-    <header><Sparkles/><strong>收藏后如何归档？</strong><button aria-label="关闭归档方式" onClick={close}><X/></button></header>
+    <header><Sparkles/><strong>收藏归档</strong><button aria-label="关闭归档方式" onClick={close}><X/></button></header>
     <div className="zs-inbox-body">
       {preview && <div className="zs-sample">{preview}</div>}
-      <strong>{destination || "请先在内置问答中配置模型"}</strong>
-      <p>启用后，每次收藏会把这次摘录的文字发给上面的服务，生成标题、分区和标签。长文选取首、中、尾，笔记仍保存完整原文。可能消耗模型额度。</p>
-      <p>仅本机分类会使用关键词。选择会记在本机，可在收藏旁的下拉菜单中更改。{choice && "当前使用"+(choice==="ai"?" AI 归档。":"本机分类。")}</p>
+      <NoteServicePicker route={route} label="归档服务"/>
+      <p>启用后，只把本次收藏的文字发给所选服务，长文抽取首、中、尾。可能消耗模型额度。</p>
+      <p>知时在本机匹配已有分区，找不到合适的才新建。不会把笔记目录发给模型。</p>
+      <small>{choice==="local"?"当前仅在本机分类。":choice==="ai"?"当前已启用 AI 归档。":""}选择保存在本机，不改变对话模型。</small>
     </div>
-    <footer><button onClick={()=>choose("local")}>仅本机分类</button>
-      <button className="primary" disabled={!destination} onClick={()=>choose("ai")}>{preview?"收藏并启用 AI 归档":"启用 AI 归档"}</button></footer>
+    <footer><button onClick={()=>choose("local",route.selected,route.service)}>仅本机分类</button>
+      <button className="primary" disabled={!!route.issue} onClick={()=>choose("ai",route.selected,route.service)}>{preview?"收藏并启用 AI 归档":"启用 AI 归档"}</button></footer>
   </dialog>;
 }
 
+export function FilingSettings(){
+  const routes=useContext(NoteRoutes);
+  const [open,show]=useState(false);
+  const [message,tell]=useState("");
+  const [choice,set]=useState<FilingChoice>();
+  const selected=pinnedProvider();
+  const service=noteService(routes,selected);
+  useEffect(()=>{
+    let live=true;
+    savedFiling(service).then(next=>{if(live)set(next);});
+    return ()=>{live=false;};
+  },[service.provider,service.endpoint,service.model,open]);
+  const choose:SelectFiling=async (mode,id,target)=>{
+    try{
+      await rememberFiling(mode,id,target);
+      set(mode);tell("");show(false);
+    }catch{show(false);tell("无法保存归档设置，请检查本机存储。");}
+  };
+  return <section className="ai-service zs-filing-config">
+    <div className="ai-heading"><Sparkles/><h2>收藏归档</h2>
+      <button onClick={()=>show(true)}>选择归档服务</button>
+    </div>
+    <p>{message || (choice==="local"?"仅本机分类":choice==="ai"?
+      (selected==="follow"?"跟随当前问答 · ":"固定使用 ")+destination(service):"首次收藏时选择归档方式")}</p>
+    <p>可单独指定服务。优先复用本机已有分区，不影响知识问答和桌宠。</p>
+    {open && <FilingDialog choice={choice} choose={choose} close={()=>show(false)}/>}
+  </section>;
+}
+
 export type FilingService = {service:ServiceConfig; token:string};
-export function RefileExcerpt({route,doc,apply}:{
+export function RefileExcerpt({route,doc,apply,id,books,rules,sections}:{
+  id:string; books:ReadonlyMap<string,Entry>; rules:FilingRule[]; sections:string[];
   route:FilingService; doc:StudyDocument; apply:(metadata:Pick<StudyDocument,"title"|"section"|"tags">)=>void;
 }){
   const box=useRef<HTMLDialogElement>(null);
@@ -74,7 +100,9 @@ export function RefileExcerpt({route,doc,apply}:{
   const [suggestion,set]=useState<Intake>();
   const [error,warn]=useState("");
   const [busy,spin]=useState(false);
-  const destination=filingDestination(route.service);
+  const provider=useNoteService(pinnedProvider());
+  const [proposed,propose]=useState("");
+  const [match,explain]=useState("");
   function reset(){
     running.current?.abort();running.current=undefined;
     set(undefined);warn("");spin(false);
@@ -90,8 +118,15 @@ export function RefileExcerpt({route,doc,apply}:{
         checkSecrets(text);
         return pieceFor(text,"其他网页");
       });
-      const next=await classify({title:"",category:"",tags:[],pieces},route.service,route.token,controller);
-      if(running.current===controller)set(next);
+      const catalog=filingCatalog([...books.values()],id);
+      const input={title:"",category:"",tags:[],pieces};
+      const next=await classify(input,provider.service,route.token,controller);
+      if(running.current===controller){
+        const resolved=resolveSection(catalog,next,rules,collectionSample(input));
+        explain(resolved.reason);
+        propose(resolved.section);
+        set({...next,category:resolved.section});
+      }
     }catch{
       if(running.current===controller)warn("未能生成建议。请检查文字中是否有密钥、模型配置和网络，原笔记未修改。");
     }finally{
@@ -99,23 +134,32 @@ export function RefileExcerpt({route,doc,apply}:{
     }
   }
   return <>
-    <button onClick={()=>box.current?.showModal()}><Sparkles/>AI 重新归档</button>
+    <button onClick={()=>{provider.select(pinnedProvider());box.current?.showModal();}}><Sparkles/>AI 重新归档</button>
     {createPortal(<dialog className="zs-inbox zs-filing" aria-label="AI 重新归档" ref={box} onClose={reset}>
       <header><Sparkles/><strong>AI 重新归档</strong><button aria-label="关闭重新归档" onClick={()=>box.current?.close()}><X/></button></header>
       <div className="zs-inbox-body">
         <div className="zs-sample">{doc.title}<br/>{doc.section || "未分类"}</div>
         {suggestion ? <>
           <strong>建议标题　{suggestion.title}</strong>
-          <p>新分区　{suggestion.category}</p>
+          <div className="zs-model"><label><span>目标分区</span>
+            <select aria-label="目标分区" value={suggestion.category}
+              onChange={e=>{set({...suggestion,category:e.target.value});explain("已手动选择分区");}}>
+              {[...new Set([proposed,...sections])].map(path=>
+                <option key={path} value={path}>{path}</option>)}
+            </select>
+          </label><small>{match}</small></div>
           <p>新标签　{suggestion.tags.map(t=>"#"+t).join("　")}</p>
           <p>应用会替换标题、分区和笔记标签。核对后点「保存修改」才会写入。</p>
-        </> : <p>{destination ? "只将当前笔记各页的问答文字发送给 "+destination+"，长文抽取首、中、尾。图片不发送，正文保持原样。":"请先在内置问答中配置模型。"}</p>}
+        </> : <>
+          <NoteServicePicker route={provider} label="本次归档服务" disabled={busy}/>
+          <p>只发送这篇笔记各页的问答文字，长文抽取首、中、尾。目录仅在本机匹配，优先沿用已有分区。</p>
+        </>}
         {error && <p role="alert">{error}</p>}
       </div>
       <footer><button onClick={()=>box.current?.close()}>取消</button>
         {suggestion ? <button className="primary" onClick={()=>{
           apply({title:suggestion.title,tags:suggestion.tags,section:suggestion.category});box.current?.close();
-        }}>应用建议</button> : <button className="primary" disabled={!destination||busy} onClick={review}>{busy?"正在归档…":"发送并预览"}</button>}
+        }}>应用建议</button> : <button className="primary" disabled={!!provider.issue||busy} onClick={review}>{busy?"正在归档…":"发送并预览"}</button>}
       </footer>
     </dialog>,document.querySelector(".shell")||document.body)}
   </>;

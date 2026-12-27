@@ -599,7 +599,7 @@ function ReaderView({
         {changed && <small>未保存</small>}
         <span className="spacer" />
         {inline?.filingService && doc.localOnly && !!note.id && !editing && !changed &&
-          <RefileExcerpt doc={doc} route={inline.filingService} apply={metadata=>{
+          <RefileExcerpt id={note.id} books={library.books} rules={rules} sections={sections} doc={doc} route={inline.filingService} apply={metadata=>{
             setManual(true); selectRule([]); setDoc({...doc,...metadata});
           }}/>}
         {inline &&

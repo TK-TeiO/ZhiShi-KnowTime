@@ -569,14 +569,14 @@ export function ChatSpace({
           close={() => chooseNote(undefined)}
           single={() => saveNote(saving)}
           collect={collect}
-          summarize={({ question, plan }) => {
+          summarize={({ question, plan }, service) => {
             searchFor();
             toggleScope(false);
             actionRequest.current = {
               thread: current.id,
               index: messages.length + 1,
             };
-            void chats.send(plan, { summary: question });
+            void chats.send(plan, { summary: question, service });
           }}
         />
       )}

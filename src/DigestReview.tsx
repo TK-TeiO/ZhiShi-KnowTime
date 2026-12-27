@@ -5,7 +5,8 @@ import { digestIssue, digestPlan, readDigest, type Digest } from "./digest";
 import type { Piece } from "./excerpts";
 import { call, native } from "./model";
 import { replyBuffer, type ProgressEvent } from "./replyStream";
-import { serviceName, serviceArgs, type ServiceConfig } from "./serviceConfig";
+import { NoteServicePicker, useNoteService, destination } from "./NoteServicePicker";
+import { serviceArgs, type ServiceConfig } from "./serviceConfig";
 import { StudyContent } from "./StudyContent";
 import "./digest.css";
 
@@ -21,21 +22,9 @@ type Props = {
   close: () => void;
 };
 
-function destination(service: ServiceConfig) {
-  const name = serviceName(service.provider, service);
-  if (service.provider === "api") {
-    try {
-      const url = new URL(service.endpoint);
-      if (url.username || url.password || !service.model.trim()) return "";
-      if (url.protocol !== "https:" && !(url.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return "";
-      return name + " · " + url.origin;
-    } catch { return ""; }
-  }
-  return ["codex", "deepseek"].includes(service.provider) ? name : "";
-}
-
-export function DigestReview({ items, title, target, service, token, saving, warning, commit, close }: Props) {
+export function DigestReview({ items, title, target, token, saving, warning, commit, close }: Props) {
+  const route=useNoteService();
+  const service=route.service;
   const dialog = useRef<HTMLDialogElement>(null);
   const article = useRef<HTMLDivElement>(null);
   const [comments, share] = useState(false);
@@ -49,7 +38,7 @@ export function DigestReview({ items, title, target, service, token, saving, war
   const plan = useMemo(() => digestPlan(items, comments), [items, comments]);
   const label = destination(service);
   const issue = useMemo(() => draft ? digestIssue(draft.text, draft.refs)
-    : plan.issue || (!label ? "请在内置问答中配置可用的接收服务。" : ""), [draft, plan, label]);
+    : plan.issue || route.issue, [draft, plan, route.issue]);
   const hasComments = items.some(p => p.checked && !p.privateRound && p.excerpt.comment?.trim());
 
   useEffect(() => {
@@ -172,8 +161,7 @@ export function DigestReview({ items, title, target, service, token, saving, war
             <h2>把片段整理成一篇笔记</h2>
             <p>核对左侧文字后再发送。生成后可以编辑、对照来源，保存时会附上全部勾选的原文。</p>
             <div className="dx-service">
-              <span>接收服务 · 沿用内置问答</span>
-              <strong>{label || "尚未配置"}</strong>
+              <NoteServicePicker route={route} label="本次整理服务"/>
               <small>本次使用这个服务的额度，与官网当前页面无关。</small>
             </div>
             <p><LockKeyhole/> 不附带图片、来源地址、其他聊天记录或已有笔记。请检查文本中有无个人信息。</p>
@@ -188,7 +176,7 @@ export function DigestReview({ items, title, target, service, token, saving, war
           <button className="dx-drop" onClick={close}>放弃整理稿</button>
         </> : <>
           <span role="status">{failure || warning || issue ||
-            (draft ? (target ? "追加后整篇仅存本机，远端旧版保留。" : "保存后仅存本机。请核对引用是否准确。")
+            (draft ? (target ? "会追加到所选笔记，沿用加密同步设置。" : "请核对引用。保存后沿用加密同步设置。")
               : sending ? "收到完整结果后才可保存。" : "可返回调整摘录或直接保存原文。")}</span>
           {sending ? <button onClick={back}><Square/>停止整理</button> : <>
             <button disabled={saving} onClick={back}><ArrowLeft/>返回</button>

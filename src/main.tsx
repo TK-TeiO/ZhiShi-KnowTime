@@ -80,6 +80,8 @@ import { CoachSettings } from "./CoachSettings";
 import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
+import { NoteRoutes } from "./NoteServicePicker";
+import { FilingSettings } from "./CollectionFiling";
 import { IntakeButton, manageInbox } from "./IntakeButton";
 import { compileNote, DuplicateIntake, type Intake } from "./noteIntake";
 import { AnswerModes } from "./AnswerModes";
@@ -941,6 +943,7 @@ function App({ initial }: { initial: Data }) {
     clearError: () => fail(""),
   };
   return (
+    <NoteRoutes.Provider value={{current:chats.service,settings:{provider:d.provider,model:d.model,endpoint:d.endpoint},withKey:!!key.trim()}}>
     <div
       className={"shell" + (webMode ? " qa-web" : "") + (webWide ? " qa-wide" : "")}
       data-scheme={
@@ -1288,7 +1291,7 @@ function App({ initial }: { initial: Data }) {
               website={website}
               selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
               basket={<>
-                <IntakeButton service={chats.service} token={key} web={webMode} website={website} undo={undoIntake}
+                <IntakeButton token={key} web={webMode} website={website} undo={undoIntake}
                   addPieces={pieces=>{if(basket.busy)throw Error("摘录篮正在处理，请稍后重试。");basket.add(pieces);}}
                   data={d} source={websites[website].source} save={saveIntake}
                   view={id=>go(notesPage,()=>{setClipVisit(id);basket.show(false);})}
@@ -1487,6 +1490,7 @@ function App({ initial }: { initial: Data }) {
               </div>
               <div className="review" hidden={settingsPage !== 1}>
                 <Services {...services} settings />
+                {settingsPage===1 && <FilingSettings/>}
               </div>
               {settingsPage === 3 && (
                 <>
@@ -1634,6 +1638,7 @@ function App({ initial }: { initial: Data }) {
         />
       )}
     </div>
+    </NoteRoutes.Provider>
   );
 }
 function Pet() {

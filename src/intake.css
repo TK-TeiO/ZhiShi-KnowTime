@@ -123,3 +123,9 @@
 .zs-inbox.zs-filing footer .primary { background:var(--green); color:var(--surface); }
 .qa-bar .zs-collect button.zs-options { padding:4px; border-radius:3px; min-width:22px; }
 .qa-bar .zs-collect button.zs-options svg { display:block; width:14px; }
+.zs-model { text-align:left; min-width:0; width:100%; margin:12px 0; font-size:14px; color:var(--ink); }
+.zs-model label { display:flex; flex-direction:column; align-items:stretch; gap:7px; font-weight:600; min-width:0; }
+.zs-model select { width:100%; min-width:0; text-overflow:ellipsis; background:var(--surface); border:1px solid var(--edge); padding:10px 12px; font:inherit; font-weight:500; color:var(--ink); border-radius:10px; cursor:pointer; }
+.zs-model small { display:block; color:var(--muted); margin-top:5px; font-size:13px; line-height:1.55; overflow-wrap:anywhere; }
+.zs-filing-config .ai-heading button { margin-left:auto; padding:8px 12px; font-size:14px; background:var(--soft); color:var(--green); }
+.dx-service .zs-model { margin:0; }

@@ -1,3 +1,4 @@
+import { filingCatalog, resolveSection } from "./sectionMatch.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
 import { collectExcerpts, pieceFor, staticText, type Excerpt, type Piece } from "./excerpts.ts";
 import { parseBody } from "./noteFormat.ts";
@@ -92,7 +93,12 @@ export function compileNote(input: Intake, notes: Entry[], rules: FilingRule[] |
   const tags = input.collected || input.tags.length ? input.tags : localKnowledge(input.title, input.pieces.slice(0,5).map(p=>p.answer.slice(0,1000)).join("\n")).tags;
   n.document.tags = normalizeTags([...(n.document.tags || []), ...tags]);
   if (!target) {
-    n.document.section = input.category || suggestFiling({...n.document,section:""}, library.map(readableNote), rules).section || "待整理";
+    const suggested=input.category || suggestFiling({...n.document,section:""}, library.map(readableNote), rules).section;
+    // Resolve again against the latest library after a slow model response. Explicit imports keep their paths.
+    if(input.collected && input.category!=="待整理"){
+      const topic={title:n.document.title,tags:n.document.tags,category:suggested==="待整理"?"":suggested};
+      n.document.section=resolveSection(filingCatalog(library),topic,rules,input.pieces[0]?.answer).section;
+    }else n.document.section=suggested || "待整理";
     if (library.some(item=>item.document && (item.document.title===n.document.title || (input.collected && item.document.localOnly)) &&
         item.document.pages.length===n.document.pages.length &&
         item.document.pages.every((p,i)=>p.question===n.document.pages[i].question && p.answer===n.document.pages[i].answer)))

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { filingKey } from "./collectionAI";
-import { classify, FilingDialog, filingDestination, type FilingChoice } from "./CollectionFiling";
-import type { ServiceConfig } from "./serviceConfig";
+import { NoteRoutes, destination, noteService, pinnedProvider, rememberFiling, savedFiling, type FilingChoice, type NoteProvider } from "./NoteServicePicker";
+import { classify, FilingDialog } from "./CollectionFiling";
+import { customReady, type ServiceConfig } from "./serviceConfig";
 import { ChevronDown, ArrowRight, BookmarkPlus, Check, ClipboardPaste, Copy, FileArchive, Inbox, LockKeyhole, NotebookPen, RefreshCw, X } from "lucide-react";
 import { call, native, type Entry, type Data } from "./model";
 import { readZS, zsPrompt, compileNote, type Intake } from "./noteIntake";
@@ -19,7 +19,7 @@ type Draft = {title:string;targetId?:string;format:string;action?:string};
 type Queue = {access:Grant; executable:string; pending:{id:string;draft:Draft}[]};
 const readDraft = (draftId:string)=>call<Draft>("note_inbox",{draftId});
 type Props = {
-  data:Data; service:ServiceConfig; token:string; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
+  data:Data; token:string; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
   undo:(entry:Entry)=>Promise<void>; addPieces:(pieces:Intake["pieces"])=>void;
   save:(input:Intake[],target:string,quiet?:boolean)=>Promise<{id:string;count:number;entry:Entry}>;
   view:(id:string)=>void; plan:(text:string,id?:string)=>void;
@@ -64,8 +64,9 @@ export function IntakeButton(props:Props) {
   const [summary,seen]=useState<Summary>();
   const [saving,spin]=useState(false);
   const active=useRef(false), working=useRef(false);
-  const latest=useRef({open,props});
-  latest.current={open,props};
+  const routes=useContext(NoteRoutes);
+  const latest=useRef({open,props,routes});
+  latest.current={open,props,routes};
   const surface=document.querySelector(".chat-main");
   const showWeb=props.web;
   useEffect(()=>{
@@ -97,18 +98,18 @@ export function IntakeButton(props:Props) {
     return ()=>{stopped=true;clearInterval(timer);window.removeEventListener("focus",poll);document.removeEventListener("visibilitychange",poll);};
   },[!!open]);
 
-  const [filing,selectFiling]=useState<{input?:Intake; key:string; choice?:FilingChoice; owner:Props}>();
+  const [filing,selectFiling]=useState<{input?:Intake; choice?:FilingChoice; owner:Props}>();
   const [job,showJob]=useState<AbortController>();
-  async function file(input:Intake,owner:Props,choice?:FilingChoice) {
+  async function file(input:Intake,owner:Props,choice?:FilingChoice,service?:ServiceConfig) {
     let prefix="已收藏至 ";
     let draft=input;
-    if(choice==="ai"){
+    if(choice==="ai" && service){
       // Check identical saved clips before spending a model request. Recheck on commit.
       compileNote(input,owner.data.notes,undefined,"preview","");
       const controller=new AbortController();
       if(active.current)showJob(controller);
       try {
-        draft=await classify(input,owner.service,owner.token,controller);
+        draft=await classify(input,service,owner.token,controller);
         prefix="AI 已归档至 ";
       } catch {
         draft={...input,category:"待整理",tags:[]};
@@ -118,24 +119,25 @@ export function IntakeButton(props:Props) {
     const {entry}=await owner.save([draft],"",true);
     if(active.current) tell({entry,text:prefix+entry.document?.section+" · "+entry.document?.title});
   }
-  async function choose(choice:FilingChoice){
+  async function choose(choice:FilingChoice, selected:NoteProvider, service:ServiceConfig){
     if(!filing || working.current)return;
-    const {input,owner,key}=filing;
+    const {input,owner}=filing;
     working.current=true;spin(true);selectFiling(undefined);
     try {
-      try{localStorage.setItem(key,choice);}catch{/* One collection only. */}
-      if(input) await file(input,owner,choice);
-      else tell({text:choice==="ai"?"下次收藏将由 "+filingDestination(owner.service)+" 归档":"下次收藏将仅在本机分类"});
+      let remembered=true;
+      try{await rememberFiling(choice,selected,service);}catch{remembered=false;}
+      if(input) await file(input,owner,choice,service);
+      else tell({text:!remembered?"归档设置保存失败，请检查本机存储。":choice==="ai"?
+        "下次收藏将由 "+destination(service)+" 归档":"下次收藏将仅在本机分类"});
     }catch(e){if(active.current)tell({text:errorText(e)});}
     finally{working.current=false;if(active.current)spin(false);}
   }
   async function selectMode(owner:Props,input?:Intake){
-    const key=await filingKey(owner.service);
-    let mode:string|null=null;
-    try{mode=localStorage.getItem(key);}catch{/* Ask again if storage is disabled. */}
-    const choice=mode==="ai"||mode==="local"?mode:undefined;
-    if(choice && input) return file(input,owner,choice);
-    if(active.current)selectFiling({owner,key,input,choice});
+    const service=noteService(latest.current.routes,pinnedProvider());
+    const choice=await savedFiling(service);
+    if(choice && input && (choice==="local" || service.provider!=="api" || customReady(service,owner.token)))
+      return file(input,owner,choice,service);
+    if(active.current)selectFiling({owner,input,choice});
   }
   async function collect(action:"save"|"basket"|"copy", selected="",html="") {
     if(working.current || latest.current.open || !latest.current.props.web ||
@@ -189,7 +191,7 @@ export function IntakeButton(props:Props) {
         <Inbox/>MCP{!!summary?.count && <b>{summary.count}</b>}
       </button>
     </div>
-    {filing && createPortal(<FilingDialog destination={filingDestination(filing.owner.service)}
+    {filing && createPortal(<FilingDialog
       choice={filing.choice} preview={filing.input?.pieces[0]?.answer.slice(0,160)} choose={choose}
       close={()=>selectFiling(undefined)}/>,document.querySelector(".shell") || document.body)}
     {job && surface && createPortal(<div className="qa-hint zs-feedback" role="status">

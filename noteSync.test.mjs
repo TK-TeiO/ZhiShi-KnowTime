@@ -467,3 +467,52 @@ test("内置问答只有显式用户命令可提交单份草稿，且必须使�
  assert.throws(()=>draftReceipt({status:"queued",draftId:"fake"}));
  assert.match(draftReceipt({status:"queued",draftId:"a".repeat(32)}),/等待确认/);
 });
+
+import { filingCatalog, resolveSection } from "./src/sectionMatch.ts";
+
+function testFolder(id,section,tags=[]){
+  return {id,kind:"知识笔记",day:note.day,text:"旧笔记正文",document:{version:1,title:"旧标题",section,tags,pages:[]}};
+}
+test("收藏把带宽泛前缀的模型路径落到已有的内存管理，不改原笔记或泄露目录",()=>{
+ const shelf=[testFolder("one","操作系统/内存管理"),testFolder("two","隐藏分区/独立笔记")];
+ const question=quickIntake("查页表和页内偏移量的关系","",sourceName);
+ const text=filingPrompt(collectionSample(question));
+ assert.doesNotMatch(text,/旧笔记正文|旧标题|隐藏分区|独立笔记|内存管理/);
+ const item=withFiling(question,JSON.stringify({title:"页表与偏移量",category:["计算机科学","操作系统","内存管理"],tags:["页表","偏移量"]}));
+ const saved=compileNote(item,shelf,[],"new",note.day);
+ assert.equal(saved.document.section,"操作系统/内存管理");
+ assert.equal(saved.document.pages[0].answer,question.pieces[0].answer);
+ assert.equal(item.category,"计算机科学/操作系统/内存管理");
+ const folder=filingCatalog([...shelf,testFolder("three",item.category)]);
+ assert.equal(resolveSection(folder,item).section,"操作系统/内存管理");
+ assert.equal(resolveSection(filingCatalog([testFolder("three",item.category)]),{...item,category:"操作系统/内存管理"}).section,item.category);
+ assert.equal(compileNote({...item,collected:undefined},shelf,[],"explicit",note.day).document.section,item.category);
+});
+
+test("同名目录优先按上级消歧，支持已有父分区、规则和手工选定路径",()=>{
+ const folders=filingCatalog([testFolder("os","复习/操作系统/内存管理/习题"),testFolder("lang","Java/内存管理"),testFolder("user","我的专题")]);
+ const match=(category,tags=[],rules=[])=>resolveSection(folders,{title:"示例",category,tags},rules).section;
+ assert.equal(match("计算机/操作系统/内存管理"),"复习/操作系统/内存管理");
+ assert.equal(match("内存管理"),"待整理");
+ assert.equal(resolveSection(folders,{category:"内存管理",tags:[],title:"Java 的内存管理"}).section,"Java/内存管理");
+ const separate=filingCatalog([testFolder("os","操作系统/内存管理"),testFolder("java","编程/Java/类库")]);
+ assert.equal(resolveSection(separate,{category:"Java/内存管理",tags:[],title:"垃圾回收"}).section,"编程/Java/内存管理");
+ assert.equal(resolveSection(separate,{category:"内存管理/请求分页",tags:[],title:"虚拟页"}).section,"操作系统/内存管理");
+ assert.equal(match("内存管理",["Java"]),"Java/内存管理");
+ assert.equal(match("操作系统/内存管理",["地址变换"],[{tags:["地址变换"],section:"我的专题"}]),"我的专题");
+ assert.equal(match("计算机/操作系统/文件系统"),"复习/操作系统/文件系统");
+ assert.equal(match("摄影/自然光"),"摄影/自然光");
+ assert.equal(match("操作系统/内存管理/虚拟页"),"复习/操作系统/内存管理");
+ assert.equal(match("JAVA/内 存 管 理"),"Java/内存管理");
+});
+
+test("相近知识可依据同一目录的历史标签归档，重归档排除自己，失败保底不改动",()=>{
+ const source=testFolder("source","光学/拍摄",["光圈","景深"]);
+ const correct=testFolder("other","摄影/镜头",["光圈","景深"]);
+ const index=filingCatalog([source,correct],"source");
+ const request={title:"大光圈",category:"相机/虚化",tags:["光圈","景深"]};
+ assert.equal(resolveSection(index,request).section,"摄影/镜头");
+ const draft=quickIntake("光圈与景深","",sourceName);
+ assert.equal(compileNote({...draft,category:"待整理",tags:[]},[source,correct],[],"pending",note.day).document.section,"待整理");
+ assert.equal(resolveSection(index,{...request,tags:[],category:"旅行/路线"}).section,"旅行/路线");
+});
