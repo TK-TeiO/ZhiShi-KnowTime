@@ -1,12 +1,24 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { StudyContent } from "./StudyContent";
+import {
+  buildNoteTree,
+  inSection,
+  sectionPath,
+  type NoteBranch,
+} from "./noteTree";
 import { matchingNotePages } from "./studyPages";
 import {
+  Book,
   Check,
   ChevronDown,
   CircleCheck,
+  Folder,
+  Inbox,
   Layers,
+  LibraryBig,
   MessageCircle,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   RotateCcw,
   Search,
@@ -88,6 +100,7 @@ function NoteItem({
   const [open, setOpen] = useState(false);
   const question = note.question?.trim();
   const doc = note.document;
+  const path = doc && (sectionPath(doc.section) || "未分类");
   const long =
     !!question ||
     note.text.length > 200 ||
@@ -114,8 +127,8 @@ function NoteItem({
       </div>
       {doc && (
         <button className="ks-open" onClick={() => journal(note, needle)}>
-          <span>{doc.section}</span>
-          <b>{doc.title}</b>
+          <span title={path}>{path}</span>
+          <b title={doc.title}>{doc.title}</b>
           <small>
             {doc.pages.length} 组问答 ·{" "}
             {doc.pages.filter((p) => p.picture).length} 张原图
@@ -335,6 +348,79 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
   );
 }
 
+const NoteDirectory = memo(function NoteDirectory({
+  tree,
+  hidden,
+  selected,
+  select,
+}: {
+  tree: ReturnType<typeof buildNoteTree>;
+  hidden: boolean;
+  selected: string | null;
+  select: (path: string | null) => void;
+}) {
+  const [folded, setFolded] = useState(new Set<string>());
+  function toggle(path: string) {
+    const next = new Set(folded);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    setFolded(next);
+  }
+  function branches(nodes: NoteBranch[], depth: number): React.ReactNode {
+    return nodes.map(({ path, name, count, children }) => {
+      const expanded = !folded.has(path);
+      const Icon = !path ? Inbox : depth ? Folder : Book;
+      return (
+        <li key={path}>
+          <div
+            className="nb-branch"
+            style={{ paddingLeft: Math.min(depth, 4) * 14 }}
+          >
+            {children.length > 0 && (
+              <button
+                className="nb-fold"
+                aria-expanded={expanded}
+                aria-label={(expanded ? "收起" : "展开") + path}
+                onClick={() => toggle(path)}
+              >
+                <ChevronDown />
+              </button>
+            )}
+            <button
+              className="nb-path"
+              title={path || "未分类"}
+              aria-label={(path || "未分类") + "，共 " + count + " 条"}
+              aria-pressed={selected === path}
+              onClick={() => select(path)}
+            >
+              <Icon />
+              <span>{name}</span>
+              <small>{count}</small>
+            </button>
+          </div>
+          {expanded && children.length > 0 && (
+            <ul>{branches(children, depth + 1)}</ul>
+          )}
+        </li>
+      );
+    });
+  }
+  return (
+    <nav className="nb-tree" aria-label="笔记分区" hidden={hidden}>
+      <button
+        className="nb-path"
+        aria-pressed={selected === null}
+        onClick={() => select(null)}
+      >
+        <LibraryBig />
+        <span>全部笔记</span>
+        <small>{tree.total}</small>
+      </button>
+      <ul>{branches(tree.roots, 0)}</ul>
+    </nav>
+  );
+});
+
 export function Notebook({
   notes,
   day,
@@ -349,25 +435,36 @@ export function Notebook({
   const [quiz, start] = useState<Entry[] | null>(null);
   const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
   const type = mode === 2 ? knowledge : kind;
-  const [section, group] = useState("");
-  const sections = useMemo(
-    () =>
-      Array.from(
-        new Set(notes.flatMap((n) => (n.document ? [n.document.section] : []))),
-      ),
-    [notes],
-  );
-  const matches = useMemo(
+  const [section, group] = useState<string | null>(null);
+  const [directory, showDirectory] = useState(true);
+  const tree = useMemo(() => buildNoteTree(notes), [notes]);
+  const hasTree = mode === 2 && tree.total > 0;
+  const branch =
+    mode === 2 && section !== null ? tree.byPath.get(section) : null;
+  // 该分区最后一篇笔记移走或被删除后，立即回到全部笔记。
+  useLayoutEffect(() => {
+    if (mode === 2 && section !== null && !branch) {
+      group(null);
+      search("");
+    }
+  }, [mode, section, branch]);
+  const range = useMemo(
     () =>
       notes.filter((n) => {
         if (mode === 0 && n.day !== day) return false;
         if (type && n.kind !== type) return false;
-        if (mode === 2 && section && n.document?.section !== section)
-          return false;
-        if (!needle) return true;
-        return !matchingNotePages(n, needle).next().done;
+        return (
+          !branch || inSection(sectionPath(n.document?.section), branch.path)
+        );
       }),
-    [notes, day, mode, type, needle, section],
+    [notes, day, mode, type, branch],
+  );
+  const matches = useMemo(
+    () =>
+      needle
+        ? range.filter((n) => !matchingNotePages(n, needle).next().done)
+        : range,
+    [range, needle],
   );
   const cards = useMemo(
     () =>
@@ -376,6 +473,7 @@ export function Notebook({
       ),
     [matches],
   );
+  const showCount = type === knowledge || !!needle || !!kind;
   return (
     <div className="nb-book">
       <div className="nb-toolbar">
@@ -393,6 +491,17 @@ export function Notebook({
             </button>
           ))}
         </div>
+        {hasTree && (
+          <button
+            className="nb-directory"
+            onClick={() => showDirectory(!directory)}
+            aria-expanded={directory}
+            title={directory ? "收起笔记目录" : "展开笔记目录"}
+          >
+            {directory ? <PanelLeftClose /> : <PanelLeftOpen />}
+            目录
+          </button>
+        )}
         <div className="nb-search">
           <Search />
           <input
@@ -406,20 +515,6 @@ export function Notebook({
             }}
           />
         </div>
-        {mode === 2 && !!sections.length && (
-          <select
-            aria-label="笔记分区"
-            value={section}
-            onChange={(e) => group(e.target.value)}
-          >
-            <option value="">所有分区</option>
-            {sections.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        )}
         {mode !== 2 && (
           <select
             aria-label="记录类型"
@@ -444,51 +539,75 @@ export function Notebook({
           </button>
         )}
       </div>
-      {matches.length ? (
+      <div className={hasTree && directory ? "nb-library" : undefined}>
+        {hasTree && (
+          <NoteDirectory
+            tree={tree}
+            hidden={!directory}
+            selected={section}
+            select={group}
+          />
+        )}
         <div className="nb-list">
-          {(type === knowledge || needle || kind) && (
+          {(branch || (matches.length > 0 && showCount)) && (
             <div className="nb-count" role="status">
+              {branch && (
+                <button
+                  title="返回全部笔记"
+                  onClick={() => group(null)}
+                  className="nb-scope"
+                >
+                  <span title={branch.path || branch.name}>
+                    {branch.path || branch.name}
+                  </span>
+                  {branch.children.length > 0 && <small>含子分区</small>}
+                  <X />
+                </button>
+              )}
               共 {matches.length} 条
               {type === knowledge &&
+                matches.length > 0 &&
                 !cards.length &&
                 "　编辑知识笔记并补充问题后即可自测。"}
             </div>
           )}
-          {matches.map((note) => (
-            <NoteItem
-              key={note.id}
-              note={note}
-              needle={needle}
-              journal={journal}
-              onSource={onSource}
-              canOpen={canOpen}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="nb-empty" role="status">
-          {needle || kind || (mode === 2 && section) ? (
-            <>
-              没有匹配的记录。
-              <button
-                onClick={() => {
-                  search("");
-                  filter("");
-                  group("");
-                }}
-              >
-                清除筛选
-              </button>
-            </>
-          ) : mode === 2 ? (
-            "在知识问答中将回答存为笔记，即可在这里回顾和自测。"
-          ) : mode === 0 ? (
-            "当天还没有手记，可以写下一点收获。"
+          {matches.length ? (
+            matches.map((note) => (
+              <NoteItem
+                key={note.id}
+                note={note}
+                needle={needle}
+                journal={journal}
+                onSource={onSource}
+                canOpen={canOpen}
+              />
+            ))
           ) : (
-            "还没有记录。写下今天完成的事，或一个没想通的问题。"
+            <div className="nb-empty" role="status">
+              {needle || kind || branch ? (
+                <>
+                  没有匹配的记录。
+                  <button
+                    onClick={() => {
+                      search("");
+                      filter("");
+                      group(null);
+                    }}
+                  >
+                    清除筛选
+                  </button>
+                </>
+              ) : mode === 2 ? (
+                "在知识问答中将回答存为笔记，即可在这里回顾和自测。"
+              ) : mode === 0 ? (
+                "当天还没有手记，可以写下一点收获。"
+              ) : (
+                "还没有记录。写下今天完成的事，或一个没想通的问题。"
+              )}
+            </div>
           )}
         </div>
-      )}
+      </div>
       {quiz && <Quiz cards={quiz} close={() => start(null)} />}
     </div>
   );

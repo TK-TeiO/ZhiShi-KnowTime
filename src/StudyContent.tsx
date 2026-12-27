@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { sequenceFrom, type Sequence } from "./studyPages";
+import { StudyCode } from "./StudyCode";
 import "./knowledge.css";
 
 export const sampleSequence = [
@@ -223,18 +224,25 @@ export const StudyContent = memo(function StudyContent({
         a: ({ children }) => <span>{children}</span>,
         pre: ({ node, children }) => {
           const code = node?.children[0];
-          if (
-            code?.type === "element" &&
-            code.tagName === "code" &&
-            Array.isArray(code.properties.className) &&
-            code.properties.className.includes("language-zhishi-steps")
-          ) {
-            const raw = code.children[0];
-            const sequence = raw?.type === "text" && sequenceFrom(raw.value);
-            if (raw?.type === "text" && sequence)
-              return <Stepper key={raw.value} sequence={sequence} />;
+          if (code?.type !== "element" || code.tagName !== "code")
+            return <pre>{children}</pre>;
+          const raw = code.children[0];
+          if (raw?.type !== "text") return <pre>{children}</pre>;
+          const classes = code.properties.className;
+          const language = Array.isArray(classes)
+            ? classes.find((name) => String(name).startsWith("language-"))
+            : undefined;
+          if (language === "language-zhishi-steps") {
+            const sequence = sequenceFrom(raw.value);
+            if (sequence) return <Stepper key={raw.value} sequence={sequence} />;
           }
-          return <pre>{children}</pre>;
+          // mdast-util-to-hast 为非空代码补了一个换行，只去掉这一个。
+          return (
+            <StudyCode
+              language={String(language ?? "").slice("language-".length)}
+              source={raw.value.replace(/\n$/, "")}
+            />
+          );
         },
       }}
     >

@@ -375,25 +375,35 @@ main.chat-main {
   left: auto;
   right: 0;
 }
-.chat-head .chat-find[aria-pressed="true"] {
-  color: var(--green);
-  background: var(--mint);
+/* 在标题栏内展开，关闭查找时正文保持在原来的屏幕位置。 */
+.chat-head:has(.chat-search) .chat-crumb {
+  display: none;
+}
+.chat-head:has(.chat-search) .ks-collect {
+  flex: none;
 }
 .chat-search {
-  align-self: flex-end;
-  max-width: 95%;
-  margin: 8px 22px 0;
+  flex: 0 1 380px;
+  min-width: min(255px, 60cqw);
   gap: 6px;
   background: var(--soft);
   border-radius: 10px;
   border: 1px solid var(--edge);
 }
+.chat-search:focus-within {
+  border-color: var(--tint);
+}
 .chat-search input[type="search"] {
+  min-width: 0;
   width: 220px;
   flex: 1;
 }
 .chat-search small {
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.chat-search button:disabled {
+  opacity: 0.45;
 }
 .chat-search button {
   padding: 4px;
@@ -901,6 +911,8 @@ main.chat-main {
   .chat-head {
     padding: 10px 14px;
   }
+  .chat-head:has(.chat-search) .thread-title,
+  .chat-head:has(.chat-search) .ks-collect span,
   .chat-crumb {
     display: none;
   }
@@ -931,6 +943,7 @@ main.chat-main {
   }
 }
 @container chat (max-width:560px) {
+  .chat-head:has(.chat-search) .servicePick span,
   .composer .file span,
   .context-line > small,
   .message-actions span {
@@ -953,8 +966,13 @@ main.chat-main {
 }
 
 ::highlight(chat-match) {
-  background: #ffe194;
+  background-color: #ffe194;
   color: #40310a;
+}
+::highlight(chat-current) {
+  background-color: #11654e;
+  color: #fff;
+  text-decoration: underline;
 }
 @media (prefers-reduced-motion: reduce) {
   .thread-dot,

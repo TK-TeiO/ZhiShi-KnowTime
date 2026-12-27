@@ -1631,3 +1631,107 @@ test("存储拒绝旧版本后停止写入，保留失败状态并释放等待�
   assert.equal(queue.pending, undefined);
   assert.deepEqual(states, [7, "版本冲突"]);
 });
+
+import {
+  addPageLink,
+  pageConnections,
+  studyLibrary,
+  hasStudyPage,
+  validLinks,
+} from "./src/noteLinks.ts";
+import { buildNoteTree, sectionPath, inSection } from "./src/noteTree.ts";
+
+const studyFixture = (id, section, links = []) => ({
+  id,
+  day: "2026-08-01",
+  kind: "知识笔记",
+  text: "公开复习提纲",
+  document: {
+    version: 1,
+    title: "同名讲解",
+    section,
+    links,
+    pages: [
+      { question: "错题", answer: "分析" },
+      { question: "追加页", answer: "解答" },
+    ],
+  },
+});
+
+test("笔记目录按整段分区匹配，计数包含下级并保留旧笔记", () => {
+  const tree = buildNoteTree([
+    studyFixture("a", "网络 / /传输层/重传"),
+    studyFixture("b", "网络/传输层"),
+    studyFixture("c", "网络安全"),
+    studyFixture("d", "网络"),
+    { kind: "知识笔记", text: "旧版笔记" },
+    { kind: "随手记", text: "其他记录" },
+  ]);
+  assert.equal(tree.total, 5);
+  assert.equal(tree.byPath.get("网络").count, 3);
+  assert.equal(tree.byPath.get("网络/传输层").count, 2);
+  assert.equal(tree.byPath.get("").count, 1);
+  assert.equal(sectionPath(" 网络/ / 传输层/ "), "网络/传输层");
+  assert(inSection("网络/传输层", "网络"));
+  assert(!inSection("网络安全", "网络"));
+  assert(!inSection("网络", ""));
+  assert(inSection("", null));
+});
+
+test("跨篇链接只指向指定页，重载及同名改名后仍可反向查找", () => {
+  const link = { from: 0, noteId: "b", page: 1 };
+  const a = studyFixture("a", "示例", [link]),
+    b = studyFixture("b", "示例"),
+    c = studyFixture("c", "示例");
+  b.document.title = "改名";
+  const index = studyLibrary(JSON.parse(JSON.stringify([a, c, b])));
+  assert.equal(index.books.get(link.noteId).document.title, "改名");
+  assert.deepEqual(pageConnections(index, "b", [], 1).incoming, [
+    { noteId: "a", page: 0 },
+  ]);
+  assert.deepEqual(pageConnections(index, "b", [], 0).incoming, []);
+  assert.deepEqual(pageConnections(index, "c", [], 1).incoming, []);
+  assert.deepEqual(pageConnections(studyLibrary([b]), "b", [], 1).incoming, []);
+  const missing = studyLibrary([a, c]);
+  assert(!hasStudyPage(missing.books.get(link.noteId), 1));
+  assert.deepEqual(
+    pageConnections(missing, "a", a.document.links, 0).outgoing,
+    [link],
+  );
+});
+
+test("同篇草稿可连向核心页，避免自引、重复与无效页", () => {
+  const self = { from: 1, noteId: "a", page: 1 };
+  const core = { ...self, page: -1 };
+  const links = addPageLink([], "a", core);
+  assert.equal(addPageLink(links, "a", self), links);
+  assert.equal(addPageLink(links, "a", { ...core }), links);
+  const a = studyFixture("a", "原题", [
+    null,
+    core,
+    { ...self, from: 3 },
+    { ...self, page: -2 },
+    { ...self, from: 1.2 },
+  ]);
+  const library = studyLibrary([a]);
+  assert.deepEqual(validLinks(a.document), [core]);
+  assert.deepEqual(pageConnections(library, "a", links, -1).incoming, [
+    { noteId: "a", page: 1 },
+  ]);
+  assert.deepEqual(pageConnections(library, "a", [], -1).incoming, []);
+  assert(hasStudyPage(a, -1));
+  assert(!hasStudyPage(a, 2));
+  assert(!hasStudyPage(a, -2));
+});
+
+test("附带复习资料不沿引用展开，也不外发链接、分区与题图", () => {
+  const a = studyFixture("a", "本地分区", [
+    { from: -1, noteId: "private-target", page: 1 },
+  ]);
+  a.document.pages[0].picture = "本地图片";
+  const b = studyFixture("private-target", "另一天");
+  b.day = "2026-07-28";
+  assert.deepEqual(sharedNotes([a, b], [a.day]), [
+    { day: a.day, kind: a.kind, text: a.text },
+  ]);
+});

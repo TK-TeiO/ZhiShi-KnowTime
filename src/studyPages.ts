@@ -12,6 +12,7 @@ export type StudyDocument = {
   title: string;
   section: string;
   pages: StudyPage[];
+  links?: import("./noteLinks").PageLink[];
   // 原始问答按时间排列，前几页只留在本机，不参与本次 AI 提炼。
   summaryOmitted?: number;
 };

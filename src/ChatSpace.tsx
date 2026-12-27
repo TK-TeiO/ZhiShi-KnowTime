@@ -33,7 +33,8 @@ import {
 import { StudyContent as MessageBody } from "./StudyContent";
 import { pictureFor } from "./studyPages";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
-import { buildPrompt, matchingMessages } from "./conversations";
+import { buildPrompt } from "./conversations";
+import { revealMatch, useChatFind } from "./chatFind";
 import type { Chats, Pending } from "./useChats";
 import { brief, clock, date } from "./model";
 import { inform } from "./PromptHost";
@@ -147,13 +148,10 @@ export function ChatSpace({
   const folder = chats.book.folders.find((f) => f.id === current.folder);
   const input = useRef<HTMLTextAreaElement>(null),
     history = useRef<HTMLDivElement>(null);
-  const [finding, find] = useState(false),
-    [term, search] = useState(""),
-    [cursor, setCursor] = useState(0);
   const searchBox = useRef<HTMLInputElement>(null);
-  const [jump, setJump] = useState(0);
-  const hits = useMemo(() => matchingMessages(current, term), [current, term]);
-  const focus = hits[cursor];
+  const {
+    finding, term, startFind, searchFor, move, count, cursor, focus, matches,
+  } = useChatFind(history, current);
   const { away, unseen, bottom, jumpTo, save } = useChatReading(
     history,
     chats.reading,
@@ -172,27 +170,17 @@ export function ChatSpace({
   function focusInput() {
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }));
   }
-  function searchFor(value: string) {
-    search(value);
-    setCursor(0);
-    find(!!value);
-  }
   function choose(id: string, searchText = "") {
     chats.open(id);
-    searchFor(searchText);
-    setJump((x) => x + 1);
+    searchFor(searchText || undefined, id);
     toggleScope(false);
     if (!searchText) focusInput();
   }
   function start(folder?: string) {
     chats.start(folder);
-    searchFor("");
-    setJump((x) => x + 1);
+    searchFor();
     toggleScope(false);
     focusInput();
-  }
-  function move(delta: number) {
-    if (hits.length) setCursor((cursor + delta + hits.length) % hits.length);
   }
   function toggleBookmark(index: number) {
     const marks = current.bookmarks ?? [];
@@ -203,51 +191,19 @@ export function ChatSpace({
     });
   }
   function follow(index: number) {
-    searchFor("");
+    searchFor();
     jumpTo(index, true);
-  }
-  function view(index: number) {
-    document
-      .getElementById("msg-" + index)
-      ?.scrollIntoView({ block: "center" });
   }
 
   useLayoutEffect(() => {
-    if (focus === undefined) return;
-    view(focus);
-    const root = document.querySelector("#msg-" + focus + " :is(.me,.answer)");
-    const el = history.current;
-    if (!root || !el || !window.CSS?.highlights) return save();
-    const needle = term.trim().toLowerCase();
-    if (!needle) return;
-    const marks = new Highlight();
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const value = n.nodeValue ?? "";
-      const lower = value.toLowerCase();
-      for (
-        let i = lower.indexOf(needle);
-        i >= 0;
-        i = lower.indexOf(needle, i + needle.length)
-      ) {
-        if (i + needle.length > value.length) break;
-        const range = new Range();
-        range.setStart(n, i);
-        range.setEnd(n, i + needle.length);
-        if (!marks.size)
-          el.scrollTop +=
-            range.getBoundingClientRect().top -
-            el.getBoundingClientRect().top -
-            el.clientHeight / 2;
-        marks.add(range);
-      }
-    }
-    CSS.highlights.set("chat-match", marks);
+    const root = history.current;
+    if (!root || !matches?.reveal) return;
+    const hit = matches.hits[matches.cursor];
+    if (!hit) return;
+    revealMatch(root, hit.range);
     save();
-    return () => {
-      CSS.highlights.delete("chat-match");
-    };
-  }, [current.id, focus, jump, term]);
+  }, [matches]);
+
   useLayoutEffect(() => {
     if (!origin || origin.threadId !== current.id) return;
     const el = document.getElementById("msg-" + origin.messageIndex);
@@ -321,29 +277,32 @@ export function ChatSpace({
   }, [q, current.id, editable]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector("dialog[open],.shade")) return;
+      if (e.isComposing || document.querySelector("dialog[open],.shade")) return;
       if (e.ctrlKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
-        find(true);
+        startFind();
         requestAnimationFrame(() => {
           searchBox.current?.focus();
           searchBox.current?.select();
         });
       }
+      if (e.key === "F3" && searchBox.current) {
+        e.preventDefault();
+        move(e.shiftKey ? -1 : 1);
+      }
       if (e.key === "Escape") {
-        searchFor("");
+        searchFor();
         toggleScope(false);
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [current.id]);
   function send() {
     if (addingImage || !q.trim() || plan.tooLarge || noNoteContext || !editable)
       return;
-    searchFor("");
+    searchFor();
     toggleScope(false);
-    setJump((x) => x + 1);
     if (plan.action)
       actionRequest.current = {
         thread: current.id,
@@ -395,7 +354,7 @@ export function ChatSpace({
               )}
               <div className={mine ? "me" : "answer"}>
                 {m.imageAttached && (
-                  <small className="attachment-marker">
+                  <small className="attachment-marker" data-search-ignore>
                     <Picture />
                     {pictureFor(m)
                       ? "已附图片 · 本次运行可存入笔记"
@@ -403,7 +362,7 @@ export function ChatSpace({
                   </small>
                 )}
                 {m.noteOmitted ? (
-                  <div className="ks-scope">
+                  <div className="ks-scope" data-search-ignore>
                     本次 AI 整理未带入最早的 {m.noteOmitted}{" "}
                     条历史消息。保存笔记时仍可查看原问答。
                   </div>
@@ -452,7 +411,7 @@ export function ChatSpace({
                       title="从这条回答创建新对话，保留之前的上下文"
                       onClick={() => {
                         actions.current.fork(i);
-                        searchFor("");
+                        searchFor();
                         focusInput();
                       }}
                     >
@@ -501,62 +460,63 @@ export function ChatSpace({
             </button>
           )}
           {services}
-          <button
-            className="chat-find"
-            aria-label="查找当前对话"
-            title="查找当前对话 (Ctrl + F)"
-            aria-pressed={finding}
-            onClick={() => {
-              if (finding) searchFor("");
-              else {
-                find(true);
+          {finding ? (
+            <div className="chat-search">
+              <Search />
+              <input
+                type="search"
+                ref={searchBox}
+                aria-label="在当前对话中搜索"
+                placeholder="在当前对话中搜索"
+                value={term}
+                onChange={(e) => searchFor(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                    move(e.shiftKey ? -1 : 1);
+                }}
+              />
+              <small role="status" aria-live="polite" aria-atomic="true">
+                {count ? `${cursor + 1} / ${count}` : term.trim() ? "无结果" : "0 / 0"}
+              </small>
+              <button
+                title="上一条匹配"
+                aria-keyshortcuts="Shift+Enter Shift+F3"
+                disabled={!count}
+                onClick={() => move(-1)}
+              >
+                <ChevronUp />
+              </button>
+              <button
+                title="下一条匹配"
+                aria-keyshortcuts="Enter F3"
+                disabled={!count}
+                onClick={() => move(1)}
+              >
+                <ChevronDown />
+              </button>
+              <button
+                aria-label="关闭查找"
+                title="关闭查找 (Esc)"
+                onClick={() => searchFor()}
+              >
+                <X />
+              </button>
+            </div>
+          ) : (
+            <button
+              className="chat-find"
+              aria-label="查找当前对话"
+              title="查找当前对话 (Ctrl + F)"
+              aria-keyshortcuts="Control+f"
+              onClick={() => {
+                startFind();
                 requestAnimationFrame(() => searchBox.current?.focus());
-              }
-            }}
-          >
-            <Search />
-          </button>
+              }}
+            >
+              <Search />
+            </button>
+          )}
         </header>
-        {finding && (
-          <div className="chat-search">
-            <Search />
-            <input
-              type="search"
-              ref={searchBox}
-              aria-label="在当前对话中搜索"
-              placeholder="在当前对话中搜索"
-              value={term}
-              onChange={(e) => {
-                search(e.target.value);
-                setCursor(0);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing)
-                  move(e.shiftKey ? -1 : 1);
-              }}
-            />
-            <small>
-              {hits.length ? cursor + 1 : 0} / {hits.length}
-            </small>
-            <button
-              title="上一条匹配"
-              disabled={!hits.length}
-              onClick={() => move(-1)}
-            >
-              <ChevronUp />
-            </button>
-            <button
-              title="下一条匹配"
-              disabled={!hits.length}
-              onClick={() => move(1)}
-            >
-              <ChevronDown />
-            </button>
-            <button aria-label="关闭查找" onClick={() => searchFor("")}>
-              <X />
-            </button>
-          </div>
-        )}
         <div className="chat-reading">
           <div className="history" ref={history} onScroll={() => save()}>
             {!messages.length ? (

@@ -1,6 +1,15 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import {
   BookOpen,
+  ArrowLeft,
+  Link2,
+  Images,
   ChevronLeft,
   ChevronRight,
   Check,
@@ -13,23 +22,83 @@ import {
 import { native, uid, type Entry } from "./model";
 import { StudyContent } from "./StudyContent";
 import { matchingNotePages } from "./studyPages";
+import { buildNoteTree, sectionPath } from "./noteTree";
+import {
+  addPageLink,
+  sameLink,
+  studyLibrary,
+  pageConnections,
+  validLinks,
+  type StudyLibrary,
+} from "./noteLinks";
+import { LinkPanel, PicturePanel } from "./NotePanels";
 import { ask } from "./PromptHost";
 
-export function StudyReader({
-  note,
-  unsaved,
-  query = "",
-  close,
-  save,
-  remove,
-}: {
+type ReaderProps = {
   note: Entry;
+  notes: Entry[];
   unsaved: RefObject<boolean>;
   query?: string;
   close: () => void;
-  save: (n: Entry) => void;
+  save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry) => void;
+};
+
+type Visit = { id: string; page?: number; query?: string; top?: number };
+
+export function StudyReader({ notes, ...props }: ReaderProps) {
+  const library = useMemo(() => studyLibrary(notes), [notes]);
+  const sections = useMemo(
+    () => [...buildNoteTree(notes).byPath.keys()].filter(Boolean),
+    [notes],
+  );
+  const [trail, setTrail] = useState<Visit[]>([
+    { id: props.note.id, query: props.query },
+  ]);
+  const visit = trail[trail.length - 1];
+  const active = library.books.get(visit.id) ?? props.note;
+  return (
+    <ReaderView
+      {...props}
+      note={active}
+      key={trail.length}
+      library={library}
+      sections={sections}
+      visit={visit}
+      canGoBack={trail.length > 1}
+      go={(from, to) =>
+        setTrail((old) =>
+          to ? [...old.slice(0, -1), from, to] : old.slice(0, -1),
+        )
+      }
+    />
+  );
+}
+
+function ReaderView({
+  note,
+  unsaved,
+  close,
+  save,
+  remove,
+  library,
+  sections,
+  visit,
+  canGoBack,
+  go,
+}: Omit<ReaderProps, "notes"> & {
+  library: StudyLibrary;
+  sections: string[];
+  visit: Visit;
+  canGoBack: boolean;
+  go: (from: Visit, to?: Visit) => void;
 }) {
+  const query = visit.query ?? "";
+  const [panel, setPanel] = useState<"links" | "pictures">();
+  const pageTop = useRef(visit.top ?? 0);
+  const [originalLinks] = useState(() => validLinks(note.document!));
+  const [links, setLinks] = useState(originalLinks);
+
   const dialog = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState(note.document!);
@@ -37,7 +106,7 @@ export function StudyReader({
   const [question, setQuestion] = useState(note.question || "");
   // 搜索范围取打开时的快照，避免编辑命中词后定位突然改变。
   const [hits] = useState(() => [...matchingNotePages(note, query)]);
-  const [index, select] = useState(hits[0] ?? -1);
+  const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
   const [editing, edit] = useState(false);
   const [hidden, hide] = useState<number[]>([]);
@@ -49,7 +118,7 @@ export function StudyReader({
   const incomplete = doc.pages.findIndex(
     (p) => !p.question.trim() || !p.answer.trim(),
   );
-  const invalid = !doc.section.trim()
+  const invalid = !sectionPath(doc.section)
     ? "分区"
     : !doc.title.trim()
       ? "笔记标题"
@@ -62,6 +131,8 @@ export function StudyReader({
             : "原题";
   const invalidPage = invalid === "解答" || invalid === "原题";
   function locateMissing() {
+    pageTop.current = 0;
+    setPanel(undefined);
     if (invalid !== "分区") select(invalidPage ? incomplete : -1);
     if (invalidPage || invalid === "核心笔记正文") edit(true);
     requestAnimationFrame(() => {
@@ -72,6 +143,8 @@ export function StudyReader({
   }
   const original = note.document!;
   const changed =
+    links.length !== originalLinks.length ||
+    links.some((l, i) => !sameLink(l, originalLinks[i])) ||
     text !== note.text ||
     question !== (note.question || "") ||
     !!hidden.length ||
@@ -101,12 +174,14 @@ export function StudyReader({
     return () => el.close();
   }, []);
   useLayoutEffect(() => {
-    if (body.current) body.current.scrollTop = 0;
+    if (body.current && !panel) body.current.scrollTop = pageTop.current;
+    if (panel)
+      dialog.current?.querySelector<HTMLButtonElement>(".ks-return")?.focus();
     dialog.current
       ?.querySelector("nav [aria-current]")
       ?.scrollIntoView({ block: "nearest" });
     zoom(false);
-  }, [index]);
+  }, [index, panel]);
   function update(value: string, name: "question" | "answer") {
     setDoc({
       ...doc,
@@ -115,8 +190,64 @@ export function StudyReader({
       ),
     });
   }
-  async function cancel() {
-    if (large) {
+  const connections = pageConnections(library, note.id, links, index);
+  const linkedPages = useMemo(() => {
+    const pages = new Set(library.inbound.get(note.id)?.keys());
+    for (const link of links) {
+      pages.add(link.from);
+      if (link.noteId === note.id) pages.add(link.page);
+    }
+    return pages;
+  }, [library, note.id, links]);
+  const linkCount = connections.incoming.length + connections.outgoing.length;
+  const pictureCount = doc.pages.filter((p) => p.picture || p.missing).length;
+  function togglePicture(i: number) {
+    hide((old) => (old.includes(i) ? old.filter((n) => n !== i) : [...old, i]));
+  }
+  function showPanel(value?: typeof panel) {
+    if (!panel && body.current) pageTop.current = body.current.scrollTop;
+    setPanel(panel === value ? undefined : value);
+    zoom(false);
+  }
+  function jump(i: number) {
+    setPanel(undefined);
+    pageTop.current = 0;
+    if (index === i && body.current) body.current.scrollTop = 0;
+    select(i);
+  }
+  async function navigate(to?: Visit) {
+    const from = {
+      id: note.id,
+      page: index,
+      query,
+      top: panel ? pageTop.current : body.current?.scrollTop,
+    };
+    if (!note.id || changed) {
+      if (invalid) {
+        setPanel(undefined);
+        locateMissing();
+        return;
+      }
+      if (
+        !(await ask({
+          title: "保存后切换页面？",
+          message: "当前笔记和题图选择会保存在本机。取消后继续编辑。",
+          action: "保存并跳转",
+        }))
+      )
+        return;
+      const saved = prepare();
+      from.id = saved.id;
+      save(saved, true);
+    }
+    go(from, to);
+  }
+  async function cancel(closeReader = false) {
+    if (panel && !closeReader) {
+      showPanel();
+      return;
+    }
+    if (large && !closeReader) {
       zoom(false);
       return;
     }
@@ -132,12 +263,11 @@ export function StudyReader({
       return;
     close();
   }
-  function commit() {
-    if (invalid) return;
+  function prepare(): Entry {
     const pages = doc.pages.map((p, i) =>
       hidden.includes(i) ? { question: p.question, answer: p.answer } : p,
     );
-    save({
+    return {
       ...note,
       id: note.id || uid(),
       text: text.trim(),
@@ -145,10 +275,11 @@ export function StudyReader({
       document: {
         ...doc,
         title: doc.title.trim(),
-        section: doc.section.trim(),
+        section: sectionPath(doc.section),
+        links: links.length ? links : undefined,
         pages,
       },
-    });
+    };
   }
   return (
     <dialog
@@ -165,16 +296,66 @@ export function StudyReader({
     >
       <div className="ks-shell">
         <div className="ks-top">
+          {canGoBack && (
+            <button
+              onClick={() => void navigate()}
+              title="返回上一页"
+              aria-label="返回上一页"
+            >
+              <ArrowLeft />
+              返回
+            </button>
+          )}
           <NotebookPen />
-          <b>知时笔记</b>
+          <b className="ks-caption" title={doc.title}>
+            {page || panel ? doc.title.trim() || "知时笔记" : "知时笔记"}
+          </b>
           <span className="ks-day">{note.day}</span>
           {changed && <small>未保存</small>}
           <span className="spacer" />
-          <button onClick={() => edit(!editing)} aria-pressed={editing}>
+          {pictureCount > 0 && (
+            <button
+              onClick={() => showPanel("pictures")}
+              aria-pressed={panel === "pictures"}
+              aria-label="题图管理"
+              title={
+                "保留 " +
+                included.length +
+                " 张，待移除 " +
+                hidden.length +
+                " 张，缺失 " +
+                missing +
+                " 张"
+              }
+            >
+              <Images />
+              题图<small>{pictureCount}</small>
+            </button>
+          )}
+          <button
+            onClick={() => showPanel("links")}
+            aria-pressed={panel === "links"}
+            aria-label="页面引用"
+            title="查看本页引用和引用本页的笔记"
+          >
+            <Link2 />
+            引用{linkCount > 0 && <small>{linkCount}</small>}
+          </button>
+          <button
+            onClick={() => {
+              if (panel) showPanel();
+              edit(!editing);
+            }}
+            aria-pressed={editing}
+          >
             {editing ? <BookOpen /> : <PenLine />}
             {editing ? "阅读" : "编辑"}
           </button>
-          <button onClick={cancel} title="关闭笔记" aria-label="关闭笔记">
+          <button
+            onClick={() => void cancel(true)}
+            title="关闭笔记"
+            aria-label="关闭笔记"
+          >
             <X />
           </button>
         </div>
@@ -184,16 +365,25 @@ export function StudyReader({
               分区
               <input
                 value={doc.section}
-                maxLength={36}
+                aria-label="分区"
+                list="ks-section-options"
+                maxLength={120}
                 onChange={(e) => setDoc({ ...doc, section: e.target.value })}
               />
+              <datalist id="ks-section-options">
+                {sections.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+              <span className="ks-hint">用 / 分层，如 数学/高数</span>
             </label>
             <button
               aria-current={index === -1 ? "page" : undefined}
-              onClick={() => select(-1)}
+              onClick={() => jump(-1)}
             >
               <BookOpen />
               核心笔记
+              {linkedPages.has(-1) && <Link2 aria-label="有关联页" />}
             </button>
             {doc.pages.length > 0 && (
               <small>原始问答 · {doc.pages.length}</small>
@@ -203,15 +393,41 @@ export function StudyReader({
                 key={i}
                 aria-current={index === i ? "page" : undefined}
                 title={p.question.slice(0, 160)}
-                onClick={() => select(i)}
+                onClick={() => jump(i)}
               >
                 <small>{String(i + 1).padStart(2, "0")}</small>
                 <span>{p.question}</span>
+                {linkedPages.has(i) && <Link2 aria-label="有关联页" />}
                 {p.picture && !hidden.includes(i) && <Image />}
               </button>
             ))}
           </nav>
-          <div className="ks-paper" ref={body}>
+          {panel === "links" && (
+            <LinkPanel
+              key={index}
+              library={library}
+              index={index}
+              noteId={note.id}
+              doc={doc}
+              {...connections}
+              add={(link) => setLinks((old) => addPageLink(old, note.id, link))}
+              unlink={(link) =>
+                setLinks((old) => old.filter((item) => item !== link))
+              }
+              open={(target, page) => void navigate({ id: target.id, page })}
+              close={() => showPanel()}
+            />
+          )}
+          {panel === "pictures" && (
+            <PicturePanel
+              doc={doc}
+              hidden={hidden}
+              toggle={togglePicture}
+              jump={jump}
+              close={() => showPanel()}
+            />
+          )}
+          <div className="ks-paper" ref={body} hidden={!!panel}>
             {hits.length > 0 && (
               <div className="ks-scope ks-find">
                 <span role="status">
@@ -221,7 +437,7 @@ export function StudyReader({
                   · 「{query}」
                 </span>
                 {position < 0 ? (
-                  <button type="button" onClick={() => select(hits[0])}>
+                  <button type="button" onClick={() => jump(hits[0])}>
                     回到匹配页
                   </button>
                 ) : (
@@ -232,7 +448,7 @@ export function StudyReader({
                         title="上一个匹配页"
                         aria-label="上一个匹配页"
                         disabled={position === 0}
-                        onClick={() => select(hits[position - 1])}
+                        onClick={() => jump(hits[position - 1])}
                       >
                         <ChevronLeft />
                       </button>
@@ -241,7 +457,7 @@ export function StudyReader({
                         title="下一个匹配页"
                         aria-label="下一个匹配页"
                         disabled={position === hits.length - 1}
-                        onClick={() => select(hits[position + 1])}
+                        onClick={() => jump(hits[position + 1])}
                       >
                         <ChevronRight />
                       </button>
@@ -276,13 +492,7 @@ export function StudyReader({
                       <input
                         type="checkbox"
                         checked={!hidden.includes(index)}
-                        onChange={(e) =>
-                          hide(
-                            e.target.checked
-                              ? hidden.filter((i) => i !== index)
-                              : [...hidden, index],
-                          )
-                        }
+                        onChange={() => togglePicture(index)}
                       />
                       保留这张原图
                     </label>
@@ -328,7 +538,7 @@ export function StudyReader({
                       对话较长，前 {omitted} 组原始问答未随本次 AI
                       整理请求发送，仍保留在左侧目录中。
                     </span>
-                    <button type="button" onClick={() => select(0)}>
+                    <button type="button" onClick={() => jump(0)}>
                       查看原文
                     </button>
                   </div>
@@ -383,7 +593,13 @@ export function StudyReader({
             </button>
           )}
           <span className="spacer" />
-          <button className="primary" disabled={!!invalid} onClick={commit}>
+          <button
+            className="primary"
+            disabled={!!invalid}
+            onClick={() => {
+              if (!invalid) save(prepare());
+            }}
+          >
             <Check />
             {note.id ? "保存修改" : "保存笔记"}
           </button>

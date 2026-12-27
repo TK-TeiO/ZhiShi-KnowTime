@@ -322,8 +322,9 @@ function App({ initial }: { initial: Data }) {
     view(today);
     journal();
   }
-  function saveEntry(n: Entry) {
+  function saveEntry(n: Entry, stayOpen = false) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
+    if (stayOpen) return;
     view(n.day);
     pick(n.kind === "知识笔记" ? 2 : 0);
     show("");
@@ -1303,6 +1304,7 @@ function App({ initial }: { initial: Data }) {
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
           key={note.id}
+          notes={d.notes}
           unsaved={unsavedNote}
           note={note}
           query={noteQuery}
