@@ -593,7 +593,7 @@ function ReaderView({
           </b>
         )}
         <span className="ks-day">{note.day}</span>
-        {doc.localOnly && <small title="这篇笔记不参加自动同步、七日复盘和知识库问答">仅本机</small>}
+        {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
         {changed && <small>未保存</small>}
         <span className="spacer" />
         {inline &&
@@ -1008,7 +1008,7 @@ function ReaderView({
                 (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
                 invalid
               : doc.localOnly
-                ? "仅本机 · 不参与 GitHub 同步、七日复盘和知识库问答"
+                ? "可加密同步 · 不参与七日复盘和知识库问答"
               : (syncEnabled !== undefined
                   ? (included.length ? "含 " + included.length + " 张题图 · " : "") +
                     (syncEnabled ? "保存后将同步到 GitHub" : "GitHub 同步已暂停")

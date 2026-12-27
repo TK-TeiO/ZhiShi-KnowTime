@@ -49,7 +49,7 @@ export function SaveChatNote({
         : !draft.includeHistory
           ? "已选「仅本次问题」，请先切回「带上当前会话」"
           : privateRounds === total
-            ? "查笔记的问答仅限本机收录"
+            ? "查笔记的问答只支持存为摘录"
             : !sent
               ? "最近一轮过长，建议完整收录原文"
               : "";

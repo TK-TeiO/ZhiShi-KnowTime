@@ -29,9 +29,10 @@ const invalid = "笔记同步文件无效，未覆盖本地内容。";
 const checkDay = (s: unknown): s is string =>
   typeof s === "string" && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s));
 const bytes = new TextEncoder();
-export function encodeSync(id: string, note?: Entry) {
+// The legacy, plaintext codec must continue to reject protected excerpts.
+export function encodeSync(id: string, note?: Entry, scope?: "encrypted") {
   if (!validId(id)) throw Error("笔记编号无效。");
-  if (localOnly(note)) throw Error("仅本机笔记不参与同步。");
+  if (scope !== "encrypted" && localOnly(note)) throw Error("旧版仅本机摘录不能写入明文同步目录。");
   const sync = { version: 1, id };
   if (!note) return JSON.stringify({ format: "zhishi-deleted", sync });
   if (note.kind !== "知识笔记" || note.id !== id || !checkDay(note.day))
@@ -48,7 +49,7 @@ export function encodeSync(id: string, note?: Entry) {
   return raw;
 }
 
-export function decodeSync(id: string, raw: string, local?: Entry): Entry | undefined {
+export function decodeSync(id: string, raw: string, local?: Entry, scope?: "encrypted"): Entry | undefined {
   if (!validId(id) || bytes.encode(raw).length > maxNoteBytes) throw Error(invalid);
   let data;
   try { data = JSON.parse(raw); } catch { throw Error(invalid); }
@@ -60,7 +61,7 @@ export function decodeSync(id: string, raw: string, local?: Entry): Entry | unde
   }
   if (!checkDay(s.day) || !Array.isArray(s.links)) throw Error(invalid);
   const entry = decodeNote(raw, s.day);
-  if (localOnly(entry)) throw Error(invalid);
+  if (scope !== "encrypted" && localOnly(entry)) throw Error(invalid);
   entry.id = id;
   const doc = entry.document;
   const links = validLinks({ ...doc, links: s.links });

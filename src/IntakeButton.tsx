@@ -25,7 +25,7 @@ type Tab="MCP 收件箱"|"历史文件"|"高级"|"粘贴内容";
 const tabs:Tab[]=["MCP 收件箱","历史文件","高级"];
 const grants: [keyof Grant,string][]=[
   ["drafts","接收笔记、追加和计划草稿"],
-  ["titles","允许搜索普通笔记的标题和编号，不含本机摘录"],
+  ["titles","允许搜索普通笔记的标题和编号，不含摘录笔记"],
   ["study","允许读取学习统计和专注明细，沿用隐私设置中的权限"],
 ];
 export const manageInbox=(update?:Grant,dismiss?:string)=>call<Queue>("note_inbox",{update,dismiss});
@@ -138,7 +138,7 @@ export function IntakeButton(props:Props) {
   }
   return <>
     <div className="zs-collect">
-      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里直接存为本机笔记。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
+      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里直接存为摘录笔记。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
         onClick={()=>collect("copy")}><BookmarkPlus/><span>收藏<span className="zs-copy-label">复制内容</span></span></button>}
       <button title="MCP 收件箱、历史文件和高级导入" aria-label="打开 MCP 收件箱" disabled={saving} onClick={()=>{tell(undefined);set({});}}>
         <Inbox/>MCP{!!summary?.count && <b>{summary.count}</b>}
@@ -246,7 +246,7 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
   }
   const count=ready.reduce((n,r)=>n+r.pieces.length,0);
   return <dialog ref={box} className="zs-inbox" aria-label="记入知时" onCancel={e=>{e.preventDefault();if(!busy)close();}}>
-    <header><NotebookPen/><strong>记入知时</strong><small><LockKeyhole/>仅本机</small>
+    <header><NotebookPen/><strong>记入知时</strong><small><LockKeyhole/>草稿留在本机</small>
       <button aria-label="关闭导入" disabled={busy} onClick={close}><X/></button>
     </header>
     <nav>{tabs.map(t=><button key={t} aria-pressed={t===tab} disabled={busy} onClick={()=>go(t)}>{t}</button>)}</nav>
@@ -364,7 +364,7 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
           <option value="">{askAppend?"选择要追加的笔记":"新建知识笔记"}</option>
           {books.map(n=><option key={n.id} value={n.id}>追加至 {n.document.section} / {n.document.title}</option>)}
         </select></label>
-        {target?<p>追加后整篇笔记将仅存本机，不再参与同步。已同步的远端副本不会自动删除。</p>:<>
+        {target?<p>开启加密同步后，追加的摘录随整篇笔记同步。整篇不参与知识库问答。</p>:<>
           <label>分区<input value={draft.category} placeholder={example?.section || "按标签自动归档"} maxLength={200} onChange={e=>preview({...draft,category:e.target.value})}/></label>
           <div className="zs-tags">{(example?.tags || draft.tags).map(tag=><span key={tag}>#{tag}</span>)}</div>
         </>}
@@ -379,7 +379,7 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
     {message && <div role="status" className="zs-result">{message}</div>}
     {problem && <div role="alert">{problem}</div>}
     <footer>
-      <small>{busy?"正在处理…":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"草稿仅存本机，确认后入库"}</small>
+      <small>{busy?"正在处理…":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"入库后可加密同步"}</small>
       <button disabled={busy} onClick={close}>取消</button>
       {draft?<button className="primary" disabled={busy||!draft.title.trim()||askAppend&&!target||count>2048} onClick={send}>
         {draft.plan?"预览任务":target?"确认追加":"保存到知识笔记"}<ArrowRight/></button>:

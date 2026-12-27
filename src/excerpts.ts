@@ -15,6 +15,7 @@ export type Excerpt = {
 };
 export type Piece = StudyPage & { privateRound?: boolean; excerpt: Excerpt; key: string; checked: boolean };
 
+// Legacy .zsn flag. Restricts AI retrieval and plaintext export for sync, not the encrypted library.
 export function localOnly(note?: Entry) {
   const d = note?.document;
   return !!(d?.localOnly || d?.pages?.some(p => p.excerpt));

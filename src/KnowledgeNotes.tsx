@@ -197,7 +197,7 @@ export function KnowledgeNotes({
             </button>
             <ImportNote day={today} preview={importDraft} />
           </div>
-          <GitHubNotes controls={github} count={entries.filter(n => !localOnly(n)).length} />
+          <GitHubNotes controls={github} count={entries.length} />
           <label className="nb-search">
             <Search />
             <input
@@ -272,7 +272,7 @@ export function KnowledgeNotes({
                   </span>
                   <small>
                     <time>{n.day}</time>
-                    {localOnly(n) && <span className="kn-demo-count">仅本机</span>}
+                    {localOnly(n) && <span className="kn-demo-count">摘录</span>}
                     {preview.count > 0 && (
                       <span className="kn-demo-count">
                         <CirclePlay />

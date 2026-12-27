@@ -31,7 +31,7 @@ export async function seal(data: unknown, repoId: string, key: CryptoKey, recove
   // Extra guard for credentials pasted in free text. Configuration is excluded by projection.
   const credential=/(?:\bgh[pousr]_[a-zA-Z0-9]{28,}|\bgithub_pat_[a-zA-Z0-9_]{30,}|\bsk-[\w-]{24,}|\bBearer +[\w.~+/-]{20,}|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----)/i;
   if((recovery&&plain.includes(recovery))||credential.test(plain))
-    throw Error("资料中疑似包含恢复码、访问令牌或私钥。请移除敏感内容或把相关笔记设为仅本机。未上传。");
+    throw Error("资料中疑似包含恢复码、访问令牌或私钥。请先移除敏感内容。未上传。");
   const bytes=utf8.encode(plain);
   if (bytes.byteLength>maxPlain) throw Error(large);
   const gzip=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();

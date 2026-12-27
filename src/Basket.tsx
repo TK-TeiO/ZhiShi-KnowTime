@@ -174,7 +174,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
       const plain = e.clipboardData.getData("text/plain"), html = e.clipboardData.getData("text/html");
       void b.run(() => receive(files, plain, html));
     }}>
-    <header><TextQuote/><strong>摘录篮</strong><span className="ex-lock"><LockKeyhole/>仅本机</span>
+    <header><TextQuote/><strong>摘录篮</strong><span className="ex-lock"><LockKeyhole/>草稿留在本机</span>
       <button aria-label="收起摘录篮" onClick={() => b.show(false)}><X/></button></header>
     <fieldset disabled={b.busy || review}>
       <div className="ex-add">
@@ -273,7 +273,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
           </button>
           </div>
         </>}
-        <small>{b.target ? "追加后整篇停止同步，GitHub 原有版本保留。" : "未保存的摘录保留至退出知时。"}保存后不自动同步或发送给 AI。</small>
+        <small>未保存的摘录保留至退出知时。开启加密同步后，整篇笔记会随资料同步，不参与知识库问答。</small>
       </footer>
     </fieldset>
     {review && <DigestReview items={b.items} title={b.title} service={service} token={token}

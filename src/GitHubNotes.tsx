@@ -36,20 +36,21 @@ export function useGitHubNotes(
   const editor=useRef(editing);editor.current=editing;
   const currentTraits=useRef(traits);currentTraits.current=traits;
   const [lastCheck,checked]=useState(0);
-  const sync=vault??(old?{...old,enabled:false}:undefined);
+  const sync=vault?{...vault,enabled:!!vault.allContent&&vault.enabled}:old?{...old,enabled:false}:undefined;
   useEffect(()=>{
     if(clean.current&&(clean.current.data!==d||clean.current.pet!==pet.book||clean.current.traits!==traits.syncData))clean.current=undefined;
   },[d,pet.book,traits.syncData]);
   const status=busy?progress||"正在同步…":error||(!vault?old?"旧版已暂停，待升级":"未连接":
-    !vault.enabled?"已暂停":clashes.length?"请核对冲突":progress||vault.result||"等待同步");
+    !vault.allContent?"待确认全部笔记":!vault.enabled?"已暂停":clashes.length?"请核对冲突":progress||vault.result||"等待同步");
   function configure(next?:Binding) {
     if(running.current)return;
     fail("");report("");showClashes([]);checked(0);
     patch({librarySync:next,github:next&&!next.generation&&d.github?{...d.github,enabled:false}:undefined});
   }
-  async function run(choices:Record<string,Decision>={},external=false):Promise<Result>{
+  async function run(choices:Record<string,Decision>={},external=false,opened?:{sha:string;raw:string}):Promise<Result>{
     const state=ref.current.librarySync;
     if(!state)return failed("请先在 GitHub 面板开启加密同步。");
+    if(!state.allContent)return failed("在 GitHub 面板确认同步全部笔记后才能继续。");
     if(!state.enabled||external&&!state.agent)return failed("此设备尚未允许这次同步。");
     if(running.current)return failed("正在同步，请等本次完成。");
     running.current=true;setBusy(true);fail("");report("正在检查版本…");
@@ -73,7 +74,7 @@ export function useGitHubNotes(
       const target=state.target;
       const result=await transfer({data,pet:petState.book,traits:traitsState},state,key,{
         scan:()=>call<Remote>("github_scan",{repo:target.repo,interactive:false,expected:target}),
-        read:(hash,legacy)=>read(target,hash,legacy),
+        read:(hash,legacy)=>!legacy&&hash===opened?.sha?Promise.resolve(opened.raw):read(target,hash,legacy),
         write:(raw,previous)=>call<string>("github_put_library",{target,previous:previous??null,raw}),
       },guard,choices,report,code,unchanged);
       if(!result.merged){
@@ -82,7 +83,8 @@ export function useGitHubNotes(
       }
       guard();
       const {uploaded:up,downloaded:down,merged,base,sha,generation,legacyCopies}=result;
-      const text="已同步 · 上传 "+up+" 条，接收 "+down+" 条"+
+      const text=result.restored?"已从仓库恢复 "+merged.data.notes.length+" 篇笔记和手记、"+merged.data.logs.length+" 段专注等资料":
+        "已同步 · 上传 "+up+" 条，接收 "+down+" 条"+
         (legacyCopies?"，保留 "+legacyCopies+" 个旧笔记冲突副本":"");
       const last=Date.now();
       if(up||down||sha!==state.sha||!state.last){
@@ -103,7 +105,7 @@ export function useGitHubNotes(
     }finally{running.current=false;setBusy(false);}
   }
   const latest=useRef(run);latest.current=run;
-  const enabled=native&&vault?.enabled;
+  const enabled=native&&vault?.enabled&&vault.allContent;
   useEffect(()=>{
     if(!enabled)return;
     const runNow=()=>{void latest.current();};
@@ -112,7 +114,7 @@ export function useGitHubNotes(
     return ()=>clearTimeout(timer);
   },[enabled,vault?.keyId,d.items,d.notes,d.logs,d.schedule,d.chat,d.filingRules,d.study,d.theme,
     d.petId,d.autoPet,d.petMotion,d.petSize,d.mode,d.countdownMinutes,d.focusMinutes,d.restMinutes,
-    d.scheduleStep,pet.book,traits.syncData]);
+    d.scheduleStep,d.book,d.task,d.lastChatModel,d.provider,d.model,d.newChatMode,d.petService,pet.book,traits.syncData]);
   useEffect(()=>{
     if(!enabled)return;
     const runNow=()=>{void latest.current();};
@@ -155,14 +157,14 @@ type Controls=ReturnType<typeof useGitHubNotes>;
 export function GitHubNotes({controls:c,count}:{controls:Controls;count:number}){
   return <button className="gh-entry" title={count+" 篇可同步笔记 · "+c.status} onClick={()=>c.showPanel(true)}>
     <Github/> GitHub
-    <span data-warn={!!c.error}>{c.busy?"同步中":c.error?"请检查":c.vault?.enabled?"已加密":c.status}</span>
+    <span data-warn={!!c.error}>{c.busy?"同步中":c.error?"请检查":c.sync?.enabled?"已加密":c.status}</span>
   </button>;
 }
 export function LibraryPanel({controls:c}:{controls:Controls}){
   return <>
-    <button className={"sync-cloud"+(c.error||(!c.vault&&c.old)?" warn":"")} title={"多设备同步 · "+c.status}
+    <button className={"sync-cloud"+(c.error||(c.vault?!c.vault.allContent:c.old)?" warn":"")} title={"多设备同步 · "+c.status}
       aria-label="多设备同步" onClick={()=>c.showPanel(true)}>
-      {c.busy?<RefreshCw/>:c.error||(!c.vault&&c.old)?<CloudAlert/>:<Cloud/>}
+      {c.busy?<RefreshCw/>:c.error||(c.vault?!c.vault.allContent:c.old)?<CloudAlert/>:<Cloud/>}
     </button>
     {c.panel&&<SyncDialog c={c}/>}
   </>;
@@ -202,12 +204,13 @@ function SyncDialog({c}:{c:Controls}){
     if(!v&&!!latest.library!==!!preview?.library)throw Error("仓库状态已变，请返回并重新检查。");
     if(v?.sha&&!latest.library)throw Error("仓库缺少原有的加密资料。");
     const key=await importCode(code);
-    if(latest.library)readLibrary(await unseal(await read(target,latest.library),target.repoId,key),v?.generation??0);
+    const opened=latest.library?{sha:latest.library,raw:await read(target,latest.library)}:undefined;
+    if(opened)readLibrary(await unseal(opened.raw,target.repoId,key),v?.generation??0);
     const keyId=v?.keyId??crypto.randomUUID();
     await keyStore("save",keyId,code.trim());
-    c.configure(v?{...v,enabled:true}:{target,keyId,enabled:true,generation:0,base:{}});
+    c.configure(v?{...v,allContent:true,enabled:true}:{target,keyId,enabled:true,allContent:true,sha:opened?.sha,generation:0,base:{}});
     enter("");confirm(false);setPreview(undefined);request(false);
-    await c.run();
+    await c.run({},false,opened);
   });
   const detach=()=>attempt(async()=>{
     if(v)await keyStore("forget",v.keyId);
@@ -224,7 +227,7 @@ function SyncDialog({c}:{c:Controls}){
     {!native?<p>请在知时桌面版中连接个人私有仓库。</p>:!target?<>
 
       <div className="gh-target"><b><LockKeyhole/>在另一台设备接着学</b>
-        <p>同步计划、任务、周历、已结束的专注、笔记、手记、内置问答、学习与桌宠记忆和常用偏好。资料先在本机加密。</p>
+        <p>同步计划、任务、周历、已结束的专注、所有已保存的笔记和手记、内置问答、学习与桌宠记忆和常用偏好。</p>
       </div>
       {!!old&&<div className="gh-warn">
         <b>旧版明文同步已暂停</b>
@@ -236,7 +239,7 @@ function SyncDialog({c}:{c:Controls}){
         <input aria-label="私有仓库地址" autoComplete="off" placeholder="用户名/仓库名 或 GitHub 仓库地址"
           value={repo} onChange={e=>setRepo(e.target.value)} disabled={busy}/>
       </label>
-      <p>第一台电脑可使用空仓库。其他设备连接同一仓库，输入恢复码即可。请勿选择公开源码仓库。</p>
+      <p>首台电脑可以使用空仓库。换机时连接原私有仓库，首次输入恢复码。以后用这台电脑自动同步，无需重复输入。</p>
       <div className="gh-links"><button onClick={()=>void open(false)}>新建私有仓库 ↗</button>
         <button onClick={()=>void open(true)}>安装 Git for Windows ↗</button></div>
       <footer><button className="primary" onClick={inspect} disabled={busy||!repo.trim()}>
@@ -247,26 +250,34 @@ function SyncDialog({c}:{c:Controls}){
       {!v||unlock?<>
         {preview&&!preview.library?<>
           <b>请单独保管这份恢复码</b>
-          <p>在其他设备输入同一串字符才能解密。不要发给 AI 或放进仓库。所有已连接设备和恢复码都丢失后无法找回。</p>
+          <p>这是打开资料的钥匙。请另外保存在密码管理器里，勿发给 AI 或放进仓库。所有已连接设备和恢复码都丢失后无法找回。</p>
           <div className="sync-code"><code>{code}</code>
             <button aria-label="复制恢复码" onClick={()=>void attempt(async()=>{
               await navigator.clipboard.writeText(code);warn("已复制，请保存在安全的位置。");
             })}><Copy/></button></div>
           <label className="sync-check"><input type="checkbox" checked={saved}
             onChange={e=>confirm(e.target.checked)}/>我已另外保存恢复码</label>
-        </>:<label>输入首台设备的恢复码
+        </>:<><label>输入首台设备的恢复码
           <input type="password" autoComplete="off" spellCheck={false} value={code}
-            placeholder="43 位同步恢复码" onChange={e=>enter(e.target.value)}/></label>}
+            placeholder="43 位同步恢复码" onChange={e=>enter(e.target.value)}/></label>
+          <p>可在原设备的同步面板点「复制恢复码」。新设备会从仓库恢复资料，本机已有的内容会与仓库双向合并，冲突时请你选择。</p></>}
         {!!preview&&!!Object.keys(preview.files).length&&<p className="gh-warn">
           {preview.library?"已有加密资料包，旧版笔记目录不再合并。":"首次创建会合并旧版知识笔记。"}旧明文和提交历史会保留，请停用其他设备的旧同步。</p>}
-        <p>开启后自动双向合并并同步删除。Git 历史可能保留旧版密文。「仅本机」资料、登录、服务密钥和采集权限不会上传。恢复码由此电脑的 Windows 账户保护。</p>
+        <p>开启后自动同步所有已存笔记，包括旧版「仅本机」摘录、官网对话和图片。删除也会同步，Git 历史可能保留旧版。登录、服务密钥和采集权限不上传。恢复码由本机 Windows 账户保护。</p>
         <footer><button disabled={busy} onClick={()=>{setPreview(undefined);request(false);enter("");warn("");}}>返回</button>
           <button className="primary" onClick={connect} disabled={busy||!code.trim()||(!v&&!preview?.library&&!saved)}>
-            {checking?"正在核对…":v?"重新解锁":"开启加密同步"}</button></footer>
+            {checking?"正在核对…":v?"重新解锁":preview?.library?"恢复并开启同步":"开启加密同步"}</button></footer>
       </>:<>
-        <b role="status" className={c.error?"gh-warn":""}>{c.error?<CloudAlert/>:c.busy?<RefreshCw/>:<Check/>}{c.status}</b>
+        <b role="status" className={c.error||!v.allContent?"gh-warn":""}>{c.error||!v.allContent?<CloudAlert/>:c.busy?<RefreshCw/>:<Check/>}{c.status}</b>
+        {!v.allContent?<div className="gh-warn">
+          <b>升级到全部笔记同步</b>
+          <p>旧版「仅本机」笔记也会加密上传，包括摘录、图片、已存官网对话和批注。删除也会同步。请先将其他电脑升级到 0.27 或更新版本。确认前不会同步。</p>
+          <button className="primary" disabled={busy} onClick={()=>{
+            c.configure({...v,allContent:true,enabled:true});void c.run();
+          }}>确认并同步全部资料</button>
+        </div>:<>
         <p>{(c.lastCheck||v.last)?"上次核对 "+new Date(c.lastCheck||v.last!).toLocaleString()+"。":""}
-          在内置问答说「同步一下 GitHub」或「查看同步状态」。运行时自动核对，当前计时在结束后同步。</p>
+          在内置问答说「同步一下 GitHub」或「查看同步状态」。开启后自动加密同步，当前计时在结束后同步。</p>
         {!!c.clashes.length&&<section className="sync-conflict">
           {question?<>
             <b>{question.label} · 两边都改过</b>
@@ -282,15 +293,16 @@ function SyncDialog({c}:{c:Controls}){
         <label className="sync-check"><input type="checkbox" checked={!!v.agent} disabled={busy}
           onChange={e=>c.configure({...v,agent:e.target.checked})}/>允许本机外部 AI 请求同步</label>
         {v.agent&&<p>本机支持 MCP 的助手可使用知时程序和参数 <code>--sync-mcp</code>。仅返回完成状态和条数。需保持知时打开。</p>}
+        </>}
         {disconnect?<><p>断开后将移除此设备的恢复码和同步关联，保留两端资料。下次连接需重新输入恢复码。</p>
           <footer><button onClick={()=>ask(false)}>取消</button><button disabled={busy} onClick={detach}>确认断开</button></footer></>:<>
           <div className="gh-links"><button disabled={busy} onClick={()=>ask(true)}>断开连接</button>
-            <button disabled={busy} onClick={()=>request(true)}>重新输入恢复码</button>
+            {v.allContent&&<button disabled={busy} onClick={()=>request(true)}>重新输入恢复码</button>}
             <button disabled={busy} onClick={()=>void attempt(async()=>{
               await navigator.clipboard.writeText(await keyStore("load",v.keyId));warn("恢复码已复制，请勿发给 AI 或存到仓库。");
             })}>复制恢复码</button></div>
-          <footer><button disabled={busy} onClick={()=>c.configure({...v,enabled:!v.enabled})}>{v.enabled?"暂停同步":"恢复同步"}</button>
-            <button disabled={busy||!v.enabled} className="primary" onClick={()=>void c.run()}>立即同步</button></footer></>}
+          {v.allContent&&<footer><button disabled={busy} onClick={()=>c.configure({...v,enabled:!v.enabled})}>{v.enabled?"暂停同步":"恢复同步"}</button>
+            <button disabled={busy||!v.enabled} className="primary" onClick={()=>void c.run()}>立即同步</button></footer>}</>}
       </>}
     </>}
     {error&&<p role="alert" className="gh-warn">{error}</p>}

@@ -116,7 +116,7 @@ export function AskLibrary({
         <strong>查我的笔记</strong>
         <span className="zb-local">
           <ShieldCheck />
-          本机检索 · 排除仅本机笔记
+          本机检索 · 排除摘录笔记
         </span>
         <button className="zb-close" aria-label="关闭查找" onClick={close}>
           <X />

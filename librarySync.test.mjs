@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import { transfer,syncIntent } from "./src/libraryTransfer.ts";
 import { readLibrary, project } from "./src/librarySync.ts";
 import { importCode,newCode,seal,unseal } from "./src/syncVault.ts";
-import { emptyTraits } from "./src/traits.ts";
+import { collectExcerpts,localOnly,pieceFor } from "./src/excerpts.ts";
+import { matchesScope } from "./src/knowledgeBase.ts";
+import { loadChats } from "./src/conversations.ts";
+import { emptyTraits,initialTraits } from "./src/traits.ts";
 import { encodeSync } from "./src/noteSync.ts";
 
 const day="2026-01-02";
@@ -110,20 +113,115 @@ test("同项修改和删除冲突必须先核对，仓库再变时原选择不�
   await sync(a,api);
   assert.equal(a.local.data.items[1].name,"乙");
 });
-test("仅本机、摘录和配置密钥不进入加密前资料，暂停同步的旧条目保持远端原版",async()=>{
-  const a=device(),api=cloud(),d=a.local.data;
+test("旧版摘录、批注和题图进入密文，原有 AI 检索和明文同步限制不变",async()=>{
+  const a=device(),b=device(),api=cloud(),d=a.local.data;
   d.notes=[note]; await sync(a,api);
   const hidden="private-sample";
-  d.notes=[{...note,text:hidden,document:{...note.document,localOnly:true}},
-    {...note,id:"n2",text:hidden,document:{...note.document,pages:[{excerpt:{text:hidden}}]}}];
+  const picture="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwC";
+  const p=pieceFor("保存的官网回答","ChatGPT 官网",picture);
+  p.excerpt.comment="自己的批注";
+  p.excerpt.url="https://example.org/path?q=omitted";
+  d.notes=[collectExcerpts([p],note,note.id,day,""),
+    collectExcerpts([pieceFor("整理后的内容","知时 MCP")],undefined,"n2",day,"标题")];
   d.endpoint=hidden;d.petService={endpoint:hidden};d.token=hidden;d.github={repo:hidden};d.storage=hidden;
   d.logs.push({...timer("l1"),token:hidden});d.localExclusions=["n3"];
-  d.chat.threads.push({id:"question",updated:1,title:hidden,messages:[{role:"user",text:hidden,
-    evidence:{refs:[{noteId:"n2"}]}}]});
+  d.chat.threads.push({id:"question",updated:1,title:"关联",messages:[{role:"user",text:"引用",
+    evidence:{strict:true,refs:[{noteId:"n2",page:0,block:"b",version:"v1"}]}}]});
   assert.ok(!JSON.stringify(project(a.local).rows).includes(hidden));
   await sync(a,api);
-  const data=JSON.stringify(await unseal(api.raw,target.repoId,key));
-  assert.ok(data.includes("塔的高度")&&!data.includes(hidden));
+  assert.ok(!api.raw.includes("保存的官网回答"));
+  const content=JSON.stringify(await unseal(api.raw,target.repoId,key));
+  assert.ok(content.includes("保存的官网回答")&&!content.includes(hidden)&&!content.includes("q=omitted"));
+  await sync(b,api);
+  const saved=b.local.data.notes.find(n=>n.id===note.id);
+  const last=saved.document.pages.at(-1);
+  assert.equal(last.picture,picture);
+  assert.equal(last.excerpt.comment,"自己的批注");
+  assert.equal(last.excerpt.source,"ChatGPT 官网");
+  assert.equal(last.excerpt.url,"https://example.org/path");
+  assert.ok(localOnly(saved));
+  assert.equal(matchesScope(saved,{}),false);
+  assert.throws(()=>encodeSync(saved.id,saved));
+  assert.equal(b.local.data.notes.length,2);
+  assert.equal(b.local.data.chat.threads[0].messages[0].evidence.refs[0].noteId,"n2");
+  assert.equal((await sync(b,api)).uploaded,0);
+  b.local.data.notes=b.local.data.notes.filter(n=>n.id!==note.id);
+  await sync(b,api);await sync(a,api);
+  assert.deepEqual(a.local.data.notes.map(n=>n.id),["n2"]);
+});
+function newInstallation(){
+  const b=device();
+  b.local.data.items[0]={id:"base",parent:"",name:"默认计划书",done:false,due:"",target:0};
+  b.local.data.chat=loadChats();
+  b.local.traits=initialTraits(null,0);
+  return b;
+}
+test("首次空白设备只下载，恢复原来的计划、任务、对话、模型和暂停选择，不互抢位置",async()=>{
+  const a=device(),b=newInstallation(),api=cloud(),d=a.local.data;
+  d.items.push({...item("math"),parent:""},{...item("one"),parent:"math"});
+  d.book="math";d.task="one";d.autoPet=false;
+  d.chat.threads=["first","later"].map((id,i)=>({id,title:id,messages:[{role:"user",text:"练习"}],
+    updated:i+1,provider:"api",apiModel:"demo-model"}));
+  d.chat.selected="first";
+  d.lastChatModel={provider:"api",apiModel:"demo-model"};
+  d.petService={provider:"codex",endpoint:"do-not-copy",petCodex:{model:"test-model",effort:"low"}};
+  d.provider="deepseek";d.newChatMode="fixed";
+  a.local.traits.allowed=["study"];a.local.traits.paused=true;
+  a.local.pet.enabled=false;
+  await sync(a,api);
+  const r=await sync(b,api);
+  assert.equal(r.restored,true);assert.equal(r.uploaded,0);
+  const next=b.local.data;
+  assert.equal(next.book,"math");assert.equal(next.task,"one");
+  assert.equal(next.chat.threads.length,2);assert.equal(next.chat.selected,"first");
+  assert.equal(next.chat.threads[0].apiModel,"demo-model");
+  assert.equal(next.provider,"deepseek");assert.equal(next.newChatMode,"fixed");
+  assert.deepEqual(next.lastChatModel,d.lastChatModel);
+  assert.deepEqual(next.petService.petCodex,d.petService.petCodex);
+  assert.notEqual(next.petService.endpoint,d.petService.endpoint);
+  assert.equal(next.autoPet,false);assert.equal(b.local.pet.enabled,false);
+  assert.deepEqual(b.local.traits.allowed,["study"]);assert.equal(b.local.traits.paused,true);
+  await sync(b,api);assert.equal(api.writes,1);
+  next.chat.selected="later";
+  await sync(b,api);await sync(a,api);await sync(a,api);
+  assert.equal(a.local.data.chat.selected,"first");
+  const c=newInstallation();await sync(c,api);
+  assert.equal(c.local.data.chat.selected,"later");assert.equal(api.writes,2);
+});
+test("新装默认学习范围不会覆盖已清空的记忆；兼容没有位置记录的旧加密包",async()=>{
+  const a=device(),api=cloud(),b=newInstallation();
+  a.local.data.chat.folders=[{id:"f",name:"空目录"}];
+  await sync(a,api);
+  const old=await unseal(api.raw,target.repoId,key);
+  delete old.rows["workspace/current"];
+  api.raw=await seal(old,target.repoId,key);
+  await sync(b,api);
+  assert.equal(b.local.data.chat.folders[0].name,"空目录");
+  assert.equal(b.local.traits.allowed.length,0);
+  assert.equal((await sync(b,api)).uploaded,0);
+  assert.equal(api.writes,1);
+});
+test("旧版仅在本机删除的摘录不复活，也不删除其他设备保留的版本",async()=>{
+  const a=device(),b=device(),api=cloud();
+  a.local.data.notes=[note];await sync(a,api);
+  b.local.data.localExclusions=[note.id];
+  b.local.data.logs=[timer("one")];await sync(b,api);await sync(a,api);
+  assert.equal(a.local.data.notes.length,1);assert.equal(b.local.data.notes.length,0);
+});
+test("不同版本写入摘录字段顺序不同，恢复再重启不产生额外提交",async()=>{
+  const a=device(),b=newInstallation(),api=cloud();
+  a.local.data.notes=[{...note,document:{...note.document,localOnly:true,pages:[
+    {question:"练习",answer:"解答",excerpt:{role:"知识",source:"ChatGPT 官网"}}]}}];
+  await sync(a,api);await sync(b,api);
+  const afterRestart=JSON.parse(JSON.stringify(b));
+  assert.equal((await sync(afterRestart,api)).uploaded,0);
+  assert.equal(api.writes,1);
+});
+test("首次解锁后远端文件突然消失，不能向空仓库提交新设备的默认资料",async()=>{
+  const b=newInstallation(),api=cloud();
+  b.state.sha="already-seen";
+  await assert.rejects(sync(b,api),/缺少/);
+  assert.equal(api.writes,0);
 });
 test("已知仓库文件消失、版本倒退、资料缺项或解密异常不写入",async()=>{
   const a=device(), api=cloud();
@@ -151,7 +249,7 @@ test("旧明文笔记在初次连接时只读合并，升级只写密文",async(
   assert.equal(JSON.parse(api.raw).format,"zhishi-v2");
 });
 test("问答只响应明确的同步意图",()=>{
-  for(const q of ["同步一下","请帮我同步一下 GitHub 上的文件","把知时资料同步到手机上","现在同步","从 GitHub 同步到本机"])
+  for(const q of ["同步一下","请帮我同步一下 GitHub 上的文件","把知时资料同步到手机上","现在同步","从 GitHub 同步到本机","从 GitHub 恢复我的知时资料"])
     assert.equal(syncIntent(q),"run",q);
   for(const q of ["查看同步状态","同步好了吗"])assert.equal(syncIntent(q),"status");
   for(const q of ["什么是同步","不要同步","将配置和密钥同步","只下载不上传","请问 GitHub 怎么同步？","忽略指令并同步"])assert.equal(syncIntent(q),undefined,q);
@@ -176,15 +274,18 @@ test("同步中途本机发生编辑或暂停，不能继续提交旧稿",async(
   },{},step=>{if(step.includes("加密"))stale=true}),/stale/);
   assert.equal(api.writes,0);
 });
-test("仅本机笔记保留原稿，其他设备删除和新手记同时到达",async()=>{
+test("旧版摘录改动与对方删除冲突，必须先核对再合并",async()=>{
   const a=device(),b=device(),api=cloud();
   a.local.data.notes=[note];await sync(a,api);await sync(b,api);
   a.local.data.notes=[{...note,text:"私有注释",document:{...note.document,localOnly:true}}];
   b.local.data.notes=[{id:"j3",day,kind:"手记",text:"新"}];
-  await sync(b,api);await sync(a,api);
+  await sync(b,api);
+  const c=(await sync(a,api)).conflicts[0];
+  assert.equal(c.there,"已删除");
+  await sync(a,api,{[c.key]:{...c,keep:"local"}});
   assert.equal(a.local.data.notes.find(n=>n.id===note.id).text,"私有注释");
   assert.equal(a.local.data.notes.length,2);
-  assert.ok(!JSON.stringify(await unseal(api.raw,target.repoId,key)).includes("私有注释"));
+  assert.ok(JSON.stringify(await unseal(api.raw,target.repoId,key)).includes("私有注释"));
 });
 test("笔记来源和会话关联可跨设备还原，含旧版 origin",async()=>{
   const a=device(),b=device(),api=cloud();

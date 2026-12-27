@@ -264,7 +264,7 @@ function App({ initial }: { initial: Data }) {
       throw Error("写入失败，请检查本机存储状态后重试。");
     }
     const skipped = items.length - additions.length;
-    if (!quiet) notify("已保存 " + additions.length + " 篇本机笔记" + (skipped ? "，跳过 " + skipped + " 篇重复笔记" : ""));
+    if (!quiet) notify("已保存 " + additions.length + " 篇笔记" + (skipped ? "，跳过 " + skipped + " 篇重复笔记" : ""));
     return {id:additions[0].id,count:additions.length,entry:additions[0]};
   }
   async function undoIntake(entry: Entry) {
@@ -512,18 +512,14 @@ function App({ initial }: { initial: Data }) {
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
             "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。" +
-            (localOnly(n) ? "仅删除本机版本，仓库已有版本保持不变。" : (d.github || d.librarySync) ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
+            (d.librarySync ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: "删除记录",
         danger: true,
       })
     ) {
       const live = ref.current;
-      const removed = live.notes.find(y => y.id === n.id);
-      patch({
-        notes: live.notes.filter(y => y.id !== n.id),
-        ...(localOnly(removed) ? { localExclusions: [...new Set([...(live.localExclusions || []), n.id])] } : {}),
-      });
+      patch({ notes: live.notes.filter(y => y.id !== n.id) });
       show("");
       return true;
     }

@@ -311,7 +311,7 @@ export function encodeNote(entry: Entry) {
     question,
     blocks: parseBody(text).blocks,
     pages: d.pages.map((p) => ({
-      excerpt: p.excerpt,
+      excerpt: p.excerpt === undefined ? undefined : readExcerpt(p.excerpt),
       question: p.question,
       tags: p.tags,
       layout: portableLayout(p.answer, p.layout),
