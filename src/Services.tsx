@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Settings, X, MessagesSquare, PawPrint } from "lucide-react";
 import { call, native } from "./model";
-import { customReady, serviceName as name, petFrames, type ServiceConfig, type ServiceScope } from "./serviceConfig";
+import {
+  customReady,
+  serviceName as name,
+  newChatService,
+  petFrames,
+  type ChatSettings,
+  type ServiceScope,
+} from "./serviceConfig";
+import { NewChatSettings } from "./NewChatSettings";
 import { DeepseekSettings } from "./SettingsPanels";
 import "./services.css";
 
@@ -15,10 +23,10 @@ const loginText: Record<Login, string> = {
 };
 const options = ["codex", "deepseek", "api"];
 type Props = {
-  d: ServiceConfig;
+  d: ChatSettings;
   scope?: ServiceScope;
   busy: boolean;
-  patch: (u: Partial<ServiceConfig>) => void;
+  patch: (u: Partial<ChatSettings>) => void;
   token: string;
   setToken: (value: string) => void;
   clearError: () => void;
@@ -37,7 +45,9 @@ export function Services({
   const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
   const [deep, setDeep] = useState(false);
   const [open, setOpen] = useState(false),
-    [tab, setTab] = useState(d.provider);
+    [tab, setTab] = useState(() =>
+      settings && scope === "chat" ? newChatService(d).provider : d.provider,
+    );
   const [testing, test] = useState(false),
     [result, report] = useState("");
   const box = useRef<HTMLDivElement>(null),
@@ -52,7 +62,7 @@ export function Services({
         ? deep
         : customReady(d, token),
   );
-  const active = settings ? d.provider : tab;
+  const active = settings && pet ? d.provider : tab;
   async function refresh() {
     if (!native) return;
     setLogin("checking");
@@ -91,7 +101,7 @@ export function Services({
   }, [busy]);
   function choose(provider: string) {
     if (locked) return;
-    if (provider !== d.provider) {
+    if (!settings || provider !== d.provider) {
       clearError();
       patch({ provider });
     }
@@ -130,7 +140,7 @@ export function Services({
               disabled={locked}
               onClick={() => {
                 report("");
-                if (settings) choose(p);
+                if (settings && pet) choose(p);
                 else setTab(p);
               }}
             >
@@ -221,29 +231,42 @@ export function Services({
   }
   if (settings)
     return (
-      <section id={pet ? "pet-service" : "chat-service"} className="ai-service">
-        <div className="ai-heading">
-          {pet ? <PawPrint /> : <MessagesSquare />}
-          <h2>{pet ? "桌宠服务" : "知识问答服务"}</h2>
-          <span title={name(active, d)}>{name(active, d)}</span>
-        </div>
-        <p>
-          {pet ? busy
-            ? "正在使用这套服务。请先停止实时陪伴，再更换服务或密钥。"
-            : "用于实时陪伴的语音对话和手动提问。密钥独立，切换造型不会改变服务。"
-            : "这里设置新对话的默认服务。已选过模型的对话会保留各自的选择。"}
-        </p>
-        {prefs()}
-        {pet && (active === "api" || active === "deepseek") && (
-          <label className="frame-setting">
-            <input type="checkbox" disabled={locked} checked={petFrames(d)}
-              onChange={e => patch(active === "api" ? {apiFrames:e.target.checked} : {deepseekFrames:e.target.checked})} />
-            <span>发送画面拼图
-              <small>需要模型支持图片。关闭后只传提问和相关文字，画面仍可在本机回放。</small>
-            </span>
-          </label>
+      <>
+        {!pet && (
+          <NewChatSettings
+            config={d}
+            disabled={locked}
+            patch={patch}
+            showTab={(id) => {
+              report("");
+              setTab(id);
+            }}
+          />
         )}
-      </section>
+        <section id={pet ? "pet-service" : "chat-service"} className="ai-service">
+          <div className="ai-heading">
+            {pet ? <PawPrint /> : <MessagesSquare />}
+            <h2>{pet ? "桌宠服务" : "知识问答服务"}</h2>
+            {pet && <span title={name(active, d)}>{name(active, d)}</span>}
+          </div>
+          <p>
+            {pet ? busy
+              ? "正在使用这套服务。请先停止实时陪伴，再更换服务或密钥。"
+              : "用于实时陪伴的语音对话和手动提问。密钥独立，切换造型不会改变服务。"
+              : "在这里管理登录、接口和密钥。切换下方标签只查看配置，不会切换模型。"}
+          </p>
+          {prefs()}
+          {pet && (active === "api" || active === "deepseek") && (
+            <label className="frame-setting">
+              <input type="checkbox" disabled={locked} checked={petFrames(d)}
+                onChange={e => patch(active === "api" ? {apiFrames:e.target.checked} : {deepseekFrames:e.target.checked})} />
+              <span>发送画面拼图
+                <small>需要模型支持图片。关闭后只传提问和相关文字，画面仍可在本机回放。</small>
+              </span>
+            </label>
+          )}
+        </section>
+      </>
     );
   return (
     <>

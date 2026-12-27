@@ -3,6 +3,9 @@ import { readKnowledge, type Knowledge } from "./answerKnowledge";
 import type { ReadPosition } from "./chatReading";
 import { rememberPicture } from "./studyPages";
 import {
+  modelChoice,
+  type ChatSettings,
+  type ModelChoice,
   serviceArgs,
   serviceName,
   threadService,
@@ -53,6 +56,7 @@ type Profile = {
 };
 
 type Draft = {
+  choice?: ModelChoice;
   skipProfile: boolean;
   externalText: boolean;
   q: string;
@@ -92,7 +96,15 @@ export function useChats(
   );
   const draft = drafts[current.id] ?? empty;
   const waiting = pending.has(current.id);
-  const service = threadService(d, current);
+  const service = threadService(
+    d,
+    current.provider
+      ? current
+      : {
+          ...draft.choice,
+          apiModel: current.apiModel ?? draft.choice?.apiModel,
+        },
+  );
   function mark(id: string, request?: Pending) {
     if (!request) active.current.delete(id);
     else active.current.set(id, request);
@@ -120,10 +132,18 @@ export function useChats(
       updateRequest(id, requestId, { stopping: false, stopFailed: true });
   }
   function edit(change: Partial<Draft>, id = current.id) {
-    setDrafts((all) => ({
-      ...all,
-      [id]: { ...(all[id] ?? empty), ...change },
-    }));
+    // 保存未发送草稿首次输入时的选择，不让其他会话改掉它的发送目标。
+    const choice = modelChoice(
+      id === current.id ? service : threadService(ref.current, {}),
+    );
+    setDrafts((all) => {
+      const next = { ...(all[id] ?? empty), ...change };
+      next.choice =
+        next.q || next.image || next.imageRequest || next.shareUntil
+          ? (next.choice ?? choice)
+          : undefined;
+      return { ...all, [id]: next };
+    });
   }
   // 每次选图只对发起它的那份草稿生效。切换会话不会取消读取，
   // 重新选图、移除附件或删除对话后，旧的成功和失败回调都应忽略。
@@ -155,14 +175,26 @@ export function useChats(
   function changeThread(id: string, fields: Partial<Omit<Thread, "id">>) {
     changeBook((b) => updateChat(b, id, fields));
   }
-  function configureDefaults(change: Partial<ServiceConfig>) {
+  function configureDefaults(change: Partial<ChatSettings>) {
     if (
       change.endpoint !== undefined &&
       change.endpoint !== ref.current.endpoint
     ) {
       // 自定义服务只有一个共享地址，换地址后不能再沿用旧接口的会话模型名。
       const latest = ref.current.chat;
+      const last = ref.current.lastChatModel;
+      setDrafts((all) =>
+        Object.fromEntries(
+          Object.entries(all).map(([id, draft]) => [
+            id,
+            draft.choice?.provider === "api"
+              ? { ...draft, choice: { provider: "api" } }
+              : draft,
+          ]),
+        ),
+      );
       patch({
+        lastChatModel: last?.provider === "api" ? { provider: "api" } : last,
         ...change,
         chat: {
           ...latest,
@@ -175,13 +207,20 @@ export function useChats(
   }
   function configure(change: Partial<ServiceConfig>) {
     if (change.endpoint !== undefined) return configureDefaults(change);
-    if (change.model !== undefined)
-      changeThread(current.id, { apiModel: change.model });
-    if (change.provider !== undefined)
-      changeThread(current.id, {
-        provider: change.provider,
-        ...(change.provider === "api" ? { apiModel: service.model } : {}),
-      });
+    const next = { ...service, ...change };
+    const choice = modelChoice(next);
+    // 在配置页预填其他服务的模型名不会切换当前服务，也不计入最近使用。
+    const fields =
+      change.model === undefined
+        ? choice
+        : { provider: next.provider, apiModel: next.model };
+    const remember =
+      change.provider !== undefined ||
+      (next.provider === "api" && !!next.model.trim());
+    patch({
+      chat: updateChat(ref.current.chat, current.id, fields),
+      ...(remember ? { lastChatModel: choice } : {}),
+    });
   }
   function open(id: string) {
     changeBook((b) =>
@@ -298,11 +337,15 @@ export function useChats(
       started: question.at!,
       requestId: progress?.id,
     });
-    changeThread(id, {
-      messages,
-      updated: question.at,
-      provider: service.provider,
-      ...(service.provider === "api" ? { apiModel: service.model } : {}),
+    // 在发起请求时记录选择，异步回包只更新原会话。
+    const choice = modelChoice(service);
+    patch({
+      chat: updateChat(ref.current.chat, id, {
+        messages,
+        updated: question.at,
+        ...choice,
+      }),
+      lastChatModel: choice,
     });
     edit(empty);
     try {

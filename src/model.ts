@@ -1,4 +1,4 @@
-import type { ServiceConfig } from "./serviceConfig";
+import type { ChatSettings, ServiceConfig } from "./serviceConfig";
 import type { StudyPrefs } from "./learning";
 import type { ChatBook } from "./conversations";
 import type { Slot } from "./schedule";
@@ -42,7 +42,7 @@ export type Entry = {
   question?: string;
   source?: { threadId: string; messageIndex: number; at?: number };
 };
-export type Data = {
+export type Data = ChatSettings & {
   items: Item[];
   book: string;
   task: string;
@@ -64,9 +64,6 @@ export type Data = {
   petSize?: "small" | "medium" | "large";
   petMotion?: boolean;
   petService?: ServiceConfig;
-  provider: string;
-  endpoint: string;
-  model: string;
 };
 export function blank(): Data {
   return {

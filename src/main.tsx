@@ -85,7 +85,11 @@ import {
   adjacent,
 } from "./Companions";
 import { Services } from "./Services";
-import { defaultService, type ServiceConfig } from "./serviceConfig";
+import {
+  defaultService,
+  initChatPreferences,
+  type ServiceConfig,
+} from "./serviceConfig";
 import { petProvider } from "./liveProvider";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
@@ -1307,7 +1311,7 @@ function App({ initial }: { initial: Data }) {
                   clearError={() => {}}
                 />
               </div>
-              <div hidden={settingsPage !== 1}>
+              <div className="review" hidden={settingsPage !== 1}>
                 <Services {...services} settings />
               </div>
               {settingsPage === 3 && <TraitsSettings traits={traits} />}
@@ -1758,10 +1762,8 @@ if (isPet) {
     .then((r) => {
       revision = r.revision;
       const { messages, chat, ...saved } = r.body ?? {};
-      root.render(
-        <App
-          initial={{ ...blank(), ...saved, chat: loadChats(chat, messages) }}
-        />,
-      );
+      const config = { ...blank(), ...saved };
+      const prefs = initChatPreferences(config, loadChats(chat, messages));
+      root.render(<App initial={{ ...config, ...prefs }} />);
     })
     .catch((e) => root.render(<p>读取失败，未覆盖原记录。{String(e)}</p>));

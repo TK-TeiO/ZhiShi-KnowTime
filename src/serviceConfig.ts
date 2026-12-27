@@ -1,3 +1,5 @@
+import type { ChatBook } from "./conversations";
+
 // 学习库只保存服务偏好。密钥由各自的会话或 Windows 凭据文件提供。
 export type ServiceScope = "chat" | "pet";
 export type ServiceConfig = {
@@ -7,15 +9,67 @@ export type ServiceConfig = {
   apiFrames?: boolean;
   deepseekFrames?: boolean;
 };
-// 问答按会话记住选择。接口地址只读当前设置，密钥不会进入对话。
-export function threadService(
-  defaults: ServiceConfig,
-  thread: { provider?: string; apiModel?: string },
-): ServiceConfig {
+export type ModelChoice = { provider: string; apiModel?: string };
+export type ChatSettings = ServiceConfig & {
+  // provider / model 保留固定选择，与最近使用的模型分开存储。
+  newChatMode?: "recent" | "fixed";
+  lastChatModel?: ModelChoice;
+};
+
+// 只记住模型标识。请求地址和凭据始终取自当前配置。
+export function modelChoice({
+  provider,
+  model,
+}: Pick<ServiceConfig, "provider" | "model">): ModelChoice {
+  return provider === "api" ? { provider, apiModel: model } : { provider };
+}
+
+export function newChatService(d: ChatSettings): ServiceConfig {
+  const last = d.newChatMode === "fixed" ? undefined : d.lastChatModel;
   return {
-    provider: thread.provider ?? defaults.provider,
-    endpoint: defaults.endpoint,
-    model: thread.apiModel ?? defaults.model,
+    provider: last?.provider ?? d.provider,
+    endpoint: d.endpoint,
+    model: last?.apiModel ?? d.model,
+  };
+}
+
+export function threadService(
+  d: ChatSettings,
+  thread: Partial<ModelChoice>,
+): ServiceConfig {
+  const base = thread.provider ? d : newChatService(d);
+  return {
+    provider: thread.provider ?? base.provider,
+    endpoint: d.endpoint,
+    model: thread.apiModel ?? base.model,
+  };
+}
+
+// 旧版没有单独记上次选择。只在升级时按用户发问时间推断，
+// 避免重命名、浏览历史或较晚完成的回答改变下一次选择。
+export function initChatPreferences(d: ChatSettings, book: ChatBook) {
+  let lastChatModel = d.lastChatModel;
+  let latest = 0;
+  const threads = book.threads.map((thread) => {
+    if (!thread.messages.length && !thread.provider) return thread;
+    const provider = thread.provider ?? d.provider;
+    const choice = modelChoice({ provider, model: thread.apiModel ?? d.model });
+    if (!d.newChatMode && !d.lastChatModel && thread.provider) {
+      let time = 0;
+      for (const message of thread.messages) {
+        if (message.role === "user") time = Math.max(time, message.at ?? 0);
+      }
+      if (time > latest || (!latest && book.selected === thread.id)) {
+        latest = time;
+        lastChatModel = choice;
+      }
+    }
+    return { ...thread, ...choice };
+  });
+  return {
+    chat: { ...book, threads },
+    newChatMode: d.newChatMode ?? "recent",
+    lastChatModel: lastChatModel ?? modelChoice(d),
   };
 }
 export const defaultService = (): ServiceConfig => ({

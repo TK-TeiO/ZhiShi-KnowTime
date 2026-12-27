@@ -950,6 +950,9 @@ test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与�
 
 import {
   customReady,
+  initChatPreferences,
+  modelChoice,
+  newChatService,
   defaultService,
   petFrames,
   serviceArgs,
@@ -2283,4 +2286,131 @@ test("记忆不占用必要历史，不带入资料分享、临时请求与整�
   assert.equal(plan.count, 2);
   assert(!plan.usesMemory);
   assert(Buffer.byteLength(plan.prompt) <= 150000);
+});
+
+test("新对话默认沿用上次的模型，固定模式不改写上次选择或历史选择", () => {
+  const d = {
+    ...defaultService(),
+    provider: "deepseek",
+    lastChatModel: { provider: "api", apiModel: "recent-v2" },
+  };
+  assert.deepEqual(threadService(d, {}), {
+    provider: "api",
+    endpoint: d.endpoint,
+    model: "recent-v2",
+  });
+  const fixed = { ...d, newChatMode: "fixed" };
+  assert.equal(newChatService(fixed).provider, "deepseek");
+  for (const settings of [d, fixed]) {
+    assert.equal(
+      threadService(settings, { provider: "codex" }).provider,
+      "codex",
+    );
+    assert.equal(
+      threadService(settings, { provider: "api", apiModel: "older" }).model,
+      "older",
+    );
+  }
+  assert.equal(
+    newChatService({ ...fixed, newChatMode: "recent" }).model,
+    "recent-v2",
+  );
+  assert.equal(newChatService({ ...fixed, provider: "api" }).model, d.model);
+});
+test("升级只用最近一次发问推断模型，历史无服务时保留旧默认", () => {
+  const d = { ...defaultService(), provider: "deepseek" };
+  const old = {
+    ...newThread(),
+    provider: "codex",
+    messages: [
+      { role: "user", text: "甲", at: 1 },
+      { role: "assistant", text: "迟到", at: 9 },
+    ],
+    updated: 9,
+  };
+  const recent = {
+    ...newThread(),
+    provider: "api",
+    apiModel: "recent-v2",
+    messages: [{ role: "user", text: "乙", at: 5 }],
+    updated: 6,
+  };
+  const unbound = {
+    ...newThread(),
+    messages: [{ role: "user", text: "未标记", at: 2 }],
+  };
+  const blank = newThread();
+  const book = {
+    threads: [old, recent, unbound, blank],
+    selected: old.id,
+    folders: [],
+  };
+  const migrated = initChatPreferences(d, book);
+  assert.equal(migrated.newChatMode, "recent");
+  assert.deepEqual(migrated.lastChatModel, {
+    provider: "api",
+    apiModel: "recent-v2",
+  });
+  assert.equal(migrated.chat.threads[2].provider, "deepseek");
+  assert.equal(migrated.chat.threads[3].provider, undefined);
+  assert.equal(
+    threadService({ ...d, ...migrated }, migrated.chat.threads[3]).model,
+    "recent-v2",
+  );
+  assert.equal(unbound.provider, undefined);
+  assert.equal(
+    initChatPreferences(d, loadChats()).lastChatModel.provider,
+    "deepseek",
+  );
+});
+test("重启后选择独立于历史时间、当前打开的会话和固定服务", () => {
+  const d = {
+    ...defaultService(),
+    provider: "api",
+    model: "fixed-model",
+    newChatMode: "fixed",
+    lastChatModel: { provider: "codex" },
+  };
+  const book = loadChats();
+  Object.assign(book.threads[0], {
+    provider: "deepseek",
+    messages: [{ role: "user", text: "甲", at: 99 }],
+  });
+  const restored = { ...d, ...initChatPreferences(d, book) };
+  assert.equal(newChatService(restored).model, "fixed-model");
+  assert.equal(
+    threadService(restored, restored.chat.threads[0]).provider,
+    "deepseek",
+  );
+  assert.equal(
+    newChatService({ ...restored, newChatMode: "recent" }).provider,
+    "codex",
+  );
+  assert.deepEqual(restored.lastChatModel, { provider: "codex" });
+});
+test("选择记录不复制接口、凭据或学习内容，实际发送只取当前配置", () => {
+  const d = {
+    ...defaultService(),
+    provider: "api",
+    model: "sample",
+    key: "unused",
+    messages: ["private"],
+  };
+  const lastChatModel = modelChoice(d);
+  assert.deepEqual(lastChatModel, { provider: "api", apiModel: "sample" });
+  assert.deepEqual(modelChoice({ ...d, provider: "codex" }), {
+    provider: "codex",
+  });
+  const next = newChatService({
+    ...d,
+    endpoint: "http://localhost/v1",
+    lastChatModel,
+  });
+  assert.deepEqual(serviceArgs("chat", next, ""), {
+    scope: "chat",
+    provider: "api",
+    endpoint: "http://localhost/v1",
+    model: "sample",
+    key: "",
+  });
 });
