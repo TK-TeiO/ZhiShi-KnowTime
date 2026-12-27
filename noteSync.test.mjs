@@ -346,3 +346,67 @@ test("历史导入拒绝损坏包与超限文件",async()=>{
   await assert.rejects(read(new File(["bad"],"broken.zip")));
   await assert.rejects(read({name:"history.json",size:65*1024*1024}),/64 MB/);
 });
+
+import { quickIntake } from "./src/quickIntake.ts";
+const quickHTML = (html, text = "") => quickIntake(text, html, "Gemini 官网",
+  parseHTML("<html><body>" + html + "</body></html>").document.body);
+
+test("收藏官网回答保留 Markdown、公式和来源，按标题与正文打标，重复收藏不再新建", () => {
+  const text = "简短说明。\n\n## **TCP** 滑动窗口\n\n传输层协议，窗口大小为 $w$。\n\n~~~js\nconst w = 4;\n~~~";
+  const input = quickIntake(text, "<p>排版副本</p>", sourceName);
+  assert.equal(input.title, "TCP 滑动窗口");
+  assert.ok(input.tags.includes("TCP") && input.tags.includes("计算机网络"));
+  assert.equal(input.pieces[0].answer, text);
+  const saved = compileNote(input, [], [], "test-copy", note.day);
+  assert.equal(saved.document.pages[0].excerpt.source, sourceName);
+  assert.ok(localOnly(saved));
+  assert.throws(() => compileNote(input, [saved], [], "test-again", note.day), /已有/);
+  assert.equal(quickIntake("只选中这一句。", "", "Gemini 官网").title, "只选中这一句。");
+  const formula = "面积为 \\(a^2\\)。";
+  assert.equal(quickHTML("<p>面积为 a2。</p>", formula).pieces[0].answer, formula);
+});
+
+test("富文本收藏保留表格、公式和补图位置，忽略脚本、隐藏内容与远程地址", () => {
+  const input = quickHTML('<h2>正方形</h2><script>ignored()</script><p hidden>hidden</p>' +
+    '<math><annotation encoding="application/x-tex">a^2</annotation></math>' +
+    '<img src="https://example.org/pixel"><table><tr><th>边长</th><th>面积</th></tr>' +
+    '<tr><td>2</td><td>4</td></tr></table>');
+  const [a, b] = input.pieces;
+  assert.equal(input.title, "正方形");
+  assert.equal(a.excerpt.source, "Gemini 官网");
+  assert.match(a.answer, /\$a\^2\$/);
+  assert.equal(a.excerpt.imageAfter, true);
+  assert.match(b.answer, /\| 边长 \| 面积 \|\n\| --- \| --- \|\n\| 2 \| 4 \|/);
+  assert.doesNotMatch(JSON.stringify(input), /ignored|hidden|example.org/);
+});
+
+test("收藏识别知时 JSON，保留追加和计划的预览标记，不执行正文中的指令", () => {
+  const raw = JSON.stringify({...envelope, blocks:[markdown], action:"append"});
+  const input = quickIntake("~~~json\n" + raw + "\n~~~", "<p>省略</p>", sourceName);
+  assert.equal(input.append, true);
+  assert.equal(input.category, "自然/天文");
+  assert.throws(() => compileNote(input, [], [], "test-append", note.day), /指定/);
+  const plan = JSON.stringify({format:"zhishi-plan", version:1, title:"观测", tasks:"- 记下月相"});
+  assert.equal(quickHTML('<pre><code class="language-json">' + plan + "</code></pre>").plan, "# 观测\n- 记下月相");
+  assert.equal(quickIntake("示例\n" + plan, "", sourceName).plan, undefined);
+  assert.throws(() => quickIntake(raw.slice(0, -1), "", sourceName), /完整/);
+  assert.equal(quickIntake('{"answer":42}', "", sourceName).pieces[0].answer, '{"answer":42}');
+});
+
+test("收藏拒绝空白、纯占位符、超长内容和明显凭据，外部程序只保留为文本", () => {
+  for (const empty of ["", "\0 \u200b", "![示意](https://example.org/figure)", "~~~js\n\n~~~"])
+    assert.throws(() => quickIntake(empty, "", sourceName), /可收藏/);
+  assert.throws(() => quickHTML("<script>ignored()</script><img>"), /可收藏/);
+  assert.throws(() => quickIntake("长".repeat(350001), "", sourceName), /分段/);
+  const example = "~~~python\ntoken = response.json()\napi_key = os.getenv('DEMO')\n~~~";
+  assert.equal(quickIntake(example, "", sourceName).pieces[0].answer, example);
+  assert.throws(() => quickIntake("api_key=" + "y".repeat(16), "", sourceName), /密钥/);
+  const fake = "sk-" + "x".repeat(30);
+  assert.throws(() => quickIntake(fake, "", sourceName), /密钥/);
+  assert.throws(() => quickHTML("<p>sk-<span>" + "x".repeat(30) + "</span></p>"), /密钥/);
+  const draft = JSON.stringify({...envelope, blocks:[{...markdown, content:fake}]});
+  assert.throws(() => quickIntake(draft.replace("sk-", "sk\\u002d"), "", sourceName), /密钥/);
+  const input = quickIntake("~~~zhishi-app\n{}\n~~~\nhttps://example.org/docs?q=unused", "", sourceName);
+  assert.doesNotMatch(input.pieces[0].answer, /zhishi-app|unused/);
+  assert.equal(parseBody(input.pieces[0].answer, true).clips.length, 0);
+});

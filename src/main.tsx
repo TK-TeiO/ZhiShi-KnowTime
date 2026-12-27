@@ -236,7 +236,7 @@ function App({ initial }: { initial: Data }) {
     persist(next);
   }
   const [clipVisit, setClipVisit] = useState("");
-  async function saveIntake(items: Intake[], targetId: string) {
+  async function saveIntake(items: Intake[], targetId: string, quiet = false) {
     if (saves.blocked) saves.retry(ref.current);
     await readyForMigration();
     const before = ref.current.notes;
@@ -264,8 +264,21 @@ function App({ initial }: { initial: Data }) {
       throw Error("写入失败，请检查本机存储状态后重试。");
     }
     const skipped = items.length - additions.length;
-    notify("已保存 " + additions.length + " 篇本机笔记" + (skipped ? "，跳过 " + skipped + " 篇重复笔记" : ""));
-    return {id:additions[0].id,count:additions.length};
+    if (!quiet) notify("已保存 " + additions.length + " 篇本机笔记" + (skipped ? "，跳过 " + skipped + " 篇重复笔记" : ""));
+    return {id:additions[0].id,count:additions.length,entry:additions[0]};
+  }
+  async function undoIntake(entry: Entry) {
+    await readyForMigration();
+    const before = ref.current.notes;
+    if (!localOnly(entry) || before.find(n=>n.id===entry.id) !== entry)
+      throw Error("这篇笔记已修改或移除。请到知识笔记中查看。");
+    const notes = before.filter(n=>n!==entry);
+    patch({notes});
+    try { await readyForMigration(); }
+    catch {
+      if (ref.current.notes === notes) patch({notes:before});
+      throw Error("撤销失败，请检查本机存储状态。");
+    }
   }
   const basket = useBasket(async (items, title, targetId, digest) => {
     if (saves.blocked) saves.retry(ref.current);
@@ -1279,9 +1292,11 @@ function App({ initial }: { initial: Data }) {
               website={website}
               selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
               basket={<>
-                {webMode && <IntakeButton data={d} source={websites[website].source} save={saveIntake}
+                <IntakeButton web={webMode} website={website} undo={undoIntake}
+                  addPieces={pieces=>{if(basket.busy)throw Error("摘录篮正在处理，请稍后重试。");basket.add(pieces);}}
+                  data={d} source={websites[website].source} save={saveIntake}
                   view={id=>go(notesPage,()=>{setClipVisit(id);basket.show(false);})}
-                  plan={(text,inboxId)=>prepareImport({text,newBook:true,inboxId})}/>}
+                  plan={(text,inboxId)=>prepareImport({text,newBook:true,inboxId})}/>
                 <BasketButton basket={basket} />
               </>}
               web={webMode}

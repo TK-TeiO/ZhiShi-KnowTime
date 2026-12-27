@@ -76,3 +76,43 @@
 .zs-inbox [role=alert] { color:var(--ink); background:color-mix(in srgb, #ff7d42 14%,var(--surface)); }
 .zs-inbox footer { margin-top:0; border-top:1px solid var(--edge); }
 .zs-inbox footer .primary { padding:10px 16px; }
+.qa-bar .zs-collect b {
+  font-size:11px; line-height:17px; min-width:17px; padding-inline:4px;
+  border-radius:9px; color:var(--surface); background:var(--green);
+}
+@container (max-width: 1210px) {
+  .qa-bar .zs-copy-label { display:none; }
+}
+@container (max-width: 1080px) {
+  .qa-bar .zs-collect button+button svg { display:none; }
+}
+@container (max-width: 960px) {
+  .qa-bar .qa-host span { display:none; }
+}
+@container (max-width: 850px) {
+  .qa-bar .qa-host span { display:initial; }
+}
+.chat-main > .zs-feedback { order:-1; border-bottom:1px solid var(--edge); }
+.zs-feedback > span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.zs-feedback > button, .zs-feedback > svg { color:var(--green); }
+.zs-feedback button:hover { background:var(--surface); }
+.zs-inbox .zs-count > svg { margin-right:0; }
+.zs-inbox .zs-count strong { margin-right:auto; }
+.zs-empty { padding:12px 4px 4px; }
+.zs-empty strong { font-size:16px; }
+.zs-inbox .zs-grants { padding:14px 16px 10px; }
+.zs-grants label { padding:7px 0; }
+.zs-grants label+label { border-top:1px solid var(--edge); }
+.zs-grants input { accent-color:var(--green); }
+.zs-setup { margin-top:20px; }
+.zs-inbox .zs-setup .zs-row { justify-content:flex-start; gap:4px; }
+.zs-inbox .zs-setup .zs-row button { margin:0; }
+.zs-setup details { margin-bottom:0; }
+.zs-inbox .zs-pending { flex-wrap:nowrap; padding-block:6px; border-bottom:1px solid var(--edge); }
+.zs-inbox button.zs-open-draft { flex:1; min-width:0; padding-left:0; text-align:left; }
+.zs-open-draft strong { text-align:left; color:var(--ink); }
+.zs-open-draft small { background:var(--soft); padding:3px 6px; border-radius:5px; flex:none; }
+.zs-inbox .zs-row button.primary { background:var(--green); color:var(--surface); }
+.zs-inbox .zs-row button.primary:hover { filter:brightness(.93); }
+.zs-inbox .zs-row button { white-space:nowrap; }
+.zs-result { padding:11px 24px; color:var(--green); background:var(--soft); overflow-wrap:anywhere; }

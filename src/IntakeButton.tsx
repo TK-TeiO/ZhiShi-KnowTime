@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, Check, ClipboardPaste, Copy, FileArchive, Inbox, LockKeyhole, NotebookPen, RefreshCw, X } from "lucide-react";
+import { ArrowRight, BookmarkPlus, Check, ClipboardPaste, Copy, FileArchive, Inbox, LockKeyhole, NotebookPen, RefreshCw, X } from "lucide-react";
 import { call, native, type Entry, type Data } from "./model";
 import { readZS, zsPrompt, compileNote, type Intake } from "./noteIntake";
 import { combine, historyFrom } from "./historyImport";
 import { readHistoryFiles } from "./historyFiles";
 import { readableNote } from "./noteTree";
-import type { Excerpt } from "./excerpts";
+import { listen } from "@tauri-apps/api/event";
+import type { Website } from "./officialLayout";
+import { quickIntake } from "./quickIntake";
 import "./intake.css";
 
 type Grant = {drafts:boolean; titles:boolean; study:boolean};
-type Queue = {access:Grant; executable:string; pending:{id:string;draft:{title:string;targetId?:string}}[]};
+type Draft = {title:string;targetId?:string;format:string;action?:string};
+type Queue = {access:Grant; executable:string; pending:{id:string;draft:Draft}[]};
+const readDraft = (draftId:string)=>call<Draft>("note_inbox",{draftId});
 type Props = {
-  data:Data; source:Excerpt["source"];
-  save:(input:Intake[],target:string)=>Promise<{id:string;count:number}>;
+  data:Data; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
+  undo:(entry:Entry)=>Promise<void>; addPieces:(pieces:Intake["pieces"])=>void;
+  save:(input:Intake[],target:string,quiet?:boolean)=>Promise<{id:string;count:number;entry:Entry}>;
   view:(id:string)=>void; plan:(text:string,id?:string)=>void;
 };
-type Tab="粘贴笔记"|"历史文件"|"本地助手";
-const tabs:Tab[]=["粘贴笔记","历史文件","本地助手"];
+type Tab="MCP 收件箱"|"历史文件"|"高级"|"粘贴内容";
+const tabs:Tab[]=["MCP 收件箱","历史文件","高级"];
 const grants: [keyof Grant,string][]=[
   ["drafts","接收笔记、追加和计划草稿"],
   ["titles","允许搜索普通笔记的标题和编号，不含本机摘录"],
@@ -26,44 +31,147 @@ const grants: [keyof Grant,string][]=[
 export const manageInbox=(update?:Grant,dismiss?:string)=>call<Queue>("note_inbox",{update,dismiss});
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 
+
+type Receipt = { entry:Entry; text:string } | { entry?:undefined; text:string; paste?:boolean };
+type Summary = {count:number; latest:string|null};
+type Seed = {draft?:Intake; paste?:boolean};
+
+async function copiedAnswer() {
+  if (navigator.clipboard?.read) {
+    try {
+      const [item] = await navigator.clipboard.read();
+      if (item) {
+        const asText = async (type:string) => {
+          if (!item.types.includes(type)) return "";
+          const b=await item.getType(type);
+          if (b.size > 8_000_000) return "";
+          return b.text();
+        };
+        const [text,html]=await Promise.all([asText("text/plain"),asText("text/html")]);
+        return {text,html};
+      }
+    } catch { /* Try the text-only API when rich clipboard access is unavailable. */ }
+  }
+  return {text:await navigator.clipboard.readText(),html:""};
+}
+
 export function IntakeButton(props:Props) {
-  const [open,set]=useState(false);
-  const [paste,requestPaste]=useState(false);
+  const [open,set]=useState<Seed>();
+  const [receipt,tell]=useState<Receipt>();
+  const [summary,seen]=useState<Summary>();
+  const [saving,spin]=useState(false);
+  const active=useRef(false), working=useRef(false);
+  const latest=useRef({open,props});
+  latest.current={open,props};
+  const surface=document.querySelector(".chat-main");
+  const showWeb=props.web;
   useEffect(()=>{
+    active.current=true;
+    return ()=>{active.current=false;};
+  },[]);
+  useEffect(()=>{
+    if (!receipt) return;
+    const id=window.setTimeout(()=>tell(undefined),12000);
+    return ()=>clearTimeout(id);
+  },[receipt]);
+  // Only count and newest ID leave the database on a background check.
+  useEffect(()=>{
+    if (!native) return;
+    let stopped=false, checking=false;
+    const poll=async()=>{
+      if (document.hidden || checking) return;
+      checking=true;
+      try {
+        const next=await call<Summary>("note_inbox",{summary:true});
+        if(!stopped) seen(old=>old?.latest===next.latest && old?.count===next.count ? old:next);
+      } catch { /* Opening the inbox surfaces an actionable error. */ }
+      finally {checking=false;}
+    };
+    void poll();
+    const timer=setInterval(poll,8000);
+    window.addEventListener("focus",poll);
+    document.addEventListener("visibilitychange",poll);
+    return ()=>{stopped=true;clearInterval(timer);window.removeEventListener("focus",poll);document.removeEventListener("visibilitychange",poll);};
+  },[!!open]);
+
+  async function collect(action:"save"|"basket"|"copy", selected="",html="") {
+    if(working.current || latest.current.open || !latest.current.props.web ||
+      document.querySelector("dialog[open], .shade")) return;
+    working.current=true;spin(true);tell(undefined);
+    try {
+      if(action==="copy"){
+        try {({text:selected,html}=await copiedAnswer());}
+        catch { if(active.current)set({paste:true}); return; }
+      }
+      if(!active.current || !latest.current.props.web || latest.current.open) return;
+      const now=latest.current.props;
+      const input=quickIntake(selected,html,now.source);
+      if(input.plan || input.append){set({draft:input});return;}
+      if(action==="basket"){now.addPieces(input.pieces);return;}
+      const {entry}=await now.save([input],"",true);
+      if(active.current) tell({entry,text:"已收藏至 "+entry.document?.section+" · "+entry.document?.title});
+    } catch(e) { if(active.current)tell({text:errorText(e),paste:action==="copy"}); }
+    finally {working.current=false;if(active.current)spin(false);}
+  }
+  useEffect(()=>{
+    if(!showWeb) return;
+    let disposed=false;
+    const off=native ? listen<[Website,"save"|"basket",string]>("official-selection",({payload:[site,action,text]})=>{
+      if(!disposed && site===props.website && (action==="save" || action==="basket") && typeof text==="string")
+        void collect(action,text);
+    }).catch(()=>undefined) : undefined;
     const key=(e:KeyboardEvent)=>{
       if (!e.ctrlKey || !e.shiftKey || e.key.toLowerCase()!=="v" || e.repeat ||
         document.querySelector("dialog[open], .shade") ||
         (e.target as Element)?.closest?.('input,textarea,[contenteditable=true]')) return;
-      e.preventDefault();
-      requestPaste(true);
-      set(true);
+      e.preventDefault(); void collect("copy");
     };
     window.addEventListener("keydown",key);
-    return ()=>window.removeEventListener("keydown",key);
-  },[]);
+    return ()=>{disposed=true;void off?.then(stop=>stop?.());window.removeEventListener("keydown",key);};
+  },[props.website,showWeb]);
+  async function undo(entry:Entry){
+    if(working.current)return;
+    working.current=true;spin(true);
+    try {await props.undo(entry);tell({text:"已撤销本次收藏"});}
+    catch(e){tell({text:errorText(e)});}
+    finally{working.current=false;spin(false);}
+  }
   return <>
-    <div className="zs-collect"><button title="整理指令、历史文件和本地助手" onClick={()=>set(true)}>
-      <NotebookPen/><span>记入知时</span>
-    </button>
-    <button title="粘贴并预览 · 焦点在知时工具栏时也可按 Ctrl + Shift + V" aria-label="粘贴并预览" onClick={()=>{requestPaste(true);set(true);}}><ClipboardPaste/></button></div>
-    {open && createPortal(<IntakeDialog {...props} paste={paste} close={()=>{set(false);requestPaste(false);}}/>,document.querySelector('.shell') || document.body)}
+    <div className="zs-collect">
+      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里直接存为本机笔记。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
+        onClick={()=>collect("copy")}><BookmarkPlus/><span>收藏<span className="zs-copy-label">复制内容</span></span></button>}
+      <button title="MCP 收件箱、历史文件和高级导入" aria-label="打开 MCP 收件箱" disabled={saving} onClick={()=>{tell(undefined);set({});}}>
+        <Inbox/>MCP{!!summary?.count && <b>{summary.count}</b>}
+      </button>
+    </div>
+    {receipt && surface && createPortal(<div className="qa-hint zs-feedback" role="status">
+      {receipt.entry && <Check/>}<span title={receipt.text}>{receipt.text}</span>
+      {receipt.entry ? <>
+        <button disabled={saving} onClick={()=>{props.view(receipt.entry.id);tell(undefined);}}>查看笔记</button>
+        <button disabled={saving} onClick={()=>undo(receipt.entry)}>撤销</button>
+      </> : receipt.paste && <button onClick={()=>{tell(undefined);set({paste:true});}}>手动粘贴</button>}
+      <button aria-label="关闭收藏提示" onClick={()=>tell(undefined)}><X/></button>
+    </div>,surface)}
+    {open && createPortal(<IntakeDialog {...props} seed={open} summary={summary}
+      close={()=>set(undefined)}/>,document.querySelector('.shell') || document.body)}
   </>;
 }
 
-function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:boolean;close:()=>void}) {
+function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {seed:Seed;summary?:Summary;close:()=>void}) {
   const box=useRef<HTMLDialogElement>(null), input=useRef<HTMLTextAreaElement>(null);
-  const [tab,show]=useState<Tab>("粘贴笔记");
+  const [tab,show]=useState<Tab>(seed.paste?"粘贴内容":seed.draft?"高级":"MCP 收件箱");
+  const [discard,setDiscard]=useState("");
   const [raw,write]=useState(""), [message,say]=useState(""), [problem,warn]=useState("");
   const [target,choose]=useState(""), [busy,wait]=useState(false);
   const [queue,update]=useState<Queue>(), [pending,selectDraft]=useState("");
   const [items,list]=useState<Intake[]>([]), [filter,search]=useState(""), [page,jump]=useState(0);
   const [selection,select]=useState<number[]>([]), [merge,join]=useState(false);
-  const [skipped,skip]=useState(0), [draft,preview]=useState<Intake>();
+  const [skipped,skip]=useState(0), [draft,preview]=useState<Intake|undefined>(seed.draft);
   const [copied,copyOK]=useState(""), [manual,fallback]=useState("");
   const books=useMemo(()=>data.notes.filter(n=>n.kind==="知识笔记").map(readableNote),[data.notes]);
   const matches=useMemo(()=>items.map((item,i)=>({item,i})).filter(({item})=>item.title.toLowerCase().includes(filter.trim().toLowerCase())),[items,filter]);
   const picked=selection.map(i=>items[i]).filter(Boolean);
-  const ready=draft?[draft]:picked;
+  const ready=draft?[draft]:tab==="历史文件"?picked:[];
   const single=ready.length===1?ready[0]:undefined;
   const example=useMemo(()=>{
     if (!single || single.plan || target || single.append) return;
@@ -74,12 +182,15 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
     wait(true);warn("");say("");
     try {await fn();} catch(e) {warn(errorText(e));} finally {wait(false);}
   };
-  function reset() {preview(undefined);choose("");selectDraft("");warn("");say("");fallback("");copyOK("");}
+  function reset() {setDiscard("");preview(undefined);choose("");selectDraft("");warn("");say("");fallback("");copyOK("");}
   const sync=(flags?:Grant,id?:string)=>recover(async()=>update(await manageInbox(flags,id)));
-  function go(t:Tab){
-    reset();show(t);
-    if(t==="本地助手" && native) void sync();
+  function go(t:Tab){ reset();show(t);write(""); }
+  function setup(addCodex:boolean){
+    void recover(async()=>say(await call<string>("note_mcp_setup",{addCodex})));
   }
+  useEffect(()=>{
+    if(tab==="MCP 收件箱" && !draft && native && !busy)void sync();
+  },[tab,summary,!!draft]);
   const copy=async(text:string, key:string)=>{
     fallback("");
     try{await navigator.clipboard.writeText(text);copyOK(key);}
@@ -87,7 +198,7 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
   };
   function parse(text:string){
     write(text);reset();
-    try {preview(readZS(text,source));} catch(e) {warn(errorText(e));}
+    try {preview(tab==="粘贴内容"?quickIntake(text,"",source):readZS(text,source));} catch(e) {warn(errorText(e));}
   }
   const fromClipboard=async()=>{
     try {parse(await navigator.clipboard.readText());}
@@ -97,7 +208,6 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
     const node=box.current!;
     node.showModal();
     input.current?.focus();
-    if (paste) void fromClipboard();
     return ()=>node.close();
   },[]);
   function readFiles(files:File[]){
@@ -121,7 +231,7 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
       const result=await save(ready,target);
       if (pending) {
         try {await manageInbox(undefined,pending);}
-        catch {say("笔记已保存，草稿未能移除。请在本地助手中手动移除。");resetAfterSave();return;}
+        catch {say("笔记已保存，草稿未能移除。请在 MCP 收件箱中手动移除。");resetAfterSave();return;}
       }
       close();view(result.id);
     });
@@ -141,7 +251,12 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
     </header>
     <nav>{tabs.map(t=><button key={t} aria-pressed={t===tab} disabled={busy} onClick={()=>go(t)}>{t}</button>)}</nav>
     <div className="zs-inbox-body">
-    {!draft && tab==="粘贴笔记" && <>
+    {!draft && tab==="粘贴内容" && <>
+      <p>无法自动读取剪贴板。在下方粘贴要收藏的文字，即可预览。</p>
+      <textarea ref={input} aria-label="粘贴回答" value={raw} onChange={e=>write(e.target.value)}
+        onPaste={e=>{const t=e.clipboardData.getData("text/plain");if(t){e.preventDefault();parse(t);}}}/>
+    </>}
+    {!draft && tab==="高级" && <>
       <section className="zs-guide">
         <div><strong>让 AI 整理这段对话</strong>
           <p>先把整理指令发给官网 AI，再输入 <code>/zs</code> 或「记入知时」。复制它返回的 JSON，粘贴到这里。</p>
@@ -181,30 +296,62 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
         </div>
       </>}
     </>}
-    {!draft && tab==="本地助手" && <>
-      <div className="zs-row"><Inbox/><strong>待确认草稿</strong>
+    {!draft && tab==="MCP 收件箱" && <>
+      <div className="zs-row zs-count"><Inbox/><strong>待确认{queue?.pending.length?" · "+queue.pending.length:""}</strong>
         <button onClick={()=>sync()} disabled={!native||busy}><RefreshCw/>刷新</button></div>
       {!native && <p>本地助手仅在知时桌面版中提供。</p>}
       {queue && <>
-        {!queue.pending.length && <p>暂无草稿。连接支持本地 MCP 的客户端后，可让助手发来笔记或计划。</p>}
-        {queue.pending.map(row=><div className="zs-row zs-pending" key={row.id}>
-          <strong>{row.draft.title}</strong>
-          <button disabled={busy} onClick={()=>{
-            try {
-              const d=readZS(JSON.stringify(row.draft),"知时 MCP");
-              reset();selectDraft(row.id);preview(d);
-              if (d.append && books.some(n=>n.id===row.draft.targetId)) choose(row.draft.targetId!);
-            } catch(e){warn(errorText(e));}
-          }}>查看草稿</button>
-          <button disabled={busy} onClick={()=>sync(undefined,row.id)}>丢弃</button>
-        </div>)}
-        <section className="zs-grants"><strong>本地 MCP 授权</strong>
-          <p>权限适用于本机接入此接口的助手。关闭接收后，已有草稿仍可处理。</p>
+        {!queue.pending.length && <div className="zs-empty">
+          <strong>{queue.access.drafts?"等待助手发来草稿":"让本机助手直接把对话整理成笔记"}</strong>
+          <p>{queue.access.drafts?"在已连接的助手中说「请把这段对话整理成知时笔记，保留例题和解析」。新草稿会自动出现。":
+            "开启接收后，助手可以提交草稿。你确认后才会写入笔记或计划书。"}</p>
+        </div>}
+        {queue.pending.map(({id,draft:row})=>{
+          const isPlan=row.format==="zhishi-plan", append=row.action==="append";
+          return <div className="zs-row zs-pending" key={id}>
+            <button className="zs-open-draft" title={row.title} disabled={busy} onClick={()=>recover(async()=>{
+              const full=await readDraft(id);
+              const d=readZS(JSON.stringify(full),"知时 MCP");
+              reset();selectDraft(id);preview(d);
+              if(d.append && books.some(n=>n.id===full.targetId))choose(full.targetId!);
+            })}>
+              <small>{isPlan?"计划":append?"追加":"笔记"}</small><strong>{row.title}</strong>
+              <span>预览</span>
+            </button>
+            {discard===id ? <>
+              <button disabled={busy} onClick={()=>setDiscard("")}>取消</button>
+              <button disabled={busy} onClick={()=>{setDiscard("");void sync(undefined,id);}}>确认丢弃</button>
+            </>:<>
+              {!isPlan && !append && <button className="primary" disabled={busy} onClick={()=>recover(async()=>{
+                const item=readZS(JSON.stringify(await readDraft(id)),"知时 MCP");
+                if(item.plan || item.append)throw Error("请先预览并确认目标。");
+                await save([item],"",true);
+                try {update(await manageInbox(undefined,id));say("已保存到知识笔记 · "+item.title);}
+                catch {warn("笔记已保存，草稿未能移除。请刷新后丢弃此草稿。");}
+              })}>保存笔记</button>}
+              <button disabled={busy} onClick={()=>setDiscard(id)}>丢弃</button>
+            </>}
+          </div>;
+        })}
+        <section className="zs-grants">
+          <strong>本机助手权限</strong>
+          <p>权限适用于接入此接口的所有本机助手。关闭接收后，仍可处理已有草稿。</p>
           {grants.map(([key,name])=><label key={key}><input type="checkbox" checked={queue.access[key]} disabled={busy}
             onChange={e=>sync({...queue.access,[key]:e.target.checked})}/>{name}</label>)}
-          <button onClick={()=>copy(JSON.stringify({mcpServers:{zhishi:{command:queue.executable,args:["--notes-mcp"]}}},null,2),"mcp")}>
-            <Copy/>{copied==="mcp"?"配置已复制":"复制 MCP 配置"}</button>
-          <p>配置包含本机程序路径，请勿公开。此接口不监听网络端口，不能直接粘贴到官网聊天框使用。</p>
+        </section>
+        <section className="zs-setup">
+          <strong>连接助手</strong>
+          <p>添加会将当前知时路径写入本机 Codex 的全局 MCP 配置。仅适用于本机客户端，官网聊天无法直接调用。</p>
+          <div className="zs-row">
+            <button className="primary" disabled={busy} onClick={()=>setup(true)}>添加到 Codex</button>
+            <button disabled={busy} onClick={()=>setup(false)}>本机自检</button>
+            <button disabled={busy} onClick={()=>copy(JSON.stringify({mcpServers:{zhishi:{command:queue.executable,args:["--notes-mcp"]}}},null,2),"mcp")}>
+              <Copy/>{copied==="mcp"?"配置已复制":"复制通用配置"}</button>
+          </div>
+          <details><summary>手动配置</summary>
+            <p>在支持本地 stdio 的客户端中添加名为 zhishi 的服务器。以下路径仅供自己使用，请勿公开。</p>
+            <pre>{"程序  "+queue.executable+"\n参数  --notes-mcp"}</pre>
+          </details>
         </section>
       </>}
     </>}
@@ -228,15 +375,15 @@ function IntakeDialog({data,source,save,view,plan,paste,close}:Props & {paste:bo
       </>}
     </>}
     {manual && <textarea readOnly aria-label="手动复制" value={manual} onFocus={e=>e.target.select()}/>}
-    {message && <p role="status">{message}</p>}
     </div>
+    {message && <div role="status" className="zs-result">{message}</div>}
     {problem && <div role="alert">{problem}</div>}
     <footer>
-      <small>{busy?"正在处理…":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"仅保存确认的内容，不会发给 AI"}</small>
+      <small>{busy?"正在处理…":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"草稿仅存本机，确认后入库"}</small>
       <button disabled={busy} onClick={close}>取消</button>
       {draft?<button className="primary" disabled={busy||!draft.title.trim()||askAppend&&!target||count>2048} onClick={send}>
         {draft.plan?"预览任务":target?"确认追加":"保存到知识笔记"}<ArrowRight/></button>:
-       tab==="粘贴笔记"?<button className="primary" disabled={!raw.trim()} onClick={()=>parse(raw)}>预览<ArrowRight/></button>:
+       (tab==="高级"||tab==="粘贴内容")?<button className="primary" disabled={!raw.trim()} onClick={()=>parse(raw)}>预览<ArrowRight/></button>:
        tab==="历史文件"?<button className="primary" disabled={busy||!picked.length} onClick={()=>{
          if (merge && count>2048) {warn("合并超过 2048 条内容，请减少选择。");return;}
          if (merge || picked.length===1) {warn("");preview(combine(picked));} else send();

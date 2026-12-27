@@ -142,6 +142,64 @@ fn valid_frame([x, y, width, height]: [i32; 4], zoom: u32) -> bool {
         && (60..=150).contains(&zoom)
 }
 
+// Session and download hosts are allowed for navigation only. The optional
+// native commands are limited to known conversation routes on the exact origin.
+#[cfg(any(windows, test))]
+fn selection_page(website: Website, raw: &str) -> bool {
+    let Ok(url) = tauri::Url::parse(raw) else {
+        return false;
+    };
+    let id = |s: &str| {
+        !s.is_empty()
+            && ![
+                "auth", "login", "log-in", "signin", "sign-in", "signup", "sign-up", "oauth",
+                "callback",
+            ]
+            .iter()
+            .any(|name| s.eq_ignore_ascii_case(name))
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    };
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query_pairs().any(|(key, _)| {
+            !matches!(
+                key.as_ref(),
+                "model" | "temporary-chat" | "q" | "hl" | "authuser" | "openaicom_referred"
+            ) && !key.starts_with("utm_")
+        })
+        || url.fragment().is_some_and(|s| !s.is_empty() && !id(s))
+    {
+        return false;
+    }
+    let path = url.path().strip_suffix('/').unwrap_or(url.path());
+    let parts: Vec<_> = path.split('/').skip(1).collect();
+    match (website, url.host_str(), parts.as_slice()) {
+        (Website::ChatGpt, Some("chatgpt.com"), []) => true,
+        (Website::ChatGpt, Some("chatgpt.com"), ["c" | "share" | "g", chat]) => id(chat),
+        (Website::ChatGpt, Some("chatgpt.com"), ["g", gpt, "c", chat]) => id(gpt) && id(chat),
+        (Website::Gemini, Some("gemini.google.com"), path) => {
+            let route = match path {
+                ["u", account, rest @ ..] if account.parse::<u32>().is_ok() => rest,
+                _ => path,
+            };
+            match route {
+                ["app"] => true,
+                ["app" | "share", chat] => id(chat),
+                ["app", "gem", gem, chat] => id(gem) && id(chat),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+#[path = "selection_menu.rs"]
+mod selection_menu;
+
 #[cfg(windows)]
 mod host {
     use super::*;
@@ -154,6 +212,8 @@ mod host {
 
     // WebView2 has UI-thread affinity. There is exactly one main window.
     struct Site {
+        // Unregister the menu before dropping its WebView.
+        _menu: Option<selection_menu::SelectionMenu>,
         view: WebView,
         _context: WebContext,
         zoom: u32,
@@ -245,7 +305,10 @@ mod host {
             .with_url(website.home())
             .build_as_child(&window)
             .map_err(failure)?;
+        // Older WebView2 runtimes may not support custom menu items.
+        let menu = selection_menu::SelectionMenu::install(parent.app_handle(), website, &view).ok();
         Ok(Site {
+            _menu: menu,
             view,
             _context: context,
             zoom: 100,
@@ -502,6 +565,48 @@ mod tests {
             login.navigate(site, site.home()).unwrap();
             assert_eq!(login.navigate(site, "https://example.org/"), Err("link"));
         }
+    }
+
+    #[test]
+    fn selection_is_restricted_to_conversation_pages() {
+        use Website::*;
+        for (site, url) in [
+            (ChatGpt, ChatGpt.home()),
+            (ChatGpt, "https://chatgpt.com/c/demo-1?model=demo#chapter"),
+            (ChatGpt, "https://chatgpt.com/g/g-demo/c/sample"),
+            (Gemini, Gemini.home()),
+            (Gemini, "https://gemini.google.com/app/demo?hl=zh-CN"),
+            (Gemini, "https://gemini.google.com/u/1/app/example/"),
+        ] {
+            assert!(selection_page(site, url));
+        }
+        for site in [ChatGpt, Gemini] {
+            for url in [
+                "https://accounts.google.com/signin",
+                "https://auth.openai.com/",
+                "https://chatgpt.com/auth/login",
+                "https://chatgpt.com/?login=true",
+                "https://chatgpt.com/#login",
+                "https://gemini.google.com/app/SignIn",
+                "https://chatgpt.com/?code=example",
+                "https://chatgpt.com/#access_token=example",
+                "https://chatgpt.com/c/demo%2Fauth",
+                "https://gemini.google.com/u/1/signin",
+                "https://gemini.google.com/app?continue=sample",
+                "https://sub.chatgpt.com/c/demo",
+                "https://chatgpt.com.example.org/c/demo",
+                "http://gemini.google.com/app",
+                "https://gemini.google.com:8080/app",
+                "about:blank",
+            ] {
+                assert!(!selection_page(site, url));
+            }
+        }
+        let mut with_user = tauri::Url::parse(ChatGpt.home()).unwrap();
+        with_user.set_username("demo").unwrap();
+        assert!(!selection_page(ChatGpt, with_user.as_str()));
+        assert!(!selection_page(ChatGpt, Gemini.home()));
+        assert!(!selection_page(Gemini, ChatGpt.home()));
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod deepseek;
 mod github;
 mod local_protection;
 mod official;
+mod mcp_setup;
 mod pet_codex;
 mod private_store;
 mod storage;
@@ -522,6 +523,7 @@ fn main() {
             coach::coach_settings,
             coach::coach_preview,
             coach::inbox::note_inbox,
+            mcp_setup::note_mcp_setup,
             save,
             load,
             companion,

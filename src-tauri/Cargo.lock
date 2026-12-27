@@ -4724,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "zhishi"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -4737,6 +4737,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "tokio",
+ "webview2-com",
  "windows",
  "wry",
  "zeroize",
