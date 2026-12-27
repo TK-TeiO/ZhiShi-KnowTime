@@ -1,0 +1,38 @@
+.voice-settings { container-type: inline-size; }
+.vs-nav, .vs-nav > div, .vs-actions, .vs-grid button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.vs-nav, .vs-actions { justify-content: space-between; flex-wrap: wrap; }
+.vs-nav button, .vs-grid button { font-size: 13px; color: var(--ink); }
+.vs-nav button { padding: 7px 10px; }
+.vs-nav button[aria-pressed="true"], .vs-grid button.vs-candidate {
+  background: var(--mint);
+  color: var(--green);
+  border-color: var(--green);
+}
+.vs-nav svg, .vs-grid svg { width: 16px; height: 16px; flex: none; }
+.vs-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin: 14px 0;
+}
+.vs-grid button {
+  justify-content: center;
+  padding: 13px 5px;
+  border: 1px solid var(--edge);
+  background: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.vs-grid button:hover:not(:disabled) { border-color: var(--green); }
+.vs-grid svg { color: var(--green); }
+.vs-grid button[aria-pressed="true"] svg:first-child { fill: currentColor; }
+.vs-actions small { flex: 1 1 220px; line-height: 1.65; }
+.vs-actions .primary { min-width: 119px; justify-content: center; }
+@container (max-width: 480px) {
+  .vs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vs-nav, .vs-nav > div { gap: 4px; }
+  .vs-nav button { padding: 6px; }
+}

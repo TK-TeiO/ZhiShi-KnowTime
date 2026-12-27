@@ -4,7 +4,7 @@ import type { Clip, Sample, LiveSummary } from "./liveMemory";
 
 import type { LiveProvider } from "./liveProvider";
 
-type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean };
+type Sound = { shared: boolean; mic: boolean; voiceOnly?: boolean; speaker?: number };
 const clock = () => performance.now();
 
 function surface(track: MediaStreamTrack) {
@@ -199,6 +199,7 @@ export class CaptureSession {
         (warning) => {
           this.warning = warning;
         },
+        sound.speaker,
       );
       await this.voice.init(
         this.microphone?.getAudioTracks()[0],

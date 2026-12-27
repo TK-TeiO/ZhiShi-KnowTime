@@ -91,6 +91,8 @@ import {
   type ServiceConfig,
 } from "./serviceConfig";
 import { petProvider } from "./liveProvider";
+import { VoiceSettings } from "./VoiceSettings";
+import { speakerId } from "./liveVoice";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
@@ -871,6 +873,7 @@ function App({ initial }: { initial: Data }) {
         </nav>
         <div className="spacer" />
         <LiveCompanion
+          speaker={speakerId(d.petSpeaker)}
           service={liveService}
           configure={configurePet}
           onActive={setLiveActive}
@@ -1299,6 +1302,13 @@ function App({ initial }: { initial: Data }) {
                   wake={() => togglePet(!pet)}
                   choose={() => choosePet(true)}
                 />
+                {settingsPage === 2 && (
+                  <VoiceSettings
+                    current={speakerId(d.petSpeaker)}
+                    busy={liveActive}
+                    choose={(petSpeaker) => patch({ petSpeaker })}
+                  />
+                )}
                 <Services
                   settings
                   scope="pet"

@@ -440,7 +440,15 @@ fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
     )
 }
 
-// 同步的 SAPI 运行在工作线程，音频仅通过本地 IPC 传输。
+// 只检查本地文件，进入设置不初始化引擎或采集设备。
+#[tauri::command]
+fn voice_status() -> Value {
+    #[cfg(windows)]
+    return voice::status();
+    #[cfg(not(windows))]
+    json!({"asr":false, "tts":false})
+}
+
 #[tauri::command]
 async fn voice_input(pcm: String) -> R<String> {
     if pcm.len() > 720000 {
@@ -453,10 +461,7 @@ async fn voice_input(pcm: String) -> R<String> {
         return Err("无效的音频长度。".into());
     }
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || {
-        voice::transcribe(&bytes)
-            .map_err(|_| "本地听写失败，请检查 Windows 简体中文语音识别包。".to_string())
-    })
+    return tauri::async_runtime::spawn_blocking(move || voice::transcribe(&bytes))
     .await
     .map_err(err)?;
     #[cfg(not(windows))]
@@ -464,16 +469,12 @@ async fn voice_input(pcm: String) -> R<String> {
 }
 
 #[tauri::command]
-async fn voice_output(text: String) -> R<String> {
+async fn voice_output(text: String, speaker: i32) -> R<Value> {
     if text.trim().is_empty() || text.chars().count() > 340 || text.contains('\0') {
         return Err("朗读文字格式错误。".into());
     }
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || {
-        voice::synthesize(&text)
-            .map(|pcm| base64::engine::general_purpose::STANDARD.encode(pcm))
-            .map_err(|_| "本机中文朗读不可用，请检查 Windows 中文语音包。".to_string())
-    })
+    return tauri::async_runtime::spawn_blocking(move || voice::synthesize(&text, speaker))
     .await
     .map_err(err)?;
     #[cfg(not(windows))]
@@ -495,6 +496,7 @@ fn main() {
             ask,
             stop_codex,
             stop_pet_request,
+            voice_status,
             voice_input,
             voice_output,
             codex_status,

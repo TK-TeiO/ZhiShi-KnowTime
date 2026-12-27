@@ -1,4 +1,4 @@
-import type { VoiceUpdate } from "./liveVoice";
+import { speakerName, type VoiceUpdate } from "./liveVoice";
 import { useState, useRef, useEffect, memo } from "react";
 import {
   MonitorPlay,
@@ -177,11 +177,13 @@ function Replay({ clip, back }: { clip: Clip; back: () => void }) {
 }
 
 export const LiveCompanion = memo(function LiveCompanion({
+  speaker,
   wake,
   service,
   configure,
   onActive,
 }: {
+  speaker: number;
   wake: () => void;
   service: LiveProvider;
   configure: () => void;
@@ -330,6 +332,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     shareStatus("starting");
     try {
       await active.start({
+        speaker,
         shared: voiceOnly ? false : shared,
         mic,
         voiceOnly,
@@ -619,7 +622,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div>
                     <b>麦克风对话 · 免按键</b>
                     <small>
-                      本机听写。说完自动提问，桌宠会显示并朗读回答。
+                      千问本机听写 · Kokoro {speakerName(speaker)}。说完自动提问并朗读回答。
                     </small>
                   </div>
                   <input

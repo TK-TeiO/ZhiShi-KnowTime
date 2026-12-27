@@ -29,12 +29,38 @@ function encode(pcm: Int16Array) {
 }
 const recognize = (pcm: Int16Array) =>
   call<string>("voice_input", { pcm: encode(pcm) });
+
+// Kokoro v1.1-zh 的 0–2 为英文发音人，3–57 为中文女声，58–102 为中文男声。
+export function speakerId(id?: number) {
+  return typeof id === "number" && Number.isInteger(id) && id >= 3 && id <= 102 ? id : 3;
+}
+export function speakerName(id: number) {
+  return (id < 58 ? "女声 " : "男声 ") + String(id < 58 ? id - 2 : id - 57).padStart(2, "0");
+}
+
+export type SpokenAudio = { pcm: string; sampleRate: number };
+export function speechBuffer(ctx: AudioContext, audio: SpokenAudio) {
+  if (!audio?.pcm || audio.sampleRate !== 24000)
+    throw Error("Kokoro 音频格式异常。");
+  const pcm = new Int16Array(Uint8Array.from(atob(audio.pcm), x => x.charCodeAt(0)).buffer);
+  const buffer = ctx.createBuffer(1, pcm.length, audio.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) data[i] = pcm[i] / 32768;
+  return buffer;
+}
 function spokenText(answer: string) {
   return Array.from(
     answer
       .replace(/```[\s\S]*?```/g, "")
       .replace(/https?:\/\/\S+/g, "")
       .replace(/[*#_`>|~]/g, "")
+      .replace(/\d+/g, digits => {
+        const read = (n: string) => "零一二三四五六七八九"[Number(n)];
+        if (digits.length === 2 && digits[0] !== "0")
+          return (digits[0] === "1" ? "" : read(digits[0])) + "十" +
+            (digits[1] === "0" ? "" : read(digits[1]));
+        return Array.from(digits, read).join("");
+      })
       .trim(),
   )
     .slice(0, 300)
@@ -69,6 +95,7 @@ export class VoiceLoop {
     emit: (event: VoiceUpdate) => void,
     snapshot: () => Promise<Snapshot>,
     notify: (text: string) => void,
+    private speaker = 3,
   ) {
     this.ctx = ctx;
     this.provider = provider;
@@ -189,7 +216,7 @@ export class VoiceLoop {
     const id = this.epoch;
     const valid = () =>
       id === this.epoch && !this.ended && !this.paused && !this.replay;
-    this.emit({ stage: "decoding", text: "正在听写…" });
+    this.emit({ stage: "decoding", text: "千问正在本机听写…" });
     this.background?.flush();
     // 只等本次发言结束时已开始的听写。同一时刻的后续字幕也不带入。
     const ended = now(),
@@ -235,15 +262,11 @@ export class VoiceLoop {
       const words = spokenText(answer);
       if (!words) return;
       try {
-        const encoded = await call<string>("voice_output", { text: words });
+        const audio = await call<SpokenAudio>("voice_output", {
+          text: words, speaker: this.speaker,
+        });
         if (!valid()) return;
-        const pcm = new Int16Array(
-          Uint8Array.from(atob(encoded), (x) => x.charCodeAt(0)).buffer,
-        );
-        if (!pcm.length) throw Error();
-        const buffer = this.ctx.createBuffer(1, pcm.length, 16000),
-          data = buffer.getChannelData(0);
-        for (let i = 0; i < data.length; i++) data[i] = pcm[i] / 32768;
+        const buffer = speechBuffer(this.ctx, audio);
         if (this.ctx.state === "suspended") await this.ctx.resume();
         if (!valid()) return;
         this.background?.reset();
@@ -263,7 +286,7 @@ export class VoiceLoop {
           this.emit({
             stage: "error",
             heard,
-            text: answer + "（本机朗读未成功）",
+            text: answer + "（Kokoro 朗读失败，请在桌宠与语音中检查音色包）",
           });
       }
     } catch (e) {
