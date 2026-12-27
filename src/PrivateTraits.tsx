@@ -197,11 +197,11 @@ export function usePrivateTraits(book: ChatBook, logs?: Log[]) {
   async function clear() {
     if (
       await ask({
-        title: "清除全部 AI 记忆？",
+        title: "清除问答和学习记忆？",
         action: "清除并关闭",
         danger: true,
         message:
-          "将清除本机记忆、旧版个人资料和相关设置，并关闭记忆。原有对话、笔记和计时记录都会保留。",
+          "将清除问答和学习记忆、旧版个人资料和相关设置，并关闭学习记忆。桌宠记忆在「桌宠与语音」中单独管理。原有对话、笔记和计时记录都会保留。",
       })
     )
       change(emptyTraits, "all");

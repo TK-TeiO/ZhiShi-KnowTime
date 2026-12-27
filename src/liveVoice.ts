@@ -1,5 +1,6 @@
 import { call } from "./model";
 import type { LiveProvider } from "./liveProvider";
+import { memoryEpoch } from "./petStore";
 import { Utterance } from "./voiceVad";
 import tapUrl from "./voiceWorklet.ts?worker&url";
 
@@ -17,6 +18,7 @@ export type VoiceUpdate = {
   heard?: string;
   manual?: boolean;
   proactive?: boolean;
+  memory?: string;
 };
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
@@ -48,7 +50,7 @@ export class VoiceLoop {
   private replay = false;
   private working = false;
   private request?: AbortController;
-  private previous?: { time: number; question: string; answer: string };
+  private previous?: { time: number; question: string; answer: string; epoch: number };
   private notify: (text: string) => void;
   constructor(
     ctx: AudioContext,
@@ -156,7 +158,7 @@ export class VoiceLoop {
   }
   recent(start = now() - 30000, end = now(), through = this.captionOrder) {
     this.captions = this.captions.filter((c) => c.time >= now() - 30000);
-    if (this.previous && now() - this.previous.time > 30000)
+    if (this.previous && (now() - this.previous.time > 30000 || this.previous.epoch !== memoryEpoch()))
       this.previous = undefined;
     return this.captions
       .filter((c) => c.time >= start && c.time <= end && c.order <= through)
@@ -166,7 +168,7 @@ export class VoiceLoop {
   }
   rememberComment(answer: string) {
     if (this.input && !this.ended)
-      this.previous = { time: now(), question: "", answer };
+      this.previous = { time: now(), question: "", answer, epoch: memoryEpoch() };
   }
   private async turn(pcm: Int16Array) {
     if (this.working || this.ended || this.paused || this.replay) return;
@@ -202,8 +204,9 @@ export class VoiceLoop {
       if (!valid()) return;
       const captions = this.recent(ended - 15000, ended, through);
       const previous = this.previous;
+      const epoch = memoryEpoch();
       const request = (this.request = new AbortController());
-      const answer = await this.provider.ask(
+      const { text: answer, accept } = await this.provider.ask(
         {
           ...frame,
           question: heard,
@@ -214,7 +217,9 @@ export class VoiceLoop {
         request.signal,
       );
       if (!valid()) return;
+      accept();
       this.previous = {
+        epoch,
         time: now(),
         question: heard,
         answer: answer.slice(0, 300),

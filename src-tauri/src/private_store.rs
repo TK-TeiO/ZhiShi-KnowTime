@@ -1,4 +1,4 @@
-//! 只由主窗口访问。学习库只保存不可反推特征的随机编号；特征不进入 journal。
+//! 主窗口专用。学习库只保存随机编号，个人特征和桌宠记忆分别加密并独立计版。
 use super::{data_dir, err, local_protection, storage, R, STORAGE_GATE};
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -40,6 +40,18 @@ fn empty() -> Value {
     json!({"revision":0,"body":null})
 }
 
+fn format_for(file: &Path) -> &'static str {
+    if file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.ends_with(".pet"))
+    {
+        "zhishi-pet-v1"
+    } else {
+        "zhishi-traits-v1"
+    }
+}
+
 fn read_slot(file: &Path) -> R<Value> {
     let meta = match fs::symlink_metadata(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(empty()),
@@ -52,7 +64,7 @@ fn read_slot(file: &Path) -> R<Value> {
     let sealed = fs::read(file).map_err(|_| DENIED)?;
     let bytes = Zeroizing::new(local_protection::protect(&sealed, false).map_err(|_| DENIED)?);
     let raw: Value = serde_json::from_slice(&bytes).map_err(|_| DENIED)?;
-    if raw["format"] != "zhishi-traits-v1"
+    if raw["format"] != format_for(file)
         || raw["slot"].as_str() != file.file_stem().and_then(|v| v.to_str())
         || !raw["revision"]
             .as_i64()
@@ -72,10 +84,13 @@ fn load_at(base: &Path, db: &Connection) -> R<Value> {
     }
 }
 fn save_at(base: &Path, db: &Connection, revision: i64, body: Value) -> R<i64> {
+    write_slot(slot(base, db, true)?.ok_or(FAILED)?, revision, body)
+}
+
+fn write_slot(file: PathBuf, revision: i64, body: Value) -> R<i64> {
     if !body.is_object() && !body.is_null() || !(0..9_007_199_254_740_990).contains(&revision) {
         return Err(FAILED.into());
     }
-    let file = slot(base, db, true)?.ok_or(FAILED)?;
     if read_slot(&file)?["revision"].as_i64() != Some(revision) {
         return Err(CONFLICT.into());
     }
@@ -84,7 +99,7 @@ fn save_at(base: &Path, db: &Connection, revision: i64, body: Value) -> R<i64> {
     let token = file.file_stem().and_then(|s| s.to_str()).ok_or(FAILED)?;
     let data = Zeroizing::new(
         serde_json::to_vec(
-            &json!({"format":"zhishi-traits-v1","slot":token,"revision":next,"body":body}),
+            &json!({"format":format_for(&file),"slot":token,"revision":next,"body":body}),
         )
         .map_err(|_| FAILED)?,
     );
@@ -124,9 +139,52 @@ pub fn trait_save(window: tauri::WebviewWindow, revision: i64, body: Value) -> R
     with_private(window, |base, db| save_at(base, db, revision, body))
 }
 
+fn pet_slot(base: &Path, db: &Connection, create: bool) -> R<Option<PathBuf>> {
+    Ok(slot(base, db, create)?.map(|file| file.with_extension("pet.dpapi")))
+}
+
+#[tauri::command]
+pub fn pet_memory_load(window: tauri::WebviewWindow) -> R<Value> {
+    with_private(window, |base, db| match pet_slot(base, db, false)? {
+        Some(file) => read_slot(&file),
+        None => Ok(empty()),
+    })
+    .map_err(|_| "桌宠记忆读取失败，已暂停使用。".into())
+}
+
+#[tauri::command]
+pub fn pet_memory_save(window: tauri::WebviewWindow, revision: i64, body: Value) -> R<i64> {
+    with_private(window, |base, db| {
+        write_slot(pet_slot(base, db, true)?.ok_or(FAILED)?, revision, body)
+    })
+    .map_err(|_| "桌宠记忆未保存，请重新打开知时核对。".into())
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    #[test]
+    fn pet_memory_is_separate_and_deletion_rejects_stale_writes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let db = crate::open(&root.join("sample.db")).unwrap();
+        assert!(pet_slot(root, &db, false).unwrap().is_none());
+        let pet = pet_slot(root, &db, true).unwrap().unwrap();
+        let data = json!({"memory":"synthetic-pet-memory"});
+        assert_eq!(write_slot(pet.clone(), 0, data.clone()).unwrap(), 1);
+        assert_eq!(load_at(root, &db).unwrap(), empty());
+        assert_eq!(save_at(root, &db, 0, json!({"other":true})).unwrap(), 1);
+        assert_eq!(read_slot(&pet).unwrap()["body"], data);
+        let bytes = fs::read(&pet).unwrap();
+        let marker = b"synthetic-pet-memory";
+        assert!(!bytes.windows(marker.len()).any(|x| x == marker));
+        assert_eq!(write_slot(pet.clone(), 1, Value::Null).unwrap(), 2);
+        assert!(write_slot(pet.clone(), 1, data).is_err());
+        assert_eq!(read_slot(&pet).unwrap()["body"], Value::Null);
+        assert_eq!(load_at(root, &db).unwrap()["body"]["other"], true);
+        fs::copy(slot(root, &db, false).unwrap().unwrap(), &pet).unwrap();
+        assert!(read_slot(&pet).is_err());
+    }
     #[test]
     fn isolated_and_revocable() {
         let dir = tempfile::tempdir().unwrap();

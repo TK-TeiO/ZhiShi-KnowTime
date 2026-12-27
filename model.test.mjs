@@ -1643,11 +1643,12 @@ function scene(color = 0, width = 60, height = 40) {
 
 function talkFixture(images = true) {
   let time = 0, serial = 0;
-  const requests = [], shown = [], renders = [];
+  const requests = [], shown = [], renders = [], accepted = [];
   const talk = new ScreenTalk({
     images, issue: "",
     ask: (input, signal) => new Promise((resolve, reject) =>
-      requests.push({ input, signal, resolve, reject })),
+      requests.push({ input, signal, resolve: text =>
+        resolve({ text, accept: () => { accepted.push(text); } }), reject })),
   }, text => shown.push(text), () => time);
   const tick = (pixels = scene(), render) => {
     time += 500;
@@ -1661,7 +1662,7 @@ function talkFixture(images = true) {
     for (let i = 0; i < 5; i++) await tick();
     await tick(scene(180));
   };
-  return { talk, requests, shown, renders, tick, change, move };
+  return { talk, requests, shown, renders, tick, change, move, accepted };
 }
 
 test("主动搭话没有固定时刻，静止、光标、单个角标及持续匀速切换不会反复发图", async () => {
@@ -1701,7 +1702,7 @@ test("动态画面中的区域翻色伴随状态栏变化，当帧就能开始�
 });
 
 test("突变后一帧交给模型判断，带上变化前后的画面，只有明确的搭话才显示", async () => {
-  const { talk, requests, tick, change, renders, shown, move } = talkFixture();
+  const { talk, requests, tick, change, renders, shown, move, accepted } = talkFixture();
   talk.enable(true);
   await change();
   assert.equal(requests.length, 0);
@@ -1726,6 +1727,7 @@ test("突变后一帧交给模型判断，带上变化前后的画面，只有�
   }
   assert.equal(requests.length, 4);
   assert.equal(shown.length, 1);
+  assert.deepEqual(accepted, ["[搭话]这球居然贴着门柱进了！"]);
 });
 
 test("关闭、文字服务和各类暂停均不允许发图，恢复后不能带入暂停前画面", async () => {

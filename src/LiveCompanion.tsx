@@ -20,6 +20,8 @@ import { CaptureSession, captureMessage } from "./liveCapture";
 import { timeLabel, previewDeadline } from "./liveMemory";
 import type { Clip, LiveSummary } from "./liveMemory";
 import type { LiveProvider } from "./liveProvider";
+import { beginPetSession, rateComment, usePetMemory, prepareRecall } from "./petStore";
+import { MemoryControl } from "./PetMemoryPanel";
 import "./live.css";
 
 const topic = "zhishi-companion-panel";
@@ -62,6 +64,14 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   };
   const [compact, setCompact] = useState(false);
   const [long, setLong] = useState(false);
+  const [rated, setRated] = useState("");
+  function rate(liked: boolean) {
+    if (!voice.memory) return;
+    const ch = new BroadcastChannel(topic);
+    ch.postMessage({ type: "rate", id: voice.memory, liked });
+    ch.close();
+    setRated(voice.memory);
+  }
   const content = useRef<HTMLSpanElement>(null);
   const body = state === "thinking" && voice.heard
     ? "你说「" + voice.heard + "」"
@@ -97,6 +107,12 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
       <span className="speech-scroll" data-compact={long && compact}>
         <span ref={content}>{body}</span>
       </span>
+      {voice.memory && voice.memory !== rated && (
+        <div className="pet-rate">
+          <button onClick={() => rate(true)}>这句对味</button>
+          <button onClick={() => rate(false)}>轻点吐槽</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -229,6 +245,8 @@ export const LiveCompanion = memo(function LiveCompanion({
   const [comment, setComment] = useState("");
   const talk = summary && !summary.voiceOnly ? session.current?.talk : undefined;
   const manual = editing || making || !!sheet || busy;
+  usePetMemory();
+  const memories = sheet ? prepareRecall(question) : undefined;
   useLayoutEffect(() => {
     talk?.hold("pet", !petOpen);
     talk?.hold("manual", manual);
@@ -314,6 +332,9 @@ export const LiveCompanion = memo(function LiveCompanion({
   useEffect(() => {
     const ch = (bus.current = new BroadcastChannel(topic));
     ch.onmessage = (e) => {
+      if (e.data?.type === "rate" && typeof e.data.liked === "boolean" &&
+          e.data.id === currentVoice.current?.memory)
+        rateComment(e.data.id, e.data.liked);
       if (e.data === "voice-status")
         ch.postMessage({ type: "voice", voice: currentVoice.current });
       if (e.data === "skip-turn") session.current?.skipTurn();
@@ -339,6 +360,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     if (session.current || !video.current || (mic && issue)) return;
     report("");
     wait(true);
+    beginPetSession();
     const active = new CaptureSession(
       video.current,
       service,
@@ -410,7 +432,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     reply("");
     preview(undefined);
     try {
-      const result = await s.service.ask(
+      const { text: result, accept } = await s.service.ask(
         {
           question,
           image: sheet.image,
@@ -420,6 +442,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         s.signal,
       );
       if (s === session.current) {
+        accept();
         reply(result);
         if (captureMode.current === "screen")
           publish({ stage: "answer", text: result, manual: true });
@@ -586,6 +609,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                 </button>
               )}
             </div>
+            <MemoryControl compact />
             {issue && (
               <p role="status" className="live-warning">
                 {issue}
@@ -782,6 +806,12 @@ export const LiveCompanion = memo(function LiveCompanion({
                           </div>
                         )}
                         <small>
+                          {memories && (
+                            <span className="live-caption">
+                              将附带语气「{memories.tone}」
+                              {memories.items.map(m => <span key={m.id}> · {m.text}</span>)}
+                            </span>
+                          )}
                           {sheet.captions && (
                             <span className="live-caption">
                               将附带媒体转写「{sheet.captions}」

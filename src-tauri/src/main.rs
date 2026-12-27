@@ -539,6 +539,8 @@ fn main() {
             github::github_write,
             private_store::trait_load,
             private_store::trait_save,
+            private_store::pet_memory_load,
+            private_store::pet_memory_save,
             storage::storage_info,
             storage::open_storage,
             storage::choose_storage,

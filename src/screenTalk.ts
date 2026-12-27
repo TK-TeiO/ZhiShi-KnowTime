@@ -20,7 +20,7 @@ export function talkPrompt(count: number) {
 // One detector per active share. Pausing also clears the pre-event frames.
 export class ScreenTalk {
   private service: LiveProvider;
-  private say: (text: string) => void;
+  private say: (text: string, memory?: string) => void;
   private now: () => number;
   private enabled = false;
   private holds = new Set<Hold>();
@@ -34,7 +34,7 @@ export class ScreenTalk {
   private nextAllowed = 0;
   private attempts: number[] = [];
 
-  constructor(service: LiveProvider, say: (text: string) => void, now = () => performance.now()) {
+  constructor(service: LiveProvider, say: (text: string, memory?: string) => void, now = () => performance.now()) {
     this.service = service;
     this.say = say;
     this.now = now;
@@ -118,7 +118,7 @@ export class ScreenTalk {
       if (!image.startsWith("data:image/png;base64,")) throw Error("没有可用画面");
       this.attempts.push(this.now());
       this.nextAllowed = this.now() + 4000;
-      const raw = await this.service.ask({
+      const { text: raw, accept } = await this.service.ask({
         image, count: frames.length, question: "", initiative: true,
       }, request.signal);
       if (this.current !== request || this.now() - now > maxAge) return;
@@ -128,7 +128,7 @@ export class ScreenTalk {
       if (!key || this.recent.includes(key)) return;
       this.recent = [key, ...this.recent.slice(0, 2)];
       this.nextAllowed = this.now() + 8000;
-      this.say(text);
+      this.say(text, accept());
     } catch {
       if (this.current === request) this.failed = true;
     } finally {

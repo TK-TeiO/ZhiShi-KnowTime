@@ -13,6 +13,7 @@ const approved = new Set([
   "index.html",
   "model.test.mjs",
   "noteSync.test.mjs",
+  "petMemory.test.mjs",
   "package.json",
   "package-lock.json",
   "rust-toolchain",

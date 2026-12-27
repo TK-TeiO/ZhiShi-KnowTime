@@ -94,6 +94,8 @@ import {
   type PetModel,
   type ServiceConfig,
 } from "./serviceConfig";
+import { loadPetMemory, petWrites } from "./petStore";
+import { MemoryControl } from "./PetMemoryPanel";
 import { petProvider } from "./liveProvider";
 import { VoiceSettings } from "./VoiceSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
@@ -166,7 +168,8 @@ window.onbeforeunload = (e) => {
   if (
     saves.pending ||
     traitWrites.pending ||
-    ((saves.blocked || traitWrites.blocked) && !discarding)
+    petWrites.pending ||
+    ((saves.blocked || traitWrites.blocked || petWrites.blocked) && !discarding)
   ) {
     e.preventDefault();
     e.returnValue = "";
@@ -199,8 +202,8 @@ function WindowCard({
   );
 }
 async function readyForMigration() {
-  while (saves.pending || traitWrites.pending)
-    await Promise.all([saves.pending, traitWrites.pending]);
+  while (saves.pending || traitWrites.pending || petWrites.pending)
+    await Promise.all([saves.pending, traitWrites.pending, petWrites.pending]);
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
@@ -215,6 +218,7 @@ function download({ github: _connection, ...data }: Data) {
 }
 const channel = new BroadcastChannel("zhishi-local");
 function App({ initial }: { initial: Data }) {
+  useEffect(() => { void loadPetMemory(); }, []);
   const [d, set] = useState(initial),
     ref = useRef(d);
   function patch(update: Partial<Data>) {
@@ -452,6 +456,8 @@ function App({ initial }: { initial: Data }) {
           saves.pending ||
           traitWrites.pending ||
           traitWrites.blocked ||
+          petWrites.pending ||
+          petWrites.blocked ||
           unsavedNote.current
         ) {
           e.preventDefault();
@@ -462,8 +468,8 @@ function App({ initial }: { initial: Data }) {
             return;
           closing = true;
           try {
-            while (saves.pending || traitWrites.pending)
-              await Promise.all([saves.pending, traitWrites.pending]);
+            while (saves.pending || traitWrites.pending || petWrites.pending)
+              await Promise.all([saves.pending, traitWrites.pending, petWrites.pending]);
             if (
               unsavedNote.current &&
               !(await ask({
@@ -477,13 +483,15 @@ function App({ initial }: { initial: Data }) {
             )
               return;
             // A timer or a background reply may have changed the snapshot during confirmation.
-            while (saves.pending || traitWrites.pending)
-              await Promise.all([saves.pending, traitWrites.pending]);
+            while (saves.pending || traitWrites.pending || petWrites.pending)
+              await Promise.all([saves.pending, traitWrites.pending, petWrites.pending]);
             if (
-              (!saves.blocked && !traitWrites.blocked) ||
+              (!saves.blocked && !traitWrites.blocked && !petWrites.blocked) ||
               (await ask({
                 title: "放弃未保存的修改？",
-                message: traitWrites.blocked
+                message: petWrites.blocked
+                  ? "桌宠记忆修改或清除未保存。请重新打开核对。其他未保存的修改也可能丢失。"
+                  : traitWrites.blocked
                   ? "个人特征修改或清除未保存。普通学习备份不包含特征，请重新打开核对。其他未保存的修改也可能丢失。"
                   : "退出后，未保存的修改将丢失。你可以先取消，再去设置中导出备份。",
                 danger: true,
@@ -491,7 +499,7 @@ function App({ initial }: { initial: Data }) {
                 icon: Bell,
               }))
             ) {
-              discarding = saves.blocked || traitWrites.blocked;
+              discarding = saves.blocked || traitWrites.blocked || petWrites.blocked;
               await getCurrentWindow().destroy();
             }
           } finally {
@@ -1325,6 +1333,7 @@ function App({ initial }: { initial: Data }) {
                   wake={() => togglePet(!pet)}
                   choose={() => choosePet(true)}
                 />
+                {settingsPage === 2 && <MemoryControl />}
                 {settingsPage === 2 && <VoiceSettings />}
                 <Services
                   settings

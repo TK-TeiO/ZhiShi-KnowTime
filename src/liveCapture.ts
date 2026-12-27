@@ -86,9 +86,9 @@ export class CaptureSession {
     this.service = service;
     this.show = show;
     this.fail = fail;
-    this.talk = new ScreenTalk(service, text => {
+    this.talk = new ScreenTalk(service, (text, memory) => {
       this.voice?.rememberComment(text);
-      broadcast({ stage: "answer", text, proactive: true, manual: !this.microphone });
+      broadcast({ stage: "answer", text, memory, proactive: true, manual: !this.microphone });
     });
     this.broadcast = event => {
       this.talk.hold("voice", !["ready", "answer", "error"].includes(event.stage));
