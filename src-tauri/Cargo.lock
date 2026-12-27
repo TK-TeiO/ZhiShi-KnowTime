@@ -4724,9 +4724,10 @@ dependencies = [
 
 [[package]]
 name = "zhishi"
-version = "0.29.0"
+version = "0.30.0"
 dependencies = [
  "base64 0.22.1",
+ "dom_query",
  "futures-util",
  "reqwest 0.12.28",
  "rusqlite",

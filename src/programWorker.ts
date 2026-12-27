@@ -42,10 +42,10 @@ self.onmessage = async ({ data }) => {
         guestSource(virtualSource, data.html, data.width, data.theme),
         true,
       );
-      deadline = performance.now() + 220;
+      deadline = performance.now() + 600;
       run(source);
       run("__ready()");
-    } else deadline = performance.now() + 100;
+    } else deadline = performance.now() + (data.boxes?.length || data.events?.length ? 340 : 180);
     const jobs = vm.runtime.executePendingJobs(40);
     if (jobs.error) {
       jobs.error.dispose();

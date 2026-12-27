@@ -3194,7 +3194,8 @@ test("交互程序仅识别指定格式，普通代码、截断内容和过大�
   assert.deepEqual(readDiagram("ZHISHI-APP", html), {kind: "program", title: "波形", html});
   for (const lang of ["", "html", "js", "zhishi-ui", "json"]) assert(!readDiagram(lang,html));
   assert(!readDiagram("zhishi-app", html.slice(0,-1)));
-  assert(!readDiagram("zhishi-app", html + " ".repeat(80000)));
+  assert(readDiagram("zhishi-app",html.replace("频率","频率".repeat(50000))));
+  assert(!readDiagram("zhishi-app", html + " ".repeat(180000)));
   const head = "说明\n~~~zhishi-app";
   for (const s of [head.slice(0,-1),head,head+"\n"+html]) assert.equal(previewText(s).text,"说明");
   const full = head+"\n"+html+"\n~~~";
@@ -3420,4 +3421,39 @@ test("弹窗和缩放同时发生时只显示最新尺寸，失败后可以重�
   assert.deepEqual(calls.at(-1), ["position", frame, 80]);
   await queue.visit("chatgpt", "reload");
   assert.equal(calls.at(-1)[0], "reload");
+});
+test("官网收藏按原顺序保留两个演示、正文、表格和来源，归档不发送程序", async () => {
+  const {parseHTML}=await import("linkedom");
+  const {webAnswer}=await import("./src/webAnswer.ts");
+  const {compileNote}=await import("./src/noteIntake.ts");
+  const {collectionSample,refileText}=await import("./src/collectionAI.ts");
+  const old=globalThis.document;
+  try{
+    globalThis.document=parseHTML("<html><body></body></html>").document;
+    const media=["色彩","声波"].map(title=>({kind:"demo",title,
+      content:"<h3>"+title+"</h3><button>下一步</button><script>let marker=22;</script>"}));
+    const html='<h2>标题</h2><iframe data-asset="0"></iframe><p>中间</p><iframe data-asset="1"></iframe><table><tr><td>单位</td></tr><tr><td>秒</td></tr></table>';
+    for(const site of ["chatgpt","gemini"]){
+      const input=await webAnswer({html,media},site,async s=>s.includes("marker=22"));
+      assert.equal(input.capture.demos,2);
+      const note=compileNote(input,[],[],"example","2026-01-01");
+      const page=note.document.pages[0];
+      assert.equal(page.excerpt.source,site==="chatgpt"?"ChatGPT 官网":"Gemini 官网");
+      assert.match(page.answer,/标题[\s\S]*色彩[\s\S]*中间[\s\S]*声波[\s\S]*单位[\s\S]*秒/);
+      assert.equal(parseBody(page.answer).clips.length,2);
+      for(const sample of [collectionSample(input),refileText(page.answer)]){
+        assert.match(sample,/色彩[\s\S]*声波/);
+        assert.doesNotMatch(sample,/marker|<script>/);
+      }
+      assert.throws(()=>compileNote(input,[note],[],"duplicate","2026-01-02"),/已有相同收藏/);
+      assert.throws(()=>compileNote(structuredClone(input),[],[],"copy","2026-01-02"),/网页程序/);
+    }
+    let probes=0;
+    const partial=await webAnswer({html,media:[{...media[0],content:'<script src="https://example.invalid/lib.js"></script>'},media[1]]},
+      "gemini",async()=>{probes++;return false});
+    assert.equal(probes,1);
+    assert.equal(partial.capture.demos,0);
+    assert.deepEqual(partial.capture.missing,["色彩","声波"]);
+    assert.equal(parseBody(partial.pieces[0].answer).clips.length,0);
+  }finally{if(old)globalThis.document=old;else delete globalThis.document}
 });

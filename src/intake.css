@@ -84,7 +84,7 @@
   .qa-bar .zs-copy-label { display:none; }
 }
 @container (max-width: 1080px) {
-  .qa-bar .zs-collect button+button svg { display:none; }
+  .qa-bar .zs-collect button+button:last-child svg { display:none; }
 }
 @container (max-width: 960px) {
   .qa-bar .qa-host span { display:none; }

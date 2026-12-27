@@ -1,6 +1,6 @@
 {
   "productName": "知时",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "identifier": "app.zhishi.focus",
   "build": {
     "frontendDist": "../dist",

@@ -27,6 +27,8 @@ const approved = new Set([
   "src-tauri/Cargo.lock",
   "src-tauri/Cargo.toml",
   "src-tauri/build.rs",
+  "src-tauri/src/official/answer_archive.rs",
+  "src-tauri/src/official/host/capture.rs",
   "src-tauri/tauri.conf.json",
 ]);
 const images = new Map([

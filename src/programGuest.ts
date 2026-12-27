@@ -36,6 +36,18 @@ export const installGuest = String.raw`
     const [x,y,w,h]=boxes.get(idOf(el))||[0,0,attr(el,"width",innerWidth),attr(el,"height",280)];
     return {x,y,width:w,height:h,left:x,top:y,bottom:y+h,right:x+w};
   };
+  // The VM has no live DOM. Use explicit CSS/SVG values and measured geometry,
+  // leaving stylesheet-only values empty so the component can use its defaults.
+  globalThis.getComputedStyle=el=>{
+    const measured=rect(el);
+    const read=k=>{
+      const value=el.style?.getPropertyValue(k)||el.getAttribute(k);
+      if(value)return value;
+      return k==="width"||k==="height"?measured[k]+"px":"";
+    };
+    return new Proxy({getPropertyValue:read},{get:(obj,k)=>typeof k!=="string"||k in obj?
+      obj[k]:read(k.replace(/[A-Z]/g,c=>"-"+c.toLowerCase()))});
+  };
   Element.prototype.getBoundingClientRect=function(){return rect(this)};
   for(const key of ["clientWidth","clientHeight","offsetWidth","offsetHeight"]){
     Object.defineProperty(Element.prototype,key,{get(){return rect(this)[key.endsWith("Width")?"width":"height"]}});
@@ -43,6 +55,40 @@ export const installGuest = String.raw`
   Object.defineProperty(HTMLInputElement.prototype,"checked",{get(){return this.hasAttribute("checked")},set(b){this.toggleAttribute("checked",!!b)}});
   Object.defineProperty(HTMLInputElement.prototype,"valueAsNumber",{get(){return Number(this.value)},set(n){this.value=String(n)}});
   Object.defineProperty(HTMLSelectElement.prototype,"value",{get(){let o=this.querySelector("[selected]")||this.options[0];return o?(o.getAttribute("value")??o.textContent):""},set(v){for(const o of this.options)o.toggleAttribute("selected",(o.getAttribute("value")??o.textContent)===String(v))}});
+  // The virtual DOM uses an HTML parser for SVG fragments. Expand self-closing
+  // shapes to avoid nesting the following nodes inside the preceding shape.
+  const markup=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML");
+  if(markup?.set&&markup.get){
+    const assign=markup.set;
+    Object.defineProperty(Element.prototype,"innerHTML",{...markup,set(v){
+      if(this.localName==="svg"||this.ownerSVGElement||this.closest?.("svg"))
+        v=String(v).replace(/<(line|path|rect|circle|polyline|polygon|ellipse|stop|use)(\s[^<>]*?)?\/>/gi,(_,tag,a)=>"<"+tag+(a||"")+"></"+tag+">");
+      assign.call(this,v);
+    }});
+  }
+  Object.defineProperty(HTMLSelectElement.prototype,"selectedIndex",{
+    get(){const opts=[...this.querySelectorAll("option")],i=opts.findIndex(o=>o.hasAttribute("selected"));return i<0&&opts.length?0:i},
+    set(i){
+      const opts=[...this.querySelectorAll("option")],changed=this.selectedIndex!==Number(i);
+      opts.forEach((o,n)=>o.toggleAttribute("selected",n===Number(i)));
+      if(changed)this.replaceChildren(...opts.map(o=>o.cloneNode(true)));
+    }
+  });
+  const observers=new Set();
+  globalThis.ResizeObserver=class{
+    constructor(fn){this.fn=fn;this.targets=new Map()}
+    observe(n){if(observers.size>80)throw Error("observer");this.targets.set(n,"");observers.add(this)}
+    unobserve(n){this.targets.delete(n);if(!this.targets.size)observers.delete(this)}
+    disconnect(){this.targets.clear();observers.delete(this)}
+    check(){
+      const changes=[];
+      for(const [target,prev] of this.targets){
+        const contentRect=rect(target),key=contentRect.width+"/"+contentRect.height;
+        if(prev!==key){this.targets.set(target,key);changes.push({target,contentRect})}
+      }
+      if(changes.length)this.fn(changes,this);
+    }
+  };
   for(const key of ["width","height"])Object.defineProperty(HTMLCanvasElement.prototype,key,{
     get(){return attr(this,key,key==="width"?300:150)},set(n){this.setAttribute(key,n)}
   });
@@ -93,6 +139,7 @@ export const installGuest = String.raw`
       emitEvent(n,msg.name,msg.detail);
       emitEvent(docEvents,msg.name,msg.detail);
     }
+    for(const observer of [...observers])observer.check();
     const todo=[...frames];
     for(const [id,t] of [...timers]){
       if(clock<t.at)continue;

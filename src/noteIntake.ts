@@ -1,3 +1,4 @@
+import { webText } from "./webPiece.ts";
 import { filingCatalog, resolveSection } from "./sectionMatch.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
 import { collectExcerpts, pieceFor, staticText, type Excerpt, type Piece } from "./excerpts.ts";
@@ -22,6 +23,7 @@ type Source = Excerpt["source"];
 export type Intake = {
   title: string; category: string; tags: string[]; pieces: Piece[];
   append?: boolean; plan?: string; collected?: boolean;
+  capture?:{demos:number;images:number;missing:string[]};
 };
 const clean = (v: unknown, max = 500_000) => {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw Error("内容为空或过长，请检查标题、分区与各块的文字。");
@@ -80,7 +82,7 @@ export function readZS(input: string, source: Source): Intake {
 export function compileNote(input: Intake, notes: Entry[], rules: FilingRule[] | undefined, id: string, day: string, targetId = "") {
   // Inspect parsed language names too, including Markdown character references.
   for (const p of input.pieces) {
-    if (parseBody(p.answer,true).clips.some(c=>c.spec.kind==="program"))
+    if (webText(p)===undefined && parseBody(p.answer,true).clips.some(c=>c.spec.kind==="program"))
       throw Error("请将网页程序改为普通代码或步骤演示后再导入。");
   }
   const library = notes.filter(n=>n.kind === "知识笔记");
@@ -97,11 +99,11 @@ export function compileNote(input: Intake, notes: Entry[], rules: FilingRule[] |
     // Resolve again against the latest library after a slow model response. Explicit imports keep their paths.
     if(input.collected && input.category!=="待整理"){
       const topic={title:n.document.title,tags:n.document.tags,category:suggested==="待整理"?"":suggested};
-      n.document.section=resolveSection(filingCatalog(library),topic,rules,input.pieces[0]?.answer).section;
+      n.document.section=resolveSection(filingCatalog(library),topic,rules,input.pieces[0] && (webText(input.pieces[0]) ?? input.pieces[0].answer)).section;
     }else n.document.section=suggested || "待整理";
     if (library.some(item=>item.document && (item.document.title===n.document.title || (input.collected && item.document.localOnly)) &&
         item.document.pages.length===n.document.pages.length &&
-        item.document.pages.every((p,i)=>p.question===n.document.pages[i].question && p.answer===n.document.pages[i].answer)))
+        item.document.pages.every((p,i)=>p.question===n.document.pages[i].question && p.answer===n.document.pages[i].answer && p.picture===n.document.pages[i].picture)))
       throw new DuplicateIntake(input.collected ? "已有相同收藏，无需重复保存。" : "已有相同笔记「" + n.document.title + "」。");
   }
   return n;

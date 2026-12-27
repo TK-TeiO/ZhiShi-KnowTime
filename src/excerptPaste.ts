@@ -1,10 +1,10 @@
 import { parseBody } from "./noteFormat.ts";
 import { mathText } from "./richBlocks.ts";
-import { pieceFor, type Excerpt, type Piece } from "./excerpts.ts";
+import { referenceUrl, pieceFor, type Excerpt, type Piece } from "./excerpts.ts";
 
 // The host supplies a detached template. Only walk its contents; never adopt
 // pasted nodes into the document, follow links, or fetch image URLs.
-export function richCopy(root: ParentNode) {
+export function richCopy(root: ParentNode, links = false) {
   let count = 0;
   function render(n: Node, depth = 0): string {
     if (++count > 30000 || depth > 64) throw Error("内容层级过多，请分段复制。");
@@ -34,12 +34,19 @@ export function richCopy(root: ParentNode) {
         .filter(cell => /^(td|th)$/i.test(cell.localName))
         .map(cell => render(cell, depth + 1).trim().replace(/\n/g, " ").replace(/\|/g, "\\|")));
       if (!rows.length || !rows[0].length || rows.some(row => row.length !== rows[0].length) ||
-          el.querySelector("[rowspan],[colspan]")) return "\n\n〔待补图〕\n\n";
+          el.querySelector("[rowspan],[colspan]")) {
+        if (links && rows.length) return "\n\n"+rows.map(row=>row.join(" · ")).join("\n\n")+"\n\n";
+        return "\n\n〔待补图〕\n\n";
+      }
       rows.splice(1, 0, rows[0].map(() => "---"));
       return "\n\n" + rows.map(row => "| " + row.join(" | ") + " |").join("\n") + "\n\n";
     }
     const s = [...el.childNodes].map(child => render(child, depth + 1)).join("");
     if (!s.trim()) return s;
+    if (links && tag === "a") {
+      const href = referenceUrl(el.getAttribute("href") || "");
+      if(href && !/[()]/.test(href) && !/[\[\]]/.test(s)) return "[" + s + "](" + href + ")";
+    }
     if (tag === "strong" || tag === "b") return "**" + s + "**";
     if (tag === "code") return "\x60" + s + "\x60";
     if (/^h[1-6]$/.test(tag)) return "\n\n" + "#".repeat(Number(tag[1])) + " " + s.trim() + "\n\n";

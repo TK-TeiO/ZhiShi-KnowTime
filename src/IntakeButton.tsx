@@ -11,6 +11,8 @@ import { readHistoryFiles } from "./historyFiles";
 import { readableNote } from "./noteTree";
 import { listen } from "@tauri-apps/api/event";
 import type { Website } from "./officialLayout";
+import { webAnswer, type Snapshot } from "./webAnswer";
+import { collectionSample } from "./collectionAI";
 import { quickIntake } from "./quickIntake";
 import "./intake.css";
 
@@ -63,6 +65,8 @@ export function IntakeButton(props:Props) {
   const [receipt,tell]=useState<Receipt>();
   const [summary,seen]=useState<Summary>();
   const [saving,spin]=useState(false);
+  const [progress,describe]=useState("");
+  const [partial,review]=useState<{input:Intake;owner:Props}>();
   const active=useRef(false), working=useRef(false);
   const routes=useContext(NoteRoutes);
   const latest=useRef({open,props,routes});
@@ -117,7 +121,9 @@ export function IntakeButton(props:Props) {
       } finally {if(active.current)showJob(undefined);}
     }
     const {entry}=await owner.save([draft],"",true);
-    if(active.current) tell({entry,text:prefix+entry.document?.section+" · "+entry.document?.title});
+    const capture=input.capture;
+    const summary=capture ? [capture.demos && capture.demos+" 个演示",capture.images && capture.images+" 张图片",capture.missing.length && capture.missing.length+" 项未保存"].filter(Boolean).join(" · ") : "";
+    if(active.current) tell({entry,text:prefix+entry.document?.section+" · "+entry.document?.title+(summary?" · "+summary:"")});
   }
   async function choose(choice:FilingChoice, selected:NoteProvider, service:ServiceConfig){
     if(!filing || working.current)return;
@@ -135,9 +141,31 @@ export function IntakeButton(props:Props) {
   async function selectMode(owner:Props,input?:Intake){
     const service=noteService(latest.current.routes,pinnedProvider());
     const choice=await savedFiling(service);
+    if(input?.capture && !choice)return file(input,owner,"local",service);
     if(choice && input && (choice==="local" || service.provider!=="api" || customReady(service,owner.token)))
       return file(input,owner,choice,service);
     if(active.current)selectFiling({owner,input,choice});
+  }
+  async function capture(confirmed?:{owner:Props;input:Intake}){
+    if(working.current)return;
+    const owner=confirmed?.owner??latest.current.props;
+    working.current=true;spin(true);tell(undefined);review(undefined);
+    try{
+      let input=confirmed?.input;
+      if(!input){
+        describe("正在读取窗口中间的回答…");
+        const raw=await call<string>("official",{site:owner.website,action:"capture-answer"});
+        if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
+        describe("正在检查图片和演示能否离线打开…");
+        input=await webAnswer(JSON.parse(raw) as Snapshot,owner.website);
+        if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
+        if(input.capture?.missing.length){review({owner,input});return}
+      }
+      describe("");
+      await selectMode(owner,input);
+    }catch(e){
+      if(active.current)tell({text:errorText(e),paste:true});
+    }finally{working.current=false;if(active.current){spin(false);describe("")}}
   }
   async function collect(action:"save"|"basket"|"copy", selected="",html="") {
     if(working.current || latest.current.open || !latest.current.props.web ||
@@ -183,16 +211,20 @@ export function IntakeButton(props:Props) {
   }
   return <>
     <div className="zs-collect">
-      {showWeb && <button disabled={saving} title="先点官网回答的复制，再点这里收藏。也可选中文字后右键保存。" aria-label="收藏已复制的回答"
-        onClick={()=>collect("copy")}><BookmarkPlus/><span>{job?"归档中":"收藏"}<span className="zs-copy-label">复制内容</span></span></button>}
+      {showWeb && <button disabled={saving} title="收藏窗口中间的完整回答和演示。含附件时会临时保存网页，处理后清除。" aria-label="收藏回答"
+        onClick={()=>void capture()}><BookmarkPlus/><span>{job?"归档中":saving?"收藏中":"收藏回答"}</span></button>}
       {showWeb && <button className="zs-options" title="收藏归档方式" aria-label="收藏归档方式" disabled={saving}
         onClick={()=>void selectMode(props).catch(()=>tell({text:"无法读取归档设置"}))}><ChevronDown/></button>}
+      {showWeb && <button type="button" disabled={saving} aria-label="收藏已复制的回答" title="收藏复制内容 · Ctrl+Shift+V" onClick={()=>void collect("copy")}><ClipboardPaste/></button>}
       <button title="MCP 收件箱、历史文件和高级导入" aria-label="打开 MCP 收件箱" disabled={saving} onClick={()=>{tell(undefined);set({});}}>
         <Inbox/>MCP{!!summary?.count && <b>{summary.count}</b>}
       </button>
     </div>
+    {progress && surface && !partial && createPortal(<div className="qa-hint zs-feedback" role="status">{progress}</div>,surface)}
+    {partial && createPortal(<PartialAnswer input={partial.input} close={()=>review(undefined)}
+      accept={()=>void capture(partial)}/>,document.querySelector(".shell")||document.body)}
     {filing && createPortal(<FilingDialog
-      choice={filing.choice} preview={filing.input?.pieces[0]?.answer.slice(0,160)} choose={choose}
+      choice={filing.choice} preview={filing.input ? collectionSample(filing.input).slice(0,160) : undefined} choose={choose}
       close={()=>selectFiling(undefined)}/>,document.querySelector(".shell") || document.body)}
     {job && surface && createPortal(<div className="qa-hint zs-feedback" role="status">
       <span>AI 正在整理本次收藏…</span><button onClick={()=>job.abort()}>停止并保存原文</button>
@@ -208,6 +240,22 @@ export function IntakeButton(props:Props) {
     {open && createPortal(<IntakeDialog {...props} seed={open} summary={summary}
       close={()=>set(undefined)}/>,document.querySelector('.shell') || document.body)}
   </>;
+}
+
+function PartialAnswer({input,close,accept}:{input:Intake;close:()=>void;accept:()=>void}){
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[]);
+  const {demos,images,missing}=input.capture!;
+  return <dialog ref={dialog} className="zs-inbox zs-filing" onCancel={close} aria-label="部分内容无法离线保存">
+    <header><BookmarkPlus/><strong>部分内容无法离线保存</strong><button aria-label="关闭" onClick={close}><X/></button></header>
+    <div className="zs-inbox-body">
+      <strong>{input.title}</strong>
+      <p>可保留正文、{demos} 个演示和 {images} 张图片。</p>
+      <p>有 {missing.length} 项尚未加载、依赖网络或格式暂不支持。可以先在官网展开再试，或在笔记原位置留下提示。</p>
+      <div className="zs-sample">{missing.slice(0,5).join("、")}{missing.length>5?"…":""}</div>
+    </div>
+    <footer><button onClick={close}>返回官网</button><button className="primary" onClick={accept}>仅保存可用内容</button></footer>
+  </dialog>
 }
 
 function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {seed:Seed;summary?:Summary;close:()=>void}) {

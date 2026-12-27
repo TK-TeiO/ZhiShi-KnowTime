@@ -7,7 +7,7 @@ import { Channel } from "@tauri-apps/api/core";
 import { Sparkles, X } from "lucide-react";
 import { call, native } from "./model";
 import { serviceArgs, type ServiceConfig } from "./serviceConfig";
-import { collectionSample, filingPrompt, withFiling } from "./collectionAI";
+import { refileText, collectionSample, filingPrompt, withFiling } from "./collectionAI";
 import type { Intake } from "./noteIntake";
 
 import { NoteRoutes, NoteServicePicker, destination, noteService, pinnedProvider, rememberFiling, savedFiling, useNoteService, type FilingChoice, type NoteProvider } from "./NoteServicePicker";
@@ -84,7 +84,7 @@ export function FilingSettings(){
       <button onClick={()=>show(true)}>选择归档服务</button>
     </div>
     <p>{message || (choice==="local"?"仅本机分类":choice==="ai"?
-      (selected==="follow"?"跟随当前问答 · ":"固定使用 ")+destination(service):"首次收藏时选择归档方式")}</p>
+      (selected==="follow"?"跟随当前问答 · ":"固定使用 ")+destination(service):"收藏回答默认在本机分类")}</p>
     <p>可单独指定服务。优先复用本机已有分区，不影响知识问答和桌宠。</p>
     {open && <FilingDialog choice={choice} choose={choose} close={()=>show(false)}/>}
   </section>;
@@ -114,7 +114,7 @@ export function RefileExcerpt({route,doc,apply,id,books,rules,sections}:{
     running.current=controller;spin(true);warn("");
     try{
       const pieces=doc.pages.map(p=>{
-        const text=[p.question,p.answer].filter(Boolean).join("\n");
+        const text=[p.question,refileText(p.answer)].filter(Boolean).join("\n");
         checkSecrets(text);
         return pieceFor(text,"其他网页");
       });

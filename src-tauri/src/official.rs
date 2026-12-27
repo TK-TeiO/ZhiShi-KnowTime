@@ -200,8 +200,11 @@ fn selection_page(website: Website, raw: &str) -> bool {
 #[path = "selection_menu.rs"]
 mod selection_menu;
 
+mod answer_archive;
+
 #[cfg(windows)]
 mod host {
+    pub(super) mod capture;
     use super::*;
     use std::{cell::RefCell, collections::HashMap};
     use wry::{
@@ -403,6 +406,7 @@ pub async fn official(
     let website = Website::parse(&site).ok_or("不支持的官网")?;
     #[cfg(windows)]
     {
+        if action == "capture-answer" { return host::capture::capture(webview,website).await; }
         if action == "external" {
             std::process::Command::new("explorer.exe")
                 .arg(website.home())

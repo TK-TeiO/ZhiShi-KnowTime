@@ -1,12 +1,23 @@
+import { parseBody } from "./noteFormat.ts";
+import { webText } from "./webPiece.ts";
 import { normalizeTags, withoutAddresses } from "./answerKnowledge.ts";
 import type { Intake } from "./noteIntake.ts";
 import { sectionPath } from "./noteTree.ts";
 import type { ServiceConfig } from "./serviceConfig.ts";
 
+// Re-opened notes no longer carry an in-memory web capture marker.
+export function refileText(answer:string){
+  if(!/zhishi-app/i.test(answer))return answer;
+  return parseBody(answer).blocks.map(block=>{
+    if(block.kind==="markdown")return block.source;
+    return parseBody(block.source).clips.map(({spec})=>spec.kind==="program"?spec.title:"").join("\n");
+  }).join("\n");
+}
+
 // 只整理本次摘录，不把来源地址、旧笔记、最近使用的目录或分类规则放进提示词。
 export function collectionSample(input: Intake) {
   const text = withoutAddresses(input.pieces.filter(p=>p.checked)
-    .map(p=>[p.question,p.answer].filter(Boolean).join("\n")).join("\n\n"))
+    .map(p=>webText(p) ?? [p.question,p.answer].filter(Boolean).join("\n")).join("\n\n"))
     .replace(/〔待补图[^〕]*〕|〔已省略链接〕/g,"").trim();
   if (text.length<=12000) return text;
   const mid=Math.floor(text.length/2);

@@ -1,4 +1,4 @@
-import { anchoredViewport } from "./programFit";
+import { anchoredViewport } from "./programFit.ts";
 
 // The worker is untrusted. Only a bounded, inert subset is mirrored into a
 // scriptless document. Never attach model markup to the application DOM.
