@@ -1,4 +1,35 @@
 import type { Entry } from "./model";
+import type { SavedNote } from "./noteLinks";
+
+export function newKnowledgeNote(day: string, section: string | null): SavedNote {
+  return {
+    id: "",
+    kind: "知识笔记",
+    day,
+    text: "",
+    document: {
+      version: 1,
+      title: "",
+      section: section === null ? "学习笔记" : sectionPath(section),
+      pages: [],
+    },
+  };
+}
+
+// 旧手记不带文档。只为编辑器提供标题，用户保存时才写回原记录。
+export function readableNote(note: Entry): SavedNote {
+  if (note.document) return { ...note, document: note.document };
+  const title = (note.question?.trim() || note.text.trim()).split("\n")[0];
+  return {
+    ...note,
+    document: {
+      version: 1,
+      title: title.trim().slice(0, 60) || "未命名笔记",
+      section: "",
+      pages: [],
+    },
+  };
+}
 
 export type NoteBranch = {
   path: string;

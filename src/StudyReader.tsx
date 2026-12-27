@@ -16,6 +16,7 @@ import {
   Image,
   NotebookPen,
   PenLine,
+  MessageCircle,
   Trash2,
   X,
 } from "lucide-react";
@@ -42,7 +43,21 @@ type ReaderProps = {
   close: () => void;
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry) => void;
+  inline?: {
+    onVisit: (id: string) => void;
+    canOpen: (n: Entry) => boolean;
+    onSource: (n: Entry) => void;
+  };
 };
+
+export function confirmDiscardNote() {
+  return ask({
+    title: "放弃本次编辑？",
+    message: "未保存的内容将丢失。取消后可以继续编辑或保存。",
+    action: "放弃修改",
+    danger: true,
+  });
+}
 
 type Visit = { id: string; page?: number; query?: string; top?: number };
 
@@ -84,6 +99,7 @@ function ReaderView({
   library,
   sections,
   visit,
+  inline,
   canGoBack,
   go,
 }: Omit<ReaderProps, "notes"> & {
@@ -100,6 +116,7 @@ function ReaderView({
   const [links, setLinks] = useState(originalLinks);
 
   const dialog = useRef<HTMLDialogElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [doc, setDoc] = useState(note.document!);
   const [text, setText] = useState(note.text);
@@ -108,7 +125,7 @@ function ReaderView({
   const [hits] = useState(() => [...matchingNotePages(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const [editing, edit] = useState(false);
+  const [editing, edit] = useState(!!inline && !note.id);
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
@@ -118,7 +135,7 @@ function ReaderView({
   const incomplete = doc.pages.findIndex(
     (p) => !p.question.trim() || !p.answer.trim(),
   );
-  const invalid = !sectionPath(doc.section)
+  const invalid = !sectionPath(doc.section) && !(inline && !doc.section.trim())
     ? "分区"
     : !doc.title.trim()
       ? "笔记标题"
@@ -137,8 +154,8 @@ function ReaderView({
     if (invalidPage || invalid === "核心笔记正文") edit(true);
     requestAnimationFrame(() => {
       const selector =
-        invalid === "分区" ? "nav input" : '[aria-label="' + invalid + '"]';
-      dialog.current?.querySelector<HTMLElement>(selector)?.focus();
+        '[aria-label="' + invalid + '"]';
+      shell.current?.querySelector<HTMLElement>(selector)?.focus();
     });
   }
   const original = note.document!;
@@ -169,15 +186,22 @@ function ReaderView({
     };
   }, [changed, unsaved]);
   useLayoutEffect(() => {
-    const el = dialog.current!;
+    const el = dialog.current;
+    if (!el) {
+      if (!note.id) shell.current?.querySelector<HTMLInputElement>(".ks-title")?.focus();
+      return;
+    }
     el.showModal();
     return () => el.close();
   }, []);
   useLayoutEffect(() => {
+    inline?.onVisit(note.id);
+  }, [inline?.onVisit, note.id]);
+  useLayoutEffect(() => {
     if (body.current && !panel) body.current.scrollTop = pageTop.current;
     if (panel)
-      dialog.current?.querySelector<HTMLButtonElement>(".ks-return")?.focus();
-    dialog.current
+      shell.current?.querySelector<HTMLButtonElement>(".ks-return")?.focus();
+    shell.current
       ?.querySelector("nav [aria-current]")
       ?.scrollIntoView({ block: "nearest" });
     zoom(false);
@@ -251,16 +275,7 @@ function ReaderView({
       zoom(false);
       return;
     }
-    if (
-      changed &&
-      !(await ask({
-        title: "放弃本次编辑？",
-        message: "原笔记和问答不会改变。",
-        action: "放弃修改",
-        danger: true,
-      }))
-    )
-      return;
+    if (changed && !(await confirmDiscardNote())) return;
     close();
   }
   function prepare(): Entry {
@@ -281,20 +296,27 @@ function ReaderView({
       },
     };
   }
-  return (
-    <dialog
-      className="ks-reader"
-      aria-label="知时笔记"
-      ref={dialog}
-      onCancel={(e) => {
-        e.preventDefault();
-        void cancel();
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") e.stopPropagation();
-      }}
-    >
-      <div className="ks-shell">
+  const sectionField = (
+    <label>
+      分区
+      <input
+        value={doc.section}
+        aria-label="分区"
+        list="ks-section-options"
+        maxLength={120}
+        placeholder="未分类"
+        onChange={(e) => setDoc({ ...doc, section: e.target.value })}
+      />
+      <datalist id="ks-section-options">
+        {sections.map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+      <span className="ks-hint">用 / 分层，如 数学/高数</span>
+    </label>
+  );
+  const content = (
+      <div className="ks-shell" ref={shell}>
         <div className="ks-top">
           {canGoBack && (
             <button
@@ -306,13 +328,22 @@ function ReaderView({
               返回
             </button>
           )}
-          <NotebookPen />
-          <b className="ks-caption" title={doc.title}>
-            {page || panel ? doc.title.trim() || "知时笔记" : "知时笔记"}
-          </b>
+          {!inline && <NotebookPen />}
+          {(!inline || !note.id || page || panel) && (
+            <b className="ks-caption" title={doc.title}>
+              {page || panel ? doc.title.trim() || "知时笔记" : inline ? "新建笔记" : "知时笔记"}
+            </b>
+          )}
           <span className="ks-day">{note.day}</span>
           {changed && <small>未保存</small>}
           <span className="spacer" />
+          {inline && note.source && (
+            inline.canOpen(note) ? (
+              <button className="nb-source" onClick={() => inline.onSource(note)}>
+                <MessageCircle />原对话
+              </button>
+            ) : <small>原对话已失效</small>
+          )}
           {pictureCount > 0 && (
             <button
               onClick={() => showPanel("pictures")}
@@ -351,32 +382,35 @@ function ReaderView({
             {editing ? <BookOpen /> : <PenLine />}
             {editing ? "阅读" : "编辑"}
           </button>
-          <button
+          {!inline && <button
             onClick={() => void cancel(true)}
             title="关闭笔记"
             aria-label="关闭笔记"
           >
             <X />
-          </button>
+          </button>}
         </div>
         <div className="ks-layout">
-          <nav aria-label="笔记目录">
-            <label>
-              分区
-              <input
-                value={doc.section}
-                aria-label="分区"
-                list="ks-section-options"
-                maxLength={120}
-                onChange={(e) => setDoc({ ...doc, section: e.target.value })}
-              />
-              <datalist id="ks-section-options">
-                {sections.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-              <span className="ks-hint">用 / 分层，如 数学/高数</span>
-            </label>
+          {inline ? (
+            <div className="kn-location">
+              {sectionField}
+              {doc.pages.length > 0 && (
+                <select
+                  aria-label="笔记页"
+                  value={index}
+                  onChange={(e) => jump(Number(e.target.value))}
+                >
+                  <option value={-1}>核心笔记</option>
+                  {doc.pages.map((p, i) => (
+                    <option key={i} value={i}>
+                      问答 {i + 1} · {p.question.slice(0, 60)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : <nav aria-label="笔记目录">
+            {sectionField}
             <button
               aria-current={index === -1 ? "page" : undefined}
               onClick={() => jump(-1)}
@@ -401,7 +435,7 @@ function ReaderView({
                 {p.picture && !hidden.includes(i) && <Image />}
               </button>
             ))}
-          </nav>
+          </nav>}
           {panel === "links" && (
             <LinkPanel
               key={index}
@@ -524,14 +558,16 @@ function ReaderView({
               </>
             ) : (
               <>
-                <input
+                {inline && !editing ? (
+                  <h2 className="kn-title">{doc.title || "未命名笔记"}</h2>
+                ) : <input
                   className="ks-title"
                   aria-label="笔记标题"
                   value={doc.title}
                   maxLength={120}
                   placeholder="填写标题"
                   onChange={(e) => setDoc({ ...doc, title: e.target.value })}
-                />
+                />}
                 {omitted > 0 && (
                   <div role="note" className="ks-scope">
                     <span>
@@ -553,13 +589,14 @@ function ReaderView({
                     />
                     <textarea
                       aria-label="核心笔记正文"
+                      placeholder="写下你的想法，支持 Markdown"
                       value={text}
                       onChange={(e) => setText(e.target.value)}
                     />
                   </>
                 ) : (
                   <div className="nb-markdown">
-                    {query && question && <p>自测问题 · {question}</p>}
+                    {(query || inline) && question && <p className="ks-self-test">自测问题 · {question}</p>}
                     <StudyContent text={text} />
                   </div>
                 )}
@@ -593,9 +630,12 @@ function ReaderView({
             </button>
           )}
           <span className="spacer" />
+          {inline && (!note.id || changed || editing) && (
+            <button onClick={() => void cancel(true)}>取消</button>
+          )}
           <button
             className="primary"
-            disabled={!!invalid}
+            disabled={!!invalid || (!!inline && !!note.id && !changed)}
             onClick={() => {
               if (!invalid) save(prepare());
             }}
@@ -605,6 +645,22 @@ function ReaderView({
           </button>
         </div>
       </div>
+  );
+  if (inline) return <div className="ks-reader kn-reader">{content}</div>;
+  return (
+    <dialog
+      className="ks-reader"
+      aria-label="知时笔记"
+      ref={dialog}
+      onCancel={(e) => {
+        e.preventDefault();
+        void cancel();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") e.stopPropagation();
+      }}
+    >
+      {content}
     </dialog>
   );
 }

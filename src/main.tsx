@@ -20,6 +20,7 @@ import {
   Clock3,
   Hourglass,
   MessageCircle,
+  NotebookPen,
   Pause,
   Play,
   Plus,
@@ -30,7 +31,8 @@ import {
   PenLine,
   Sparkles,
 } from "lucide-react";
-import { StudyReader } from "./StudyReader";
+import { StudyReader, confirmDiscardNote } from "./StudyReader";
+import { KnowledgeNotes } from "./KnowledgeNotes";
 import { sampleSequence } from "./StudyContent";
 import { collectPages } from "./studyPages";
 import { snapshotQueue } from "./snapshotQueue";
@@ -105,13 +107,15 @@ import { ask, inform, PromptHost } from "./PromptHost";
 
 const isPet = location.hash === "#pet";
 const root = createRoot(document.getElementById("root")!);
-const pages = ["今日专注", "知识问答", "总结回顾", "设置", "时间安排"];
+const notesPage = 5;
+const pages = ["今日专注", "知识问答", "总结回顾", "设置", "时间安排", "知识笔记"];
 const icons = [
   AlarmClock,
   MessageCircle,
   ChartNoAxesCombined,
   Settings,
   CalendarDays,
+  NotebookPen,
 ];
 const fullDay = (d: string) =>
   new Date(d + "T12:00:00").toLocaleDateString("zh-CN", {
@@ -196,7 +200,7 @@ function App({ initial }: { initial: Data }) {
     persist(next);
   }
   const [status, report] = useState("已保存在本机"),
-    [page, go] = useState(0),
+    [page, setPage] = useState(0),
     [now, tick] = useState(Date.now()),
     [day, view] = useState(date()),
     [drawer, expand] = useState(false),
@@ -217,6 +221,7 @@ function App({ initial }: { initial: Data }) {
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
+    [notesHidden, hideDirectory] = useState(false),
     [key, secret] = useState(""),
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
@@ -240,7 +245,18 @@ function App({ initial }: { initial: Data }) {
   const chats = useChats(d, ref, patch, key);
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
-  const sideOpen = page === 1 ? !chatHidden : drawer;
+  const sideOpen = page === 1 ? !chatHidden : page === notesPage ? !notesHidden : drawer;
+  function go(next: number, after?: () => void) {
+    const enter = () => {
+      setPage(next);
+      after?.();
+    };
+    if (page === notesPage && next !== page && unsavedNote.current) {
+      if (!document.querySelector(".zs-prompt[open]")) {
+        void confirmDiscardNote().then((ok) => { if (ok) enter(); });
+      }
+    } else enter();
+  }
   const look = companionFor(d.petId);
   const a = d.active,
     resting = a?.phase === "rest",
@@ -313,21 +329,36 @@ function App({ initial }: { initial: Data }) {
   function openSource(n: Entry) {
     const source = noteOrigin(ref.current.chat, n);
     if (!source) return inform("原回答已移除", "这篇笔记仍可查看和编辑。");
-    chats.open(source.threadId);
-    locate(source);
-    expand(false);
-    go(1);
+    go(1, () => {
+      chats.open(source.threadId);
+      locate(source);
+      expand(false);
+    });
   }
   function writeToday() {
+    if (page === notesPage) {
+      go(2, () => {
+        view(today);
+        journal();
+      });
+      return;
+    }
     view(today);
     journal();
   }
-  function saveEntry(n: Entry, stayOpen = false) {
+  function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
+  }
+  function saveEntry(n: Entry, stayOpen = false) {
+    storeEntry(n);
     if (stayOpen) return;
     view(n.day);
     pick(n.kind === "知识笔记" ? 2 : 0);
     show("");
+    if (page === 1 && n.kind === "知识笔记") {
+      go(notesPage);
+      return;
+    }
     go(2);
     requestAnimationFrame(() =>
       document
@@ -348,7 +379,9 @@ function App({ initial }: { initial: Data }) {
     ) {
       patch({ notes: ref.current.notes.filter((y) => y.id !== n.id) });
       show("");
+      return true;
     }
+    return false;
   }
   updateStatus = report;
   useEffect(() => {
@@ -476,7 +509,7 @@ function App({ initial }: { initial: Data }) {
     return () => {
       channel.onmessage = null;
     };
-  }, [now, pet, d]);
+  }, [now, pet, d, page]);
   async function togglePet(on: boolean) {
     if (changingPet.current) return;
     changingPet.current = true;
@@ -735,7 +768,8 @@ function App({ initial }: { initial: Data }) {
         <button
           className="sideToggle"
           onClick={() =>
-            page === 1 ? hideLibrary(!chatHidden) : expand(!drawer)
+            page === 1 ? hideLibrary(!chatHidden) :
+              page === notesPage ? hideDirectory(!notesHidden) : expand(!drawer)
           }
           aria-label={sideOpen ? "收起侧栏" : "展开侧栏"}
           aria-expanded={sideOpen}
@@ -749,7 +783,7 @@ function App({ initial }: { initial: Data }) {
           知时
         </div>
         <nav aria-label="主导航">
-          {[0, 4, 1, 2, 3].map((i) => {
+          {[0, 4, 1, notesPage, 2, 3].map((i) => {
             const Icon = icons[i];
             return (
               <button
@@ -785,7 +819,7 @@ function App({ initial }: { initial: Data }) {
         </div>
       </div>
       <div className="workspace">
-        {drawer && page !== 1 && (
+        {drawer && page !== 1 && page !== notesPage && (
           <aside className="shortcuts">
             <h2>
               <CalendarDays />
@@ -841,7 +875,7 @@ function App({ initial }: { initial: Data }) {
             </button>
           </aside>
         )}
-        <main key={page} className={page === 1 ? "chat-main" : undefined}>
+        <main key={page} className={page === 1 ? "chat-main" : page === notesPage ? "kn-main" : undefined}>
           {notice && (
             <div className="notice" role="status">
               <Bell />
@@ -1086,6 +1120,18 @@ function App({ initial }: { initial: Data }) {
                   },
                 })
               }
+            />
+          )}
+          {page === notesPage && (
+            <KnowledgeNotes
+              notes={d.notes}
+              today={today}
+              hideDirectory={notesHidden}
+              unsaved={unsavedNote}
+              save={storeEntry}
+              remove={removeEntry}
+              onSource={openSource}
+              canOpen={(n) => !!noteOrigin(d.chat, n)}
             />
           )}
           {page === 2 && (

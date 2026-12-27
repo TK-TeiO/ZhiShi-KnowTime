@@ -283,6 +283,14 @@ main > .review {
   margin: 0 0 10px;
   font-size: 13px;
 }
+@media (min-width: 1071px) and (max-width: 1240px) {
+  .topbar nav button {
+    padding-inline: 11px;
+  }
+  .brand {
+    margin-right: 8px;
+  }
+}
 @media (max-width: 1070px) {
   .topbar {
     gap: 6px;
@@ -291,7 +299,7 @@ main > .review {
   .topbar nav button {
     font-size: 14px;
     gap: 6px;
-    padding-inline: 10px;
+    padding-inline: 8px;
   }
   .brand {
     margin-right: 6px;
@@ -307,6 +315,15 @@ main > .review {
   }
   .topbar nav button {
     padding-inline: 8px;
+  }
+}
+@media (min-width: 861px) and (max-width: 960px) {
+  .topbar nav button {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .todayStamp {
+    min-width: 95px;
   }
 }
 @container (max-width:970px) {

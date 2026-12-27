@@ -49,7 +49,7 @@ const NoteText = memo(function NoteText({ text }: { text: string }) {
   );
 });
 
-const Snippet = memo(function Snippet({
+export const Snippet = memo(function Snippet({
   text,
   needle,
 }: {
@@ -173,7 +173,7 @@ function NoteItem({
   );
 }
 
-function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
+export function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
   const modal = useRef<HTMLDialogElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const action = useRef<HTMLButtonElement>(null);
@@ -348,7 +348,7 @@ function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
   );
 }
 
-const NoteDirectory = memo(function NoteDirectory({
+export const NoteDirectory = memo(function NoteDirectory({
   tree,
   hidden,
   selected,
@@ -598,7 +598,7 @@ export function Notebook({
                   </button>
                 </>
               ) : mode === 2 ? (
-                "在知识问答中将回答存为笔记，即可在这里回顾和自测。"
+                "在顶部「知识笔记」新建，或在知识问答中将回答存为笔记。"
               ) : mode === 0 ? (
                 "当天还没有手记，可以写下一点收获。"
               ) : (

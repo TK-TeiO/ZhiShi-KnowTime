@@ -1639,7 +1639,48 @@ import {
   hasStudyPage,
   validLinks,
 } from "./src/noteLinks.ts";
-import { buildNoteTree, sectionPath, inSection } from "./src/noteTree.ts";
+import {
+  buildNoteTree,
+  sectionPath,
+  inSection,
+  newKnowledgeNote,
+  readableNote,
+} from "./src/noteTree.ts";
+
+test("直接新建知识笔记，沿用选中分区，草稿互不影响", () => {
+  const day = "2026-08-01";
+  const draft = newKnowledgeNote(day, " 数学 / 线性代数 ");
+  assert.equal(draft.day, day);
+  assert.equal(draft.kind, "知识笔记");
+  assert.equal(draft.id, "");
+  assert.equal(draft.document.title, "");
+  assert.equal(draft.document.section, "数学/线性代数");
+  assert.equal(newKnowledgeNote(day, "").document.section, "");
+  const next = newKnowledgeNote(day, null);
+  assert.equal(next.document.section, "学习笔记");
+  assert.notEqual(next.document.pages, draft.document.pages);
+});
+
+test("单条问答与旧手记按原 ID 打开，阅读不写回标题或覆盖来源", () => {
+  const saved = Object.freeze({
+    id: "old",
+    kind: "知识笔记",
+    day: "2026-08-01",
+    text: "第一行\n第二行",
+    question: "原题",
+    source: { threadId: "one", messageIndex: 1 },
+  });
+  const opened = readableNote(saved);
+  assert.equal(opened.document.title, "原题");
+  assert.equal(opened.document.section, "");
+  assert.equal(opened.id, saved.id);
+  assert.equal(opened.source, saved.source);
+  assert.equal(opened.text, saved.text);
+  assert.equal(saved.document, undefined);
+  assert.equal(readableNote({ ...saved, question: undefined }).document.title, "第一行");
+  const multi = studyFixture("multi", "上册");
+  assert.deepEqual(readableNote(multi), multi);
+});
 
 const studyFixture = (id, section, links = []) => ({
   id,
