@@ -1,0 +1,65 @@
+name: Windows portable
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Validate source and tag
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Version mismatch" }
+          node check-public.mjs
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Test
+        shell: pwsh
+        run: |
+          node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs
+          if ($LASTEXITCODE) { throw "Model tests failed" }
+          npm run build
+          if ($LASTEXITCODE) { throw "Frontend build failed" }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
+      - name: Assemble portable application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = New-Item -ItemType Directory -Path "portable"
+          cargo build --release --locked --features custom-protocol --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw "Native build failed" }
+          Copy-Item -LiteralPath src-tauri\target\release\zhishi.exe -Destination (Join-Path $out.FullName "知时.exe")
+          Copy-Item -LiteralPath LICENSE,README.md -Destination $out.FullName
+          Compress-Archive -LiteralPath portable\知时.exe,portable\LICENSE,portable\README.md -DestinationPath ZhiShi-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-windows
+          path: ZhiShi-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 2
+  release:
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: portable-windows
+      - name: Publish Windows archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          sha256sum ZhiShi-Windows-x64.zip > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。解压后打开知时.exe。需要 WebView2。首次使用为空白记录，问答服务需自行配置。程序尚未签名。" ZhiShi-Windows-x64.zip SHA256SUMS

@@ -1,0 +1,290 @@
+import { call } from "./model";
+import type { LiveProvider } from "./liveProvider";
+import { memoryEpoch } from "./petStore";
+import { Utterance } from "./voiceVad";
+import tapUrl from "./voiceWorklet.ts?worker&url";
+
+export type VoiceUpdate = {
+  stage:
+    | "ready"
+    | "listening"
+    | "decoding"
+    | "thinking"
+    | "answer"
+    | "error"
+    | "replay"
+    | "paused";
+  text: string;
+  heard?: string;
+  manual?: boolean;
+  proactive?: boolean;
+  memory?: string;
+};
+type Caption = { order: number; time: number; words: string };
+type Snapshot = { image: string; count: number };
+const now = () => performance.now();
+function encode(pcm: Int16Array) {
+  const bytes = new Uint8Array(pcm.buffer);
+  let b = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    b += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(b);
+}
+const recognize = (pcm: Int16Array) =>
+  call<string>("voice_input", { pcm: encode(pcm) });
+
+export class VoiceLoop {
+  private ctx: AudioContext;
+  private provider: LiveProvider;
+  private emit: (event: VoiceUpdate) => void;
+  private snapshot: () => Promise<Snapshot>;
+  private captions: Caption[] = [];
+  private captionOrder = 0;
+  private taps: (() => void)[] = [];
+  private input?: Utterance;
+  private background?: Utterance;
+  private pending?: Promise<void>;
+  private epoch = 0;
+  private ended = false;
+  private paused = false;
+  private replay = false;
+  private working = false;
+  private request?: AbortController;
+  private previous?: { time: number; question: string; answer: string; epoch: number };
+  private notify: (text: string) => void;
+  constructor(
+    ctx: AudioContext,
+    provider: LiveProvider,
+    emit: (event: VoiceUpdate) => void,
+    snapshot: () => Promise<Snapshot>,
+    notify: (text: string) => void,
+  ) {
+    this.ctx = ctx;
+    this.provider = provider;
+    this.emit = emit;
+    this.snapshot = snapshot;
+    this.notify = notify;
+  }
+  async init(mic?: MediaStreamTrack, shared?: MediaStreamTrack) {
+    let useWorklet = false;
+    try {
+      await this.ctx.audioWorklet.addModule(tapUrl);
+      useWorklet = true;
+    } catch {
+      /* 旧版 WebView2 回退到浏览器的音频处理节点 */
+    }
+    if (this.ended) return;
+    if (shared) {
+      this.background = new Utterance(
+        this.ctx.sampleRate,
+        false,
+        () => {},
+        (pcm) => this.caption(pcm),
+      );
+      this.attach(shared, this.background, false, useWorklet);
+    }
+    if (mic) {
+      this.input = new Utterance(
+        this.ctx.sampleRate,
+        true,
+        () => this.emit({ stage: "listening", text: "我在听…" }),
+        (pcm) => void this.turn(pcm),
+      );
+      this.attach(mic, this.input, true, useWorklet);
+      this.emit({ stage: "ready", text: "麦克风已开，直接和我说话吧。" });
+    }
+  }
+  private attach(
+    track: MediaStreamTrack,
+    detector: Utterance,
+    isMic: boolean,
+    useWorklet: boolean,
+  ) {
+    const ctx = this.ctx;
+    const source = ctx.createMediaStreamSource(new MediaStream([track]));
+    const accept = (pcm: Float32Array) => {
+      if (
+        this.ended ||
+        this.paused ||
+        this.replay ||
+        (isMic && this.working)
+      )
+        return;
+      detector.feed(pcm);
+    };
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    mute.connect(ctx.destination);
+    if (useWorklet) {
+      const node = new AudioWorkletNode(ctx, "local-voice-tap");
+      node.port.onmessage = (e) => accept(e.data);
+      source.connect(node).connect(mute);
+      this.taps.push(() => {
+        node.port.close();
+        source.disconnect();
+        node.disconnect();
+        mute.disconnect();
+      });
+    } else {
+      const node = ctx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = (e) =>
+        accept(e.inputBuffer.getChannelData(0).slice());
+      source.connect(node).connect(mute);
+      this.taps.push(() => {
+        node.onaudioprocess = null;
+        source.disconnect();
+        node.disconnect();
+        mute.disconnect();
+      });
+    }
+  }
+  private caption(pcm: Int16Array) {
+    if (!pcm.length || this.pending) return;
+    const time = now(),
+      order = ++this.captionOrder,
+      id = this.epoch;
+    this.pending = recognize(pcm)
+      .then((words) => {
+        if (!this.ended && id === this.epoch && words.trim())
+          this.captions.push({ order, time, words: words.trim().slice(0, 240) });
+      })
+      .catch(() => {
+        if (!this.ended && id === this.epoch)
+          this.notify("共享声音本地听写不可用，仍可查看和回放画面。");
+      })
+      .finally(() => {
+        if (id === this.epoch) this.pending = undefined;
+      });
+  }
+  recent(start = now() - 30000, end = now(), through = this.captionOrder) {
+    this.captions = this.captions.filter((c) => c.time >= now() - 30000);
+    if (this.previous && (now() - this.previous.time > 30000 || this.previous.epoch !== memoryEpoch()))
+      this.previous = undefined;
+    return this.captions
+      .filter((c) => c.time >= start && c.time <= end && c.order <= through)
+      .map((c) => c.words)
+      .join("　")
+      .slice(-540);
+  }
+  rememberComment(answer: string) {
+    if (this.input && !this.ended)
+      this.previous = { time: now(), question: "", answer, epoch: memoryEpoch() };
+  }
+  private async turn(pcm: Int16Array) {
+    if (this.working || this.ended || this.paused || this.replay) return;
+    if (!pcm.length) {
+      this.emit({ stage: "ready", text: "我在听，刚才那句没听清。" });
+      return;
+    }
+    this.working = true;
+    const id = this.epoch;
+    const valid = () =>
+      id === this.epoch && !this.ended && !this.paused && !this.replay;
+    this.emit({ stage: "decoding", text: "千问正在本机听写…" });
+    this.background?.flush();
+    // 只等本次发言结束时已开始的听写。同一时刻的后续字幕也不带入。
+    const ended = now(),
+      through = this.captionOrder,
+      pending = this.pending;
+    const captionsReady = pending && Promise.race([
+      pending,
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    const visual = this.snapshot().catch(() => ({ image: "", count: 0 }));
+    try {
+      const heard = (await recognize(pcm)).trim();
+      if (!valid()) return;
+      if (!heard) {
+        this.emit({ stage: "ready", text: "没听清这句，能再说一次吗？" });
+        return;
+      }
+      this.emit({ stage: "thinking", text: "正在想…", heard });
+      // 字幕的等待上限从发言结束计时，与千问和截图并行。
+      const [frame] = await Promise.all([visual, captionsReady]);
+      if (!valid()) return;
+      const captions = this.recent(ended - 15000, ended, through);
+      const previous = this.previous;
+      const epoch = memoryEpoch();
+      const request = (this.request = new AbortController());
+      const { text: answer, accept } = await this.provider.ask(
+        {
+          ...frame,
+          question: heard,
+          captions,
+          voice: true,
+          previous,
+        },
+        request.signal,
+      );
+      if (!valid()) return;
+      accept();
+      this.previous = {
+        epoch,
+        time: now(),
+        question: heard,
+        answer: answer.slice(0, 300),
+      };
+      this.emit({ stage: "answer", text: answer, heard });
+    } catch (e) {
+      if (valid()) this.emit({ stage: "error", text: String(e).slice(0, 250) });
+    } finally {
+      if (valid()) {
+        this.request = undefined;
+        this.working = false;
+      }
+    }
+  }
+  skipTurn() {
+    if (!this.working || this.ended || this.paused || this.replay) return;
+    this.interrupt();
+    this.emit({ stage: "ready", text: "已打断这一轮，可以重新说了。" });
+  }
+  interrupt() {
+    this.epoch++;
+    this.pending = undefined;
+    this.request?.abort();
+    this.request = undefined;
+    this.input?.reset();
+    this.background?.reset();
+    this.working = false;
+  }
+  setPaused(paused: boolean) {
+    if (
+      this.ended ||
+      (this.replay && !paused) ||
+      !this.input ||
+      this.paused === paused
+    )
+      return;
+    this.paused = paused;
+    if (this.replay) return;
+    this.interrupt();
+    this.emit(
+      paused
+        ? { stage: "paused", text: "已暂停听写和自动提问。" }
+        : { stage: "ready", text: "麦克风对话已恢复。" },
+    );
+  }
+  duringPlayback(play: boolean) {
+    if (this.ended || this.replay === play) return;
+    this.replay = play;
+    // 回放时取消旧听写、还未发送的问题；用户主动暂停时不自动恢复。
+    this.interrupt();
+    if (this.input)
+      this.emit(
+        play
+          ? { stage: "replay", text: "正在回放，已暂停听写与自动提问。" }
+          : this.paused
+            ? { stage: "paused", text: "已暂停听写和自动提问。" }
+            : { stage: "ready", text: "已回到实时，可以继续对话。" },
+      );
+  }
+  close() {
+    this.ended = true;
+    this.interrupt();
+    this.taps.forEach((stop) => stop());
+    this.taps = [];
+    this.captions = [];
+    this.previous = undefined;
+  }
+}

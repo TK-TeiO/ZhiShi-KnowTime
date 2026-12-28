@@ -1,0 +1,188 @@
+/* 两组黑白预设与十六进制自定义色分开，旧记录不依赖列表的顺序。 */
+.palette .scheme-day {
+  background: #fff;
+  color: #17181a;
+}
+.palette .scheme-night {
+  background: #090a0d;
+  color: #fff;
+}
+.palette span[class^="scheme-"] {
+  box-shadow: inset 0 0 0 1px #8888;
+}
+.palette span[class^="scheme-"] svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.25;
+}
+@container (max-width: 910px) {
+  .palette {
+    gap: 7px;
+  }
+  .palette button,
+  .palette label {
+    padding-inline: 10px;
+    gap: 7px;
+  }
+}
+.shell[data-scheme="day"] {
+  color-scheme: light;
+  --ink: #191b20;
+  --muted: #5e636c;
+  --paper: #f7f8fa;
+  --soft: #f7f8fa;
+  --mint: #eaecef;
+  --edge: #e0e3e7;
+  --tint: #8a919a;
+}
+.shell[data-scheme="night"] {
+  color-scheme: dark;
+  --paper: #090a0c;
+  --surface: #131417;
+  --soft: #1c1e22;
+  --mint: #2c2f35;
+  --edge: #33373d;
+  --ink: #f2f3f5;
+  --muted: #b0b5bf;
+  --tint: #777f8d;
+  --on-accent: #111215;
+  --warn: #ffb2a5;
+  --warn-wash: #39201f;
+  --info: #a7ccff;
+  --info-wash: #1e3248;
+  --sky: #202b46;
+  --horizon: #524967;
+  --far: #424d6d;
+  --ridge: #303b59;
+  --shore: #212c45;
+  --pines: #101a2d;
+  --lake: #354362;
+  --sun: #e6ecff;
+  --halo: #6278a0;
+  --cloud: #8794b0;
+}
+.shell[data-scheme="night"] :is(input, textarea)::placeholder {
+  color: #989fab;
+}
+.shell[data-scheme="night"] dialog::backdrop {
+  background: rgb(1 2 5 / 63%);
+}
+.shell[data-scheme="night"] .chat-library {
+  background: #101114;
+}
+.shell[data-scheme="night"] .library-search:not(:focus-within),
+.shell[data-scheme="night"]
+  :is(
+    article,
+    .answer pre,
+    article pre,
+    .review .storagePath,
+    .wk-tasks .wk-book
+  ) {
+  background-color: var(--soft);
+}
+.shell[data-scheme="night"] :is(.timerModes, .petLink b) {
+  background: rgb(16 19 27 / 86%);
+}
+.shell[data-scheme="night"] .autoPet input:before,
+.shell[data-scheme="night"] .chat-private i::before {
+  background: var(--on-accent);
+}
+.shell[data-scheme="night"] .autoPet input:not(:checked) {
+  background: #818794;
+}
+.shell[data-scheme="night"] .log button {
+  color: var(--muted);
+}
+.shell[data-scheme="night"] .primary:hover {
+  background: #d3d7dd;
+}
+.shell[data-scheme="night"] .zs-prompt {
+  border-color: var(--edge);
+}
+.shell[data-scheme="night"] .zs-destructive {
+  --action: var(--warn);
+  --action-wash: var(--warn-wash);
+}
+.shell[data-scheme="night"]
+  :is(
+    .danger,
+    .error,
+    .thread-error,
+    .danger-action,
+    .answer-tag-editor [role="alert"],
+    .pb-overdue,
+    .pi-panel footer .pi-warning,
+    .pi-tools button:last-child:hover,
+    .settingError
+  ) {
+  color: var(--warn);
+}
+.shell[data-scheme="night"]
+  :is(
+    .error,
+    .thread-menu .danger-action:hover,
+    .wk-dialog .danger:hover,
+    .dialog button.danger:hover,
+    .pi-row.pi-invalid,
+    .pi-tools button:last-child:hover,
+    .settingError,
+    .ks-cells [data-state="缺失"]
+  ) {
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+.shell[data-scheme="night"]
+  :is(
+    .live-launch.active,
+    .live-dialog button.live-stop,
+    .live-dialog p.live-warning,
+    .live-standby,
+    .context-line > button.clipped
+  ) {
+  background: #372a19;
+  color: #ffd19b;
+}
+.shell[data-scheme="night"]
+  :is(.ks-cells [data-state="暂存"], .wk-ratio strong) {
+  background: var(--info-wash);
+  color: var(--info);
+}
+.shell[data-scheme="night"] .pb-column {
+  --level: var(--info);
+}
+.shell[data-scheme="night"] .pb-column:nth-child(4n + 2) {
+  --level: #7edcc5;
+}
+.shell[data-scheme="night"] .pb-column:nth-child(4n + 3) {
+  --level: #cfb3ff;
+}
+.shell[data-scheme="night"] .pb-column:nth-child(4n + 4) {
+  --level: #ffc087;
+}
+.shell[data-scheme="night"] .wk-match {
+  --record: var(--info);
+}
+.shell[data-scheme="night"] .wk-other {
+  --record: #ffc087;
+}
+.shell[data-scheme="night"] .wk-extra {
+  --record: #d0b4ff;
+}
+.shell[data-scheme="night"] .wk-subhead span + span {
+  color: var(--info);
+}
+.shell[data-scheme="night"] .wk-actual {
+  border-color: var(--edge);
+}
+.shell[data-scheme="night"] .wk-paint {
+  color: var(--record);
+}
+.shell[data-scheme="night"] .wk-tooltip:not(.wk-invalid) {
+  color: var(--on-accent);
+}
+.shell[data-scheme="night"] .pr-report {
+  --other: #ffc087;
+  --extra: var(--info);
+  --gap: #525966;
+}

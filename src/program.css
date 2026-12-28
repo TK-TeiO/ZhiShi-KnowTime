@@ -1,0 +1,118 @@
+.program-inline[open] {
+  position: static;
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+  overflow: visible;
+}
+.program-card {
+  position: relative;
+  min-width: 0;
+}
+
+.si-expanded:has(.program-card) {
+  width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+}
+.si-body:has(> .program-card) > .si-head {
+  padding: 7px 14px;
+  flex-wrap: nowrap;
+}
+.si-body:has(> .program-card) > .si-head > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.program-stage {
+  height: 120px;
+  overflow: clip;
+  position: relative;
+}
+.program-stage iframe {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform-origin: top left;
+  transform: scale(var(--fit, 1)) translateX(-50%);
+  max-width: none;
+  max-height: none;
+
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.program-card[data-original="true"] .program-stage {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.program-card[data-original="true"] .program-stage iframe {
+  position: static;
+  transform: none;
+}
+@container (max-width: 480px) {
+  .si-body .program-actions > span {
+    display: none;
+  }
+}
+.program-message {
+  color: var(--muted);
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 14px;
+}
+.program-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 10px;
+  margin-top: 0;
+  border-top: 1px solid var(--edge);
+  color: var(--muted);
+  font-size: 12px;
+}
+.program-actions span,
+.program-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.program-actions span {
+  margin-right: auto;
+}
+.program-actions button {
+  background: transparent;
+  border: none;
+  padding: 5px 7px;
+  color: inherit;
+  font-size: inherit;
+  border-radius: 8px;
+}
+.si-body .program-actions .program-scale {
+  background: var(--soft);
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.program-actions button:hover {
+  background: var(--mint);
+  color: var(--ink);
+}
+.program-actions svg {
+  width: 14px;
+  height: 14px;
+}
+.program-card pre {
+  overflow: auto;
+  max-height: 320px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

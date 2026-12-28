@@ -1,11 +1,29 @@
 #![windows_subsystem = "windows"]
+mod brand;
+mod chat_stream;
+mod coach;
+mod codex_reply;
+mod codex_stream;
+mod deepseek;
+mod github;
+mod local_protection;
+mod official;
+mod mcp_setup;
+mod note_recovery;
+mod pet_codex;
+mod private_store;
+mod storage;
+mod sync_device;
+#[cfg(windows)]
+mod voice;
 use base64::Engine;
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{env, path::PathBuf, time::Duration};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-use tokio::{io::AsyncWriteExt, process::Command};
+use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tokio::process::Command;
 
+type Notify = std::sync::Arc<dyn Fn(Value) + Send + Sync>;
 type R<T> = Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -20,16 +38,18 @@ fn data_dir() -> std::io::Result<PathBuf> {
     let exe = env::current_exe()?;
     Ok(exe.with_file_name("知时数据"))
 }
-fn db(_app: &tauri::AppHandle) -> R<Connection> {
-    let dir = data_dir().map_err(err)?;
-    std::fs::create_dir_all(&dir).map_err(err)?;
-    open(&dir.join("zhishi.sqlite3"))
-}
+pub static STORAGE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
 fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
+    save_snapshot(c,revision,body,true)
+}
+fn save_snapshot(c:&Connection, revision:i64, body:Value, notes_changed:bool)->R<i64>{
     if !body.is_object() {
         return Err("无效数据".into());
     }
-    let count = c
+    let tx = c.unchecked_transaction().map_err(err)?;
+    if notes_changed { note_recovery::archive(&tx,&body)?; }
+    let count = tx
         .execute(
             "UPDATE journal SET revision=revision+1,body=? WHERE id=1 AND revision=?",
             params![body.to_string(), revision],
@@ -38,15 +58,20 @@ fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
     if count == 0 {
         return Err("另一个窗口已保存更改。请先导出当前记录，再重新打开。".into());
     }
+    tx.commit().map_err(err)?;
     Ok(revision + 1)
 }
 #[tauri::command]
-fn save(app: tauri::AppHandle, revision: i64, body: Value) -> R<i64> {
-    save_to(&db(&app)?, revision, body)
+fn save(revision: i64, body: Value, notes_changed: Option<bool>) -> R<i64> {
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock()?;
+    save_snapshot(&storage::db()?, revision, body,notes_changed.unwrap_or(true))
 }
 #[tauri::command]
-fn load(app: tauri::AppHandle) -> R<Value> {
-    let (rev, s): (i64, String) = db(&app)?
+fn load() -> R<Value> {
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock()?;
+    let (rev, s): (i64, String) = storage::db()?
         .query_row("SELECT revision,body FROM journal WHERE id=1", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
@@ -55,9 +80,6 @@ fn load(app: tauri::AppHandle) -> R<Value> {
 }
 #[tauri::command]
 async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
-    if cfg!(feature = "lite") {
-        return Err("本版本不含桌宠窗口".into());
-    }
     if let Some(w) = app.get_webview_window("pet") {
         if on {
             w.show().map_err(err)?
@@ -67,7 +89,8 @@ async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
     } else if on {
         let w = WebviewWindowBuilder::new(&app, "pet", WebviewUrl::App("index.html#pet".into()))
             .data_directory(data_dir().map_err(err)?.join("WebView"))
-            .title("知时 · deepseek1号机")
+            .title("知时 · 桌面伙伴")
+            .focused(false)
             .inner_size(320., 400.)
             .transparent(true)
             .decorations(false)
@@ -99,12 +122,62 @@ fn find_codex() -> Option<PathBuf> {
     None
 }
 #[tauri::command]
-fn codex_found() -> bool {
-    find_codex().is_some()
+async fn codex_status() -> &'static str {
+    let Some(exe) = find_codex() else {
+        return "missing";
+    };
+    let mut cmd = Command::new(exe);
+    cmd.kill_on_drop(true)
+        .args(["login", "status"])
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000);
+    match tokio::time::timeout(Duration::from_secs(8), cmd.output()).await {
+        Ok(Ok(output)) if output.status.success() => "ready",
+        Ok(Ok(output))
+            if String::from_utf8_lossy(&output.stderr)
+                .to_ascii_lowercase()
+                .contains("not logged in")
+                || String::from_utf8_lossy(&output.stdout)
+                    .to_ascii_lowercase()
+                    .contains("not logged in") =>
+        {
+            "signed_out"
+        }
+        _ => "unknown",
+    }
+}
+
+#[tauri::command]
+async fn test_codex(pet_codex: Option<Value>) -> R<()> {
+    let reply = run_codex(
+        "请仅回复 OK，不要使用工具。".into(),
+        "",
+        codex_reply::Request::short(),
+        pet_codex,
+    )
+    .await?;
+    if reply.trim().is_empty() {
+        return Err("连接成功但未收到回答，请再试一次。".into());
+    }
+    Ok(())
+}
+#[tauri::command]
+fn stop_codex(request_id: u32) -> bool {
+    codex_reply::stop(request_id)
+}
+
+#[tauri::command]
+fn stop_pet_request(request_id: u32) -> bool {
+    codex_reply::stop(request_id)
 }
 
 #[tauri::command]
 async fn ask(
+    webview: tauri::Webview,
+    progress: Option<tauri::ipc::JavaScriptChannelId>,
+    pet_codex: Option<Value>,
+    scope: String,
     provider: String,
     endpoint: String,
     model: String,
@@ -112,14 +185,83 @@ async fn ask(
     prompt: String,
     image: String,
 ) -> R<String> {
+    if !matches!(scope.as_str(), "chat" | "pet") {
+        return Err("问答用途无效，已取消发送。".into());
+    }
     if prompt.len() > 150000 || image.len() > 8_000_000 {
         return Err("输入内容过长，请缩短文字或裁剪图片。".into());
     }
     if !image.is_empty() && !image.starts_with("data:image/png;base64,") {
         return Err("请选择 PNG 图片或粘贴截图".into());
     }
-    if provider == "api" {
-        let url = reqwest::Url::parse(&endpoint).map_err(|_| "请检查 API 地址")?;
+    let mut send: Option<Notify> = None;
+    let request = match (scope.as_str(), progress) {
+        ("pet", Some(id)) => {
+            let channel = id.channel_on::<_, &'static str>(webview);
+            codex_reply::Request::pet(channel.id(), move |stage| {
+                let _ = channel.send(stage);
+            })?
+        }
+        ("chat", Some(id)) => {
+            let channel = id.channel_on::<_, Value>(webview);
+            let id = channel.id();
+            let notify: Notify = std::sync::Arc::new(move |event| {
+                let _ = channel.send(event);
+            });
+            send = Some(notify.clone());
+            codex_reply::Request::chat(id, move |stage| notify(json!(stage)))?
+        }
+        ("chat", None) if provider == "codex" => return Err("缺少问答通道，请重启知时。".into()),
+        _ => codex_reply::Request::short(),
+    };
+    if provider == "codex" {
+        if let Some(notify) = send {
+            let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
+            let dir = tempfile::Builder::new()
+                .prefix("zhishi-qa-")
+                .tempdir()
+                .map_err(|_| "无法创建本机临时问答目录。")?;
+            if let Some(server) = request
+                .setup(codex_stream::Server::connect(&exe, dir.path()))
+                .await?
+            {
+                return request.api(server.answer(prompt, &image, notify)).await;
+            }
+            notify(json!("compatibility"));
+        }
+        let choice = if scope == "pet" { pet_codex } else { None };
+        return run_codex(prompt, &image, request, choice).await;
+    }
+    request
+        .api(ask_api(
+            scope, provider, endpoint, model, key, prompt, image, send,
+        ))
+        .await
+}
+
+async fn ask_api(
+    scope: String,
+    provider: String,
+    endpoint: String,
+    model: String,
+    key: String,
+    prompt: String,
+    image: String,
+    send: Option<Notify>,
+) -> R<String> {
+    if provider == "api" || provider == "deepseek" {
+        let official = provider == "deepseek";
+        // Never use an address supplied by the webview with a stored credential.
+        let (endpoint, model, auth) = if official {
+            (deepseek::ENDPOINT, deepseek::MODEL, deepseek::auth(&scope)?)
+        } else {
+            (
+                endpoint.as_str(),
+                model.as_str(),
+                zeroize::Zeroizing::new(key),
+            )
+        };
+        let url = reqwest::Url::parse(endpoint).map_err(|_| "请检查 API 地址")?;
         if url.scheme() != "https"
             && !(url.scheme() == "http"
                 && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
@@ -133,24 +275,35 @@ async fn ask(
         };
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(125))
+            .connect_timeout(Duration::from_secs(30))
+            .read_timeout(Duration::from_secs(125))
+            .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
             .build()
             .map_err(err)?;
         let mut r = client.post(url).json(
-            &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":false}),
+            &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()}),
         );
-        if !key.is_empty() {
-            r = r.bearer_auth(key);
+        if !auth.is_empty() {
+            r = r.bearer_auth(auth.as_str());
+        }
+        if let Some(notify) = &send {
+            notify(json!("waiting"));
         }
         let resp = r
             .send()
             .await
             .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
         if !resp.status().is_success() {
+            if official {
+                return Err(deepseek::http_error(resp.status().as_u16()));
+            }
             return Err(format!(
                 "API 返回 {}，请检查地址、密钥与模型。",
                 resp.status()
             ));
+        }
+        if let Some(notify) = send {
+            return chat_stream::read(resp, notify).await;
         }
         let v: Value = resp.json().await.map_err(|_| "无法解析 API 响应")?;
         return v["choices"][0]["message"]["content"]
@@ -158,8 +311,20 @@ async fn ask(
             .map(str::to_owned)
             .ok_or("请使用兼容 Chat Completions 的接口".into());
     }
+    Err("未知的问答服务，请重新选择。".into())
+}
+
+async fn run_codex(
+    prompt: String,
+    image: &str,
+    request: codex_reply::Request,
+    choice: Option<Value>,
+) -> R<String> {
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
-    let dir = tempfile::tempdir_in(data_dir().map_err(err)?).map_err(err)?;
+    let dir = tempfile::Builder::new()
+        .prefix("zhishi-qa-")
+        .tempdir()
+        .map_err(|_| "无法创建本机临时问答目录，请检查磁盘与权限。")?;
     let out = dir.path().join("answer.txt");
     let mut cmd = Command::new(exe);
     cmd.current_dir(dir.path())
@@ -168,6 +333,7 @@ async fn ask(
             "exec",
             "--skip-git-repo-check",
             "--ephemeral",
+            "--json",
             "--sandbox",
             "read-only",
             "--ignore-user-config",
@@ -180,6 +346,7 @@ async fn ask(
             "-o",
         ])
         .arg(&out);
+    pet_codex::configure(&mut cmd, choice)?;
     if !image.is_empty() {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&image[22..])
@@ -190,48 +357,273 @@ async fn ask(
     }
     #[cfg(windows)]
     cmd.creation_flags(0x08000000);
-    let mut process = cmd
+    let process = cmd
         .args(["--", "-"])
         .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(err)?;
-    let mut input = process.stdin.take().ok_or("无法连接 Codex")?;
-    input.write_all(prompt.as_bytes()).await.map_err(err)?;
-    drop(input);
-    let result = tokio::time::timeout(Duration::from_secs(150), process.wait_with_output())
-        .await
-        .map_err(|_| "回答超时，请稍后再试")?
-        .map_err(err)?;
-    if !result.status.success() {
-        return Err(
-            "Codex CLI 未完成回答。请在终端运行 codex login status 检查登录，并检查网络和额度。"
-                .into(),
-        );
-    }
-    std::fs::read_to_string(out).map_err(err)
+    codex_reply::receive(process, dir, prompt, request).await
 }
+fn cli_error(stderr: &[u8], events: &[u8], code: Option<i32>) -> String {
+    // Only interpret failure events. A user question or normal reply can contain any of these keywords.
+    let mut message = String::new();
+    for line in events.split(|b| *b == b'\n') {
+        if let Ok(event) = serde_json::from_slice::<Value>(line) {
+            let reason = match event["type"].as_str() {
+                Some("turn.failed") => &event["error"]["message"],
+                Some("error") => &event["message"],
+                _ => continue,
+            };
+            if let Some(s) = reason.as_str() {
+                message = s.to_ascii_lowercase();
+            }
+        }
+    }
+    if message.is_empty() {
+        let log = String::from_utf8_lossy(stderr);
+        message = log
+            .lines()
+            .rev()
+            .filter(|line| {
+                let lower = line.to_ascii_lowercase();
+                !lower.contains("failed to load skill")
+                    && !lower.contains("shell_snapshot")
+                    && !lower.contains("ignoring file:")
+                    && (lower.contains("error")
+                        || lower.contains("failed")
+                        || lower.contains("unauthorized")
+                        || lower.contains("not logged in")
+                        || lower.contains("unknown feature")
+                        || lower.contains("limit")
+                        || lower.contains("os error"))
+            })
+            .take(5)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .to_ascii_lowercase();
+    }
+    let has = |terms: &[&str]| terms.iter().any(|t| message.contains(t));
+    let msg = if has(&[
+        "usage_limit_reached",
+        "usage limit",
+        "quota exceeded",
+        "insufficient_quota",
+        "out of credits",
+    ]) {
+        "账号用量已达上限，请检查用量或切换服务。"
+    } else if has(&[
+        "401",
+        "unauthorized",
+        "not logged in",
+        "token expired",
+        "refresh_token",
+        "authentication failed",
+        "sign in again",
+        "invalid_api_key",
+    ]) {
+        "登录已失效或未通过验证。请在终端运行 codex login 后重新检查登录。"
+    } else if has(&["403", "forbidden", "access denied by"]) {
+        "服务拒绝访问，请检查当前账号权限和网络。"
+    } else if has(&[
+        "unknown feature",
+        "unexpected argument",
+        "unrecognized option",
+        "invalid value for",
+    ]) {
+        "本机 CLI 不支持当前启动参数，请检查安装版本。"
+    } else if has(&[
+        "os error 5",
+        "permission denied",
+        "access is denied",
+        "拒绝访问",
+    ]) {
+        "本机拒绝访问。请检查知时与 Codex 的运行权限和临时目录。"
+    } else if has(&["429", "rate limit", "too many requests"]) {
+        "请求过于频繁，请稍后重试。"
+    } else if has(&[
+        "context_length",
+        "context window",
+        "too many tokens",
+        "input too long",
+    ]) {
+        "对话上下文过长，请精简问题或取消附带记录。"
+    } else if has(&[
+        "model_not_found",
+        "unsupported model",
+        "model is not supported",
+        "model is not available",
+        "does not support",
+    ]) {
+        "当前账号无法使用所选模型或输入格式，请检查 CLI 模型支持。"
+    } else if has(&[
+        "502",
+        "503",
+        "504",
+        "500 internal",
+        "server_error",
+        "overloaded",
+    ]) {
+        "上游服务暂时不可用，请稍后重试。"
+    } else if has(&[
+        "error sending request",
+        "connection",
+        "connect error",
+        "stream disconnected",
+        "timed out",
+        "timeout",
+        "certificate",
+        "dns",
+        "websocket",
+        "network",
+        "transport error",
+        "stream closed",
+        "stream ended",
+        "retry limit",
+    ]) {
+        "连接中断或超时。请检查网络，在右侧齿轮中测试连接后重试。"
+    } else {
+        "没有收到有效回答。请点右侧齿轮检查登录并测试连接，原问题已保留。"
+    };
+    format!(
+        "Codex CLI（退出码 {}）{msg}",
+        code.map(|n| n.to_string()).unwrap_or_else(|| "未知".into())
+    )
+}
+
+// 只检查本地文件，进入设置不初始化引擎或采集设备。
+#[tauri::command]
+fn voice_status() -> Value {
+    #[cfg(windows)]
+    return voice::status();
+    #[cfg(not(windows))]
+    json!({"asr":false})
+}
+
+#[tauri::command]
+async fn voice_input(pcm: String) -> R<String> {
+    if pcm.len() > 720000 {
+        return Err("语句太长，请分几句说。".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(pcm)
+        .map_err(|_| "音频格式错误")?;
+    if bytes.len() < 3200 || bytes.len() % 2 != 0 {
+        return Err("无效的音频长度。".into());
+    }
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || voice::transcribe(&bytes))
+        .await
+        .map_err(err)?;
+    #[cfg(not(windows))]
+    Err("本地听写仅支持 Windows。".into())
+}
+
+#[tauri::command]
+fn app_version_status() -> serde_json::Value {
+    let version = env!("CARGO_PKG_VERSION");
+    let state = std::env::current_exe().ok().and_then(|path| {
+        let file = path.with_extension("update-status");
+        if std::fs::metadata(&file).ok()?.len() > 128 { return None; }
+        std::fs::read_to_string(file).ok()
+    }).unwrap_or_default();
+    let status = match state.trim().split_once(' ') {
+        Some(("ok", v)) if v == version => "ok",
+        Some((s @ ("pending" | "busy" | "restored" | "failed"), _)) => s,
+        _ => "none",
+    };
+    serde_json::json!({"version":version, "status":status})
+}
+
 fn main() {
+    if let Some(status) = coach::handle_args() {
+        std::process::exit(status);
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            app_version_status,
+            brand::set_brand_icon,
+            official::official,
+            coach::coach_settings,
+            coach::coach_preview,
+            coach::inbox::note_inbox,
+            coach::inbox::chat_note_draft,
+            mcp_setup::note_mcp_setup,
             save,
+            note_recovery::note_recovery,
             load,
             companion,
             ask,
-            codex_found
+            stop_codex,
+            stop_pet_request,
+            voice_status,
+            voice_input,
+            codex_status,
+            test_codex,
+            pet_codex::pet_models,
+            deepseek::deepseek_status,
+            deepseek::verify_deepseek,
+            deepseek::remove_deepseek,
+            github::github_hint,
+            github::github_open,
+            github::github_scan,
+            github::github_read,
+            github::github_put_library,
+            sync_device::sync_key,
+            sync_device::sync_poll,
+            sync_device::sync_reply,
+            private_store::trait_load,
+            private_store::trait_save,
+            private_store::pet_memory_load,
+            private_store::pet_memory_save,
+            storage::storage_info,
+            storage::open_storage,
+            storage::choose_storage,
+            storage::change_storage
         ])
         .setup(|app| {
             let dir = data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            // Isolated read-only example window. It never loads the user's library.
+            if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--card-examples")) {
+                WebviewWindowBuilder::new(app, "examples", WebviewUrl::App("index.html".into()))
+                    .initialization_script("location.hash = 'card-examples';")
+                    .data_directory(dir.join("ExampleWebView"))
+                    .title("知时制卡示例")
+                    .inner_size(940.0, 740.0)
+                    .on_document_title_changed(|window, title| {
+                        if title.starts_with("知时制卡示例") {
+                            let _ = window.set_title(&title);
+                        }
+                    })
+                    .build()?;
+                return Ok(());
+            }
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(dir.join("WebView"))
+                .on_page_load(|_, payload| {
+                    #[cfg(windows)]
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                        official::discard();
+                    }
+                })
                 .build()?;
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
-                window.app_handle().exit(0)
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                match window.label() {
+                    "main" => {
+                        #[cfg(windows)]
+                        official::discard();
+                        window.app_handle().exit(0);
+                    }
+                    "pet" => {
+                        let _ = window.app_handle().emit("pet-closed", ());
+                    }
+                    _ => {}
+                }
             }
         })
         .run(tauri::generate_context!())
@@ -240,6 +632,29 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cli_reports_failure_category_without_private_text() {
+        let json = br#"{"type":"item.completed","item":{"text":"usage limit"}}
+{"type":"error","message":"retry websocket"}
+{"type":"turn.failed","error":{"message":"401 Unauthorized PRIVATE_WORD"}}"#;
+        let msg = cli_error(b"failed to load skill", json, Some(1));
+        assert!(msg.contains("登录") && !msg.contains("PRIVATE_WORD"));
+        assert!(
+            cli_error(b"ERROR stream disconnected before completion", b"", Some(1))
+                .contains("连接中断")
+        );
+        assert!(cli_error(b"error: unknown feature", b"", Some(1)).contains("参数"));
+        assert!(cli_error(b"ERROR: usage limit", b"", Some(1)).contains("用量"));
+        assert!(!cli_error(b"ERROR: PRIVATE_WORD", b"", Some(1)).contains("PRIVATE_WORD"));
+    }
+    #[test]
+    #[ignore = "仅在本机明确测试时运行，会消耗少量 Codex 用量"]
+    fn desktop_codex_smoke() {
+        tauri::async_runtime::block_on(async {
+            assert_eq!(codex_status().await, "ready");
+            test_codex(None).await.unwrap();
+        });
+    }
     #[test]
     fn persistence() {
         let d = tempfile::tempdir().unwrap();
@@ -255,6 +670,71 @@ mod tests {
         assert_eq!(v, json!({"test":"时间"}).to_string());
     }
 
+    // The server refuses to deliver the second part until the UI callback sees
+    // the first, so buffering an entire reply would fail this test.
+    #[test]
+    fn first_piece_arrives_before_the_response_is_finished() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            net::TcpListener,
+            sync::mpsc,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!(
+            "http://{}/v1/chat/completions",
+            listener.local_addr().unwrap()
+        );
+        let (tx, rx) = mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(n) = line.to_lowercase().strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let value: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(value["stream"], true);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").unwrap();
+            for word in ["上", "下"] {
+                write!(
+                    socket,
+                    "data: {}\r\n\r\n",
+                    json!({"choices":[{"delta":{"content":word}}]})
+                )
+                .unwrap();
+                socket.flush().unwrap();
+                assert_eq!(rx.recv_timeout(Duration::from_secs(4)).unwrap(), word);
+            }
+            socket.write_all(b"data: [DONE]\n\n").unwrap();
+        });
+        let reply = tauri::async_runtime::block_on(ask_api(
+            "chat".into(),
+            "api".into(),
+            url,
+            "demo".into(),
+            String::new(),
+            "test".into(),
+            String::new(),
+            Some(std::sync::Arc::new(move |v| {
+                if let Some(s) = v["delta"].as_str() {
+                    tx.send(s.to_owned()).unwrap();
+                }
+            })),
+        ));
+        server.join().unwrap();
+        assert_eq!(reply.unwrap(), "上下");
+    }
     #[test]
     fn local_api_bridge() {
         use std::io::{BufRead, BufReader, Read, Write};
@@ -296,13 +776,15 @@ mod tests {
             let reply = json!({"choices":[{"message":{"content":"测试回答"}}]}).to_string();
             write!(socket,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",reply.len(),reply).unwrap();
         });
-        let result = tauri::async_runtime::block_on(ask(
+        let result = tauri::async_runtime::block_on(ask_api(
+            "pet".into(),
             "api".into(),
             url,
             "fake".into(),
             "local-test".into(),
             "测试问题".into(),
             "data:image/png;base64,AA==".into(),
+            None,
         ));
         assert_eq!(result.unwrap(), "测试回答");
         server.join().unwrap();

@@ -1,0 +1,590 @@
+/* 共用编辑工具与块拖放 */
+.kn-editor {
+  container: note-body / inline-size;
+  min-width: 0;
+}
+.kn-editor input[hidden] {
+  display: none;
+}
+.kn-editor .nr-toolstrip {
+  position: sticky;
+  top: -22px;
+  z-index: 4;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  box-shadow: 0 3px 9px #192b4308;
+}
+.nr-toolstrip button,
+.nr-toolstrip select,
+.nr-actions button {
+  font-size: 13px;
+  min-height: 30px;
+  border-radius: 7px;
+  color: var(--ink);
+  padding: 5px 8px;
+  gap: 5px;
+}
+.nr-toolstrip select {
+  width: auto;
+  max-width: 128px;
+  padding-right: 3px;
+}
+.nr-toolstrip button[aria-pressed="true"],
+.nr-actions button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--green);
+  font-weight: 600;
+}
+.nr-grip svg {
+  pointer-events: none;
+}
+.nr-grip {
+  touch-action: none;
+  user-select: none;
+  display: inline-flex;
+  color: var(--muted);
+  cursor: grab;
+  padding: 4px 2px;
+}
+.nr-grip:active {
+  cursor: grabbing;
+}
+.nr-grip:hover {
+  color: var(--ink);
+}
+.kn-editor[data-mixed="true"] > [data-piece] {
+  position: relative;
+  padding: 10px 14px 14px;
+  scroll-margin-top: 96px;
+  transition: border-color 150ms;
+}
+.kn-editor[data-mixed="true"] > [data-piece]:focus-within {
+  border-color: color-mix(in srgb, var(--green) 60%, var(--edge));
+}
+.kn-editor [data-drop="before"] {
+  box-shadow: 0 -3px var(--green);
+}
+.kn-editor [data-drop="after"] {
+  box-shadow: 0 3px var(--green);
+}
+.kn-editor .kn-block-head {
+  padding: 0 0 6px;
+}
+.kn-editor .kn-block-head button {
+  padding: 4px 6px;
+}
+.kn-editor .kn-block-head small {
+  font-weight: 600;
+  font-size: 12px;
+}
+.nr-actions,
+.nr-actions label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.nr-actions {
+  margin: 4px 0 9px;
+  font-size: 13px;
+}
+.nr-actions strong {
+  color: var(--muted);
+  font-size: 12px;
+  margin-right: 7px;
+}
+.nr-actions button {
+  color: var(--muted);
+}
+.nr-actions button:not(:disabled):hover {
+  color: var(--green);
+  background: var(--mint);
+}
+.nr-actions :is(button, svg) {
+  flex: none;
+}
+.nr-actions i,
+.nr-toolstrip i {
+  width: 1px;
+  height: 16px;
+  background: var(--edge);
+  margin: 0 3px;
+}
+.kn-editor .nr-actions svg {
+  width: 15px;
+  height: 15px;
+}
+.kn-editor .kn-tools button svg {
+  width: 16px;
+  height: 16px;
+}
+.kn-editor .kn-block-head button:not(:hover) {
+  color: var(--muted);
+}
+.kn-editor .kn-block-head .kn-delete:hover {
+  color: var(--warn, #b13120);
+  background: var(--warn-wash, #fff2ee);
+}
+/* 数学公式。KaTeX 只在遇到公式时加载本地资源。 */
+.nf-math {
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+.nf-math .katex {
+  font-size: 1.13em;
+  line-height: 1.3;
+  text-indent: 0;
+}
+.nf-display {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+  padding: 12px 4px;
+  margin: 10px 0;
+}
+.nf-display .katex-display {
+  margin: 0;
+  min-width: min-content;
+}
+.nf-display .katex {
+  font-size: 1.27em;
+}
+.nf-error {
+  font-family: Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--warn, #b13120);
+  background: var(--warn-wash, #fff2ee);
+  border-radius: 5px;
+  padding: 3px 6px;
+}
+.nf-preview {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 92px;
+  background: var(--soft);
+  border-radius: 11px;
+  overflow: hidden;
+}
+.nf-preview .nf-display {
+  margin: 0;
+  text-align: center;
+  padding: 18px 8px;
+}
+.nf-edit .nr-actions {
+  margin: 8px 0 6px;
+}
+.nf-inline-preview {
+  border-left: 3px solid var(--tint);
+  margin-top: 9px;
+  padding: 6px 12px;
+  background: var(--soft);
+  border-radius: 0 8px 8px 0;
+}
+.ks-reader .ks-paper .kn-editor[data-mixed="true"] .nf-edit textarea {
+  font:
+    14px/1.6 Consolas,
+    monospace;
+  min-height: 52px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border-radius: 9px;
+}
+/* 表格的表头、单元格边线和边距沿用同一套样式。 */
+.ns-edit select {width:auto;max-width:100%;font-size:13px;padding:5px 9px}
+.ks-reader .ks-paper .kn-editor[data-mixed="true"] .ns-edit textarea {
+  font: 14px/1.65 Consolas, monospace;
+  min-height: 120px;
+  tab-size: 2;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  padding: 10px 13px;
+  border-radius: 8px;
+}
+.ns-edit textarea[wrap=off] {white-space: pre; overflow-wrap: normal}
+.nt-grid {
+  min-width: 0;
+}
+.nt-scroll {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 50dvh;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+.nt-scroll table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+}
+.nt-scroll th,
+.nt-scroll td {
+  position: relative;
+  vertical-align: top;
+  padding: 0;
+  border: 0;
+  border-inline-end: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+}
+.nt-scroll tr:last-child td {
+  border-bottom: 0;
+}
+.nt-scroll tr > :last-child {
+  border-inline-end: 0;
+}
+.nt-scroll th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--soft);
+}
+.nt-scroll [data-active="true"] {
+  background: var(--mint);
+}
+.nt-scroll :is(td, th)[data-range] {
+  background: color-mix(in srgb, var(--green) 15%,var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--green) 50%,transparent);
+}
+.nt-scroll :is(td, th):focus-within {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.ks-reader .ks-paper .kn-editor[data-mixed="true"] .nt-grid textarea {
+  min-height: 40px;
+  max-height: 175px;
+  width: 100%;
+  padding: 10px 12px;
+  margin: 0;
+  outline: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.5;
+  resize: none;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  color: var(--ink);
+}
+.ks-reader .ks-paper .kn-editor .nt-grid th textarea {
+  font-weight: 650;
+}
+.nt-grid > small {
+  display: block;
+  margin-top: 9px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.nr-table {
+  max-width: 100%;
+  overflow: auto;
+}
+.nb-markdown .nr-table {
+  margin: 14px 0;
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+.nb-markdown .nr-table > table:not(.katex *) {
+  width: 100%;
+  display: table;
+  border-spacing: 0;
+  border-collapse: separate;
+  margin: 0;
+}
+.nb-markdown .nr-table > table:not(.katex *) :is(th, td) {
+  border: none;
+  border-inline-end: 1px solid var(--edge);
+  border-bottom: 1px solid var(--edge);
+  min-width: 116px;
+}
+.nb-markdown .nr-table > table:not(.katex *) tr > :last-child {
+  border-inline-end: none;
+}
+.nb-markdown .nr-table > table:not(.katex *) tr:last-child td {
+  border-bottom: none;
+}
+.nt-scroll .nt-render {
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.nt-render p {
+  margin: 0;
+}
+.nt-scroll :focus-within > .nt-render {
+  display: none;
+}
+.ks-reader
+  .ks-paper
+  .kn-editor[data-mixed="true"]
+  .nt-scroll
+  :not(:focus-within)
+  > .nt-render
+  + textarea {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  height: 100%;
+}
+.nb-markdown table:not(.katex *) {
+  margin: 16px 0;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.nb-markdown table:not(.katex *) :is(th, td) {
+  min-width: 90px;
+  padding: 9px 14px;
+}
+.nb-markdown table:not(.katex *) th {
+  background: var(--soft);
+  font-weight: 650;
+}
+.nb-markdown table:not(.katex *) th:not([style]):not([align]) {
+  text-align: left;
+}
+/* 正文图片可自由调整横向位置和宽度，窄窗保持比例。 */
+.ni-photo {
+  max-width: 100%;
+  width: 100%;
+  margin: 18px 0;
+  min-width: 0;
+}
+.kn-editor .ni-photo {
+  margin: 0;
+}
+.ni-frame,
+.ni-inner {
+  position: relative;
+}
+.ni-inner {
+  min-height: 26px;
+}
+.ni-inner button.ni-open {
+  display: block;
+  border-radius: 10px;
+  background: transparent;
+  color: #fff;
+  padding: 0;
+  width: 100%;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.ni-open img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 78dvh;
+  object-fit: contain;
+  margin: 0 auto;
+}
+.ni-inner .ni-open svg {
+  position: absolute;
+  right: 9px;
+  top: 8px;
+  padding: 6px;
+  background: #152034bb;
+  opacity: 0;
+  color: white;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+.ni-inner:is(:hover, :focus-within) .ni-open svg {
+  opacity: 1;
+}
+.ni-inner button:is(.ni-move, .ni-resize) {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: #182033c9;
+  color: white;
+  cursor: ew-resize;
+  touch-action: none;
+  box-shadow: 0 0 0 1px #ffffffa0;
+  opacity: 0.8;
+}
+.ni-inner button.ni-resize {
+  right: 1px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 11px;
+  height: min(52%, 55px);
+  min-height: 16px;
+}
+.ni-inner button.ni-resize[data-side="left"] {
+  right: auto;
+  left: 1px;
+}
+.ni-resize span {
+  height: 60%;
+  width: 2px;
+  border-radius: 3px;
+  background: white;
+}
+.ni-inner button.ni-move {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 24px;
+}
+.ni-inner button.ni-move:disabled {
+  display: none;
+}
+.ni-photo .nr-actions label {
+  flex-wrap: nowrap;
+  color: var(--muted);
+  gap: 8px;
+}
+.ni-photo .nr-actions input[type="range"] {
+  width: clamp(80px, 20cqw, 160px);
+  height: 20px;
+  min-height: 0;
+  cursor: ew-resize;
+  padding: 0;
+  accent-color: var(--green);
+}
+.ni-photo output {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+.ni-photo figcaption {
+  color: var(--muted);
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.6;
+  margin-top: 7px;
+}
+.ni-fields {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ni-fields input {
+  font-size: 13px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.ni-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px;
+  color: var(--muted);
+  border: 1px dashed var(--edge);
+  border-radius: 12px;
+}
+.ni-zoom {
+  position: fixed;
+  background: var(--surface);
+  color: var(--ink);
+  padding: 14px;
+  border: 0;
+  border-radius: 14px;
+  max-width: 94vw;
+  max-height: 92dvh;
+  text-align: center;
+}
+.ni-zoom::backdrop {
+  background: #050a14ad;
+}
+.ni-zoom img {
+  display: block;
+  max-width: 88vw;
+  max-height: 80dvh;
+  object-fit: contain;
+  margin: auto;
+}
+.ni-window {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  margin: auto;
+}
+.ni-photo .ni-window img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: none;
+  max-height: none;
+  height: auto;
+  margin: 0;
+}
+.nc-dialog {
+  width: min(740px,94vw);
+  max-height: 94dvh;
+  padding: 17px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: 0 18px 54px #0a14263b;
+}
+.nc-dialog::backdrop {background: #0b172da8}
+.nc-dialog :is(header,footer) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nc-dialog header {font-size:16px;font-weight:650}
+.nc-dialog output {margin-left:auto;font-size:12px;color:var(--muted)}
+.nc-dialog p {margin:10px 0;font-size:13px;color:var(--muted)}
+.nc-dialog footer button {font-size:13px;padding:8px 13px;gap:5px}
+.nc-dialog .spacer {flex:1}
+.nc-area {
+  display:grid;
+  place-items:center;
+  padding:14px;
+  border-radius:10px;
+  background:#182231;
+}
+.nc-image {position:relative;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden}
+.nc-image img {display:block;max-height:54dvh;max-width:100%;pointer-events:none}
+.nc-box {
+  position:absolute;
+  cursor:move;
+  box-shadow:0 0 0 100vmax #061225a1, inset 0 0 0 2px white;
+  background:linear-gradient(to right, transparent 33%, #ffffff96 33%, #ffffff96 calc(33% + 1px),transparent calc(33% + 1px),transparent 67%, #ffffff96 67%, #ffffff96 calc(67% + 1px),transparent calc(67% + 1px)),
+             linear-gradient(to bottom, transparent 33%, #ffffff96 33%, #ffffff96 calc(33% + 1px),transparent calc(33% + 1px),transparent 67%, #ffffff96 67%, #ffffff96 calc(67% + 1px),transparent calc(67% + 1px));
+}
+.nc-box i {position:absolute;width:16px;height:16px;border:2px solid white;background:var(--green);border-radius:4px}
+.nc-box [data-corner=nw] {left:0;top:0;cursor:nwse-resize}
+.nc-box [data-corner=ne] {right:0;top:0;cursor:nesw-resize}
+.nc-box [data-corner=sw] {left:0;bottom:0;cursor:nesw-resize}
+.nc-box [data-corner=se] {right:0;bottom:0;cursor:nwse-resize}
+.ni-zoom button {
+  position: absolute;
+  z-index: 1;
+  right: 15px;
+  top: 14px;
+  padding: 7px;
+  background: #172033c9;
+  color: #fff;
+}
+@container note-body (max-width:520px) {
+  .nr-toolstrip button,
+  .nr-toolstrip select,
+  .nr-actions button {
+    font-size: 12px;
+    padding: 4px 6px;
+  }
+  .nr-actions i,
+  .nr-toolstrip i {
+    display: none;
+  }
+  .kn-editor[data-mixed="true"] > [data-piece] {
+    padding: 8px;
+  }
+  .ni-fields {
+    grid-template-columns: 1fr;
+  }
+  .kn-editor .nr-toolstrip {
+    position: static;
+  }
+}

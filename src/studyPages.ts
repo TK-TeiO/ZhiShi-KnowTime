@@ -1,0 +1,258 @@
+import { retainDemos } from "./noteFormat.ts";
+import { plainProse } from "./noteProse.ts";
+import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
+import { suggestFiling } from "./noteFiling.ts";
+import type { Entry } from "./model";
+import {
+  buildPrompt,
+  contextTurns,
+  type Message,
+  type Thread,
+} from "./conversations.ts";
+
+export type StudyPage = {
+  excerpt?: import('./excerpts').Excerpt;
+  layout?: import("./noteLayout").Layout;
+  tags?: string[];
+  originId?: string;
+  question: string;
+  answer: string;
+  picture?: string;
+  missing?: boolean;
+};
+export type StudyDocument = {
+  board?: import('./noteBoard').Board;
+  localOnly?: true;
+  layout?: import("./noteLayout").Layout;
+  assets?: import("./richBlocks").Assets;
+  tags?: string[];
+  points?: string[];
+  originIds?: string[];
+  version: 1;
+  title: string;
+  section: string;
+  pages: StudyPage[];
+  links?: import("./noteLinks").PageLink[];
+  // 原始问答按时间排列，前几页只留在本机，不参与本次 AI 提炼。
+  summaryOmitted?: number;
+};
+
+// 消息对象只在当前运行中持有原图。序列化对话、历史上下文和复盘资料时都不包含缓存。
+const pictures = new WeakMap<Message, string>();
+export function rememberPicture(message: Message, data: string) {
+  if (
+    message.imageAttached &&
+    /^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(data)
+  )
+    pictures.set(message, data);
+}
+export const pictureFor = (m: Message) => pictures.get(m);
+export function heading(text: string) {
+  return text
+    .match(/^\s*#\s+(.+)$/m)?.[1]
+    ?.replace(/\*\*/g, "")
+    .trim()
+    .slice(0, 120);
+}
+// 同一套收录规则用于预览、提炼和保存。普通的重复整理只补演示，
+// 首篇独立笔记或带原图的新错题仍作为原始问答保留。
+function noteRounds(
+  messages: Message[],
+  end = messages.length,
+  single = false,
+) {
+  const rounds: { question?: Message; reply: Message; index: number }[] = [];
+  const priorSummaries: string[] = [];
+  let question: Message | undefined;
+  for (let i = 0; i < end; i++) {
+    const reply = messages[i];
+    if (reply.role === "user") {
+      question = reply;
+      continue;
+    }
+    if (reply.role !== "assistant") continue;
+    if (single) {
+      if (i === end - 1) rounds.push({ question, reply, index: i });
+    } else if (
+      reply.action === "note" &&
+      rounds.length &&
+      !question?.imageAttached
+    ) {
+      priorSummaries.push(reply.text);
+    } else {
+      rounds.push({ question, reply, index: i });
+    }
+    question = undefined;
+  }
+  return { rounds, priorSummaries, pending: question };
+}
+
+export function prepareNoteSummary(messages: Message[], history: boolean) {
+  const { rounds } = noteRounds(messages);
+  const question =
+    "把本对话整理成笔记。合并重复内容，把追问放到对应的知识点下，采用最终确认的更正。";
+  const pictures = rounds.filter(
+    (r) => r.question && pictureFor(r.question),
+  ).length;
+  const missing =
+    rounds.filter((r) => r.question?.imageAttached).length - pictures;
+  // 笔记检索仅授权给原问答。只给模型传入可用轮次的文字，附图在保存时本地组装。
+  const eligible = rounds.filter(
+    (r) => !r.question?.viaNotes && !r.reply.evidence,
+  );
+  const turns = history
+    ? eligible
+        .slice()
+        .reverse()
+        .map(
+          ({ question: q, reply }) => contextTurns(q ? [q, reply] : [reply])[0],
+        )
+    : [];
+  const plan = buildPrompt(turns, question, "", history);
+  let count = 0,
+    sent = 0;
+  for (const turn of turns) {
+    if (count + turn.count > plan.count) break;
+    count += turn.count;
+    sent++;
+  }
+  if (plan.noteOmitted && sent) {
+    // 提炼时过滤过的旧摘要也占原始消息位置。将长度边界映回原对话。
+    const first = eligible[eligible.length - sent];
+    plan.noteOmitted = first.index - (first.question ? 1 : 0);
+  }
+  return {
+    question,
+    plan,
+    total: rounds.length,
+    pictures,
+    missing,
+    sent,
+    privateRounds: rounds.length - eligible.length,
+  };
+}
+
+export function collectPages(
+  thread: Thread,
+  day: string,
+  summaryIndex?: number,
+  single = false,
+): Entry | undefined {
+  const summary =
+    summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
+  if (summaryIndex !== undefined && summary?.role !== "assistant") return;
+  const pages: StudyPage[] = [];
+  const points = new Set<string>();
+  function include(question: Message | undefined, reply: Message, i: number) {
+    const picture = question && pictureFor(question);
+    const knowledge =
+      reply.knowledge ?? localKnowledge(question?.text ?? "", reply.text);
+    for (const point of knowledge.points) points.add(point);
+    // 旧对话有时间戳时按原始回答构造本地来源，避免重复提炼指令改变同源判断。
+    const originId =
+      reply.originId ??
+      question?.originId ??
+      (reply.at === undefined
+        ? undefined
+        : "legacy:" + JSON.stringify([thread.id, i, reply.at]));
+    pages.push({
+      question: question?.text || "回答 " + (i + 1),
+      answer: reply.text,
+      tags: normalizeTags(knowledge.tags),
+      ...(originId ? { originId } : {}),
+      ...(picture
+        ? { picture }
+        : question?.imageAttached
+          ? { missing: true }
+          : {}),
+    });
+  }
+  let summaryOmitted = 0;
+  const boundary =
+    !single && summary?.action === "note" ? (summary.noteOmitted ?? 0) : 0;
+  const end =
+    summaryIndex === undefined
+      ? thread.messages.length
+      : summaryIndex + (single ? 1 : 0);
+  const {
+    rounds,
+    priorSummaries,
+    pending: question,
+  } = noteRounds(thread.messages, end, single);
+  let source: Entry["source"];
+  for (const { question: original, reply, index: i } of rounds) {
+    if (i < boundary) summaryOmitted++;
+    include(original, reply, i);
+    source = { threadId: thread.id, messageIndex: i, at: reply.at };
+  }
+  if (
+    !single &&
+    summary &&
+    question &&
+    (question.imageAttached || !pages.length)
+  ) {
+    include(question, summary, summaryIndex!);
+  }
+  // 核心笔记来自本次整理回答，是否附图只影响原始问答的收录。
+  if (summary && summaryIndex !== undefined) {
+    source = {
+      threadId: thread.id,
+      messageIndex: summaryIndex,
+      at: summary.at,
+    };
+  }
+  if (!pages.length) return;
+  const first = pages[0];
+  const title =
+    heading(summary?.text || "") ||
+    thread.title ||
+    first.question.split("\n")[0].slice(0, 64);
+  const text =
+    summary?.text.replace(/^\s*#\s+[^\n]+\n+/, "").trim() ||
+    pages
+      .map((p, i) => i + 1 + ". " + p.question.split("\n")[0].slice(0, 90))
+      .join("\n");
+  const originIds = pages.flatMap((p) => (p.originId ? [p.originId] : []));
+  const document: StudyDocument = {
+    version: 1,
+    title,
+    section: "",
+    pages,
+    tags: normalizeTags(pages.flatMap((p) => p.tags ?? [])),
+    points: [...points],
+    ...(originIds.length ? { originIds } : {}),
+    ...(summaryOmitted ? { summaryOmitted } : {}),
+  };
+  document.section = suggestFiling(document).section;
+  return {
+    id: "",
+    day,
+    kind: "知识笔记",
+    text: retainDemos(text, pages, priorSummaries),
+    source,
+    ...(single ? { question: first.question } : {}),
+    document,
+  };
+}
+// 列表只需要首个结果，打开后才遍历其余页面。-1 是核心笔记。
+export function* matchingNotePages(
+  note: Entry,
+  term: string,
+): Generator<number> {
+  const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
+  if (!needle) return;
+  const match = (value?: string) =>
+    !!value && plainProse(value).replace(/\s+/g, " ").toLowerCase().includes(needle);
+  const doc = note.document;
+  if (
+    [note.day, note.question, note.text, doc?.title, doc?.section].some(match) || doc?.board?.cards.some(c => match(c.text))
+  )
+    yield -1;
+  if (!doc) return;
+  for (const [index, page] of doc.pages.entries()) {
+    const meta = page.excerpt;
+    if ([page.question, page.answer, meta?.comment, meta?.role, meta?.source, meta?.url].some(match)) yield index;
+  }
+}
+
+export { sequenceFrom, type Sequence } from "./diagramSpec.ts";

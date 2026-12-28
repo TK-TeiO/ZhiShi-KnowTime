@@ -1,7 +1,18 @@
 import { useId } from "react";
 
 // Paired ornaments and limbs share geometry. All transforms are in the viewBox.
-export function Deepseek({ happy = false }: { happy?: boolean }) {
+export type Pose = "idle" | "study" | "think" | "nap";
+
+export function Deepseek({
+  happy = false,
+  pose = "idle",
+}: {
+  happy?: boolean;
+  pose?: Pose;
+}) {
+  const seated = pose !== "idle";
+  const nap = pose === "nap";
+  const thinking = pose === "think";
   const id = "maid" + useId().replace(/[^a-zA-Z0-9]/g, "");
   const ink = "#302b49",
     linen = "#fff4e7";
@@ -19,8 +30,131 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
       <circle r="2.5" />
     </g>
   );
+  const pencil = (
+    <g strokeWidth="1.9">
+      <rect x="-5" y="-69" width="10" height="58" rx="3" fill="#f8b248" />
+      <path d="M-5-11H5L0 0Z" fill="#ffe5be" />
+      <path d="M-2-4H2L0 0Z" />
+      <rect x="-5" y="-72" width="10" height="10" rx="3" fill="#fc9592" />
+      <path d="M-5-60H5" stroke="#fff2cb" strokeWidth="3" />
+    </g>
+  );
+  const desk = (
+    <g>
+      <g stroke="#663d35">
+        {pair(() => (
+          <g>
+            <rect x="39" y="285" width="19" height="80" rx="5" fill="#b77848" />
+            <path d="M45 313V355" stroke="#f4b471" />
+          </g>
+        ))}
+        <rect x="53" y="280" width="194" height="34" rx="5" fill="#bf8150" />
+        <path d="M57 300H243" stroke="#925338" strokeWidth="6" />
+        <rect x="26" y="277" width="248" height="18" rx="7" fill="#cb8347" />
+        <path
+          d="M28 276L57 237H243L272 276Q276 283 266 283H34Q24 283 28 276Z"
+          fill="#f4bf7d"
+        />
+        <path d="M34 279H266" stroke="#ffe7ab" />
+      </g>
+      <path
+        d="M150 248Q123 241 86 247L67 277Q112 273 150 279Q188 273 233 277L214 247Q177 241 150 248Z"
+        fill="#7189b4"
+      />
+      {pair(() => (
+        <g strokeWidth="1.8">
+          <path
+            d="M150 247Q126 237 88 244L72 273Q107 267 150 277Z"
+            fill="#fff9eb"
+          />
+          <path
+            d="M90 255Q115 252 140 257M85 263Q109 260 140 265"
+            fill="none"
+            stroke="#c7bfbb"
+          />
+        </g>
+      ))}
+      {nap ? (
+        <>
+          {pair(() => (
+            <g>
+              <path
+                d="M105 213Q63 223 58 251Q58 269 139 262L144 233Z"
+                fill={paint("skirt")}
+              />
+              <path
+                d="M115 234L111 262M120 234L116 262"
+                stroke="#daa56c"
+                strokeWidth="2"
+              />
+              <path
+                d="M124 238Q130 231 137 240Q146 237 147 249Q150 261 138 265Q131 270 123 263Z"
+                fill={linen}
+              />
+            </g>
+          ))}
+          <g transform="translate(130 276) rotate(-82) scale(.74)">{pencil}</g>
+        </>
+      ) : (
+        <>
+          <path
+            d="M113 211Q93 200 66 237Q58 256 92 259L114 246L116 225"
+            fill={paint("skirt")}
+          />
+          <path d="M81 226Q78 247 93 255" stroke="#e8b26b" fill="none" />
+          <g transform={thinking ? "translate(0 -8)" : undefined}>
+            <path
+              d="M102 227Q88 223 89 238Q80 245 92 251Q93 263 110 254Z"
+              fill={linen}
+            />
+            <g
+              transform={
+                thinking
+                  ? "translate(106 274) rotate(9)"
+                  : "translate(137 269) rotate(-34)"
+              }
+            >
+              {pencil}
+            </g>
+            <path
+              d="M99 235Q108 222 122 232Q135 241 129 249Q128 256 118 252Q105 262 96 250Q92 243 99 235Z"
+              fill={paint("skin")}
+            />
+            <path
+              d="M118 252L111 246M129 248L122 242"
+              stroke="#b56958"
+              strokeWidth="2"
+            />
+          </g>
+          {!thinking && (
+            <>
+              <path
+                d="M186 215Q204 202 232 238Q243 255 209 259L188 241Z"
+                fill={paint("skirt")}
+              />
+              <path d="M222 226Q224 245 211 254" stroke="#e8b26b" fill="none" />
+              <path
+                d="M198 229Q211 225 212 238Q221 246 209 252Q204 266 192 256Z"
+                fill={linen}
+              />
+              <path
+                d="M201 249Q195 229 178 238Q161 246 165 255Q175 262 189 259Q203 260 201 249Z"
+                fill={paint("skin")}
+              />
+              <path
+                d="M173 257L179 251M183 259L188 253"
+                stroke="#b56958"
+                strokeWidth="2"
+              />
+            </>
+          )}
+        </>
+      )}
+    </g>
+  );
   return (
     <svg
+      data-pose={pose}
       viewBox="0 0 300 376"
       className={"mascot" + (happy ? " delighted" : "")}
       role="img"
@@ -247,26 +381,27 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
         stroke="#d9a868"
         strokeWidth="1.7"
       />
-      {pair(() => (
-        <g className="sleeve">
-          <path
-            d="M79 261Q70 276 81 278Q88 284 96 269"
-            fill="#ffc7a4"
-            stroke="#593b43"
-          />
-          <path
-            d="M81 248Q71 250 77 257Q75 263 82 264Q84 272 90 270Q97 279 101 265L105 258Z"
-            fill={paint("silk")}
-            stroke="#624d56"
-          />
-          <path
-            d="M116 213Q101 206 78 248Q85 260 101 264Q113 249 122 229"
-            fill={paint("skirt")}
-          />
-          <path d="M85 241L104 256" stroke="#d7ac75" strokeWidth="1.3" />
-          <circle cx="92" cy="253" r="1.3" fill="#edc588" stroke="none" />
-        </g>
-      ))}
+      {!seated &&
+        pair(() => (
+          <g className="sleeve">
+            <path
+              d="M79 261Q70 276 81 278Q88 284 96 269"
+              fill="#ffc7a4"
+              stroke="#593b43"
+            />
+            <path
+              d="M81 248Q71 250 77 257Q75 263 82 264Q84 272 90 270Q97 279 101 265L105 258Z"
+              fill={paint("silk")}
+              stroke="#624d56"
+            />
+            <path
+              d="M116 213Q101 206 78 248Q85 260 101 264Q113 249 122 229"
+              fill={paint("skirt")}
+            />
+            <path d="M85 241L104 256" stroke="#d7ac75" strokeWidth="1.3" />
+            <circle cx="92" cy="253" r="1.3" fill="#edc588" stroke="none" />
+          </g>
+        ))}
 
       {pair(() => (
         <g className="clasp">
@@ -298,7 +433,19 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
           <circle cx="121" cy="237" r="1.4" stroke="none" fill="#edc588" />
         </g>
       ))}
-      <g className="maidHead">
+      {seated && desk}
+      <g
+        className={seated ? undefined : "maidHead"}
+        transform={
+          nap
+            ? "translate(0 43) rotate(-13 150 150)"
+            : thinking
+              ? "rotate(10 150 148)"
+              : seated
+                ? "translate(0 9)"
+                : undefined
+        }
+      >
         <path
           d="M136 46Q130 3 170 8Q191 9 207 30Q166 5 136 46Z"
           fill={paint("hair")}
@@ -369,39 +516,56 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
               strokeWidth="3.2"
               fill="none"
             />
-            <g className="openEyes">
+            {nap ? (
+              <path
+                d="M85 158Q104 175 126 159M88 160L82 161"
+                fill="none"
+                strokeWidth="6"
+              />
+            ) : (
               <g
-                className="eyelid"
-                transform={i ? "translate(-1 -1)" : undefined}
+                className="openEyes"
+                transform={
+                  thinking
+                    ? "translate(" + (i ? -6 : 6) + " -6)"
+                    : seated
+                      ? "translate(0 5) rotate(12 110 153)"
+                      : undefined
+                }
               >
-                <path
-                  d="M87 148Q87 180 111 178Q134 177 126 140Q110 137 87 148"
-                  fill={paint("eye")}
-                  stroke="#483748"
-                  strokeWidth="2.3"
-                />
-                <path
-                  d="M101 175Q106 165 116 172L119 175Q110 179 101 175"
-                  fill="#aed9df"
-                  stroke="none"
-                />
-                <ellipse
-                  cx="116"
-                  cy="149"
-                  rx="8.4"
-                  ry="6.8"
-                  transform="rotate(-12 116 149)"
-                  fill="#fff1dd"
-                  stroke="none"
-                />
-                <path
-                  d="M82 152Q104 140 126 141"
-                  stroke="#222137"
-                  strokeWidth="7"
-                  fill="none"
-                />
+                <g
+                  className="eyelid"
+                  transform={i ? "translate(-1 -1)" : undefined}
+                >
+                  <path
+                    d="M87 148Q87 180 111 178Q134 177 126 140Q110 137 87 148"
+                    fill={paint("eye")}
+                    stroke="#483748"
+                    strokeWidth="2.3"
+                  />
+                  <path
+                    d="M101 175Q106 165 116 172L119 175Q110 179 101 175"
+                    fill="#aed9df"
+                    stroke="none"
+                  />
+                  <ellipse
+                    cx="116"
+                    cy="149"
+                    rx="8.4"
+                    ry="6.8"
+                    transform="rotate(-12 116 149)"
+                    fill="#fff1dd"
+                    stroke="none"
+                  />
+                  <path
+                    d="M82 152Q104 140 126 141"
+                    stroke="#222137"
+                    strokeWidth="7"
+                    fill="none"
+                  />
+                </g>
               </g>
-            </g>
+            )}
             <path
               className="smiling"
               d="M83 154Q102 145 129 146"
@@ -411,6 +575,22 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
             />
           </g>
         ))}
+        {nap && (
+          <path d="M141 184Q150 192 159 184" stroke="#aa574e" fill="none" />
+        )}
+        {thinking && (
+          <ellipse
+            cx="150"
+            cy="181"
+            rx="5"
+            ry="6"
+            fill="#ec8b7c"
+            stroke="#aa574e"
+          />
+        )}
+        {pose === "study" && (
+          <path d="M141 190Q149 184 159 190" stroke="#9b5247" fill="none" />
+        )}
         <path
           className="smiling"
           d="M139 164C139 157 161 157 161 164C160 181 140 181 139 164Z"
@@ -442,6 +622,23 @@ export function Deepseek({ happy = false }: { happy?: boolean }) {
           <path d="M212 126Q222 134 226 119Q235 122 229 138L222 135Z" />
         </g>
       </g>
+      {thinking && (
+        <g>
+          <path
+            d="M188 206Q168 197 176 186Q180 181 186 192Q202 205 213 187Q224 180 219 199Q215 214 204 217Z"
+            fill={paint("skin")}
+          />
+          <path
+            d="M186 207Q175 218 186 223L210 229Q229 224 216 209Q202 215 186 207Z"
+            fill={linen}
+          />
+          <path
+            d="M184 220Q170 254 196 259Q228 268 218 220Q201 227 184 220Z"
+            fill={paint("skirt")}
+          />
+          <path d="M184 228Q204 236 217 228" fill="none" stroke="#e8b26b" />
+        </g>
+      )}
     </svg>
   );
 }

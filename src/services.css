@@ -1,0 +1,215 @@
+.serviceControl {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--soft);
+  padding: 2px;
+  color: var(--green);
+}
+.serviceControl button {
+  font-size: 14px;
+  color: var(--green);
+  height: 32px;
+  border-radius: 8px;
+}
+.servicePick span,
+#serviceOptions span {
+  max-width: 21ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.servicePick svg {
+  width: 15px;
+  height: 15px;
+}
+.servicePick[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.serviceControl .serviceGear {
+  position: relative;
+  padding-inline: 10px;
+}
+.serviceGear:before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  width: 1px;
+  height: 16px;
+  background: var(--edge);
+}
+.serviceControl button:hover,
+.serviceControl [aria-expanded="true"] {
+  background: var(--mint);
+}
+#serviceOptions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px #17222e1c;
+  min-width: 100%;
+  width: max-content;
+  max-width: 256px;
+  z-index: 4;
+}
+#serviceOptions button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  height: 37px;
+  color: var(--ink);
+  gap: 20px;
+}
+#serviceOptions [aria-pressed="true"] {
+  color: var(--green);
+  background: var(--mint);
+  font-weight: 600;
+}
+#serviceOptions small {
+  display: block;
+  padding: 7px;
+}
+.serviceDialog {
+  border: none;
+  border-radius: 18px;
+  padding: 0;
+  width: min(550px, 90vw);
+  max-height: 90vh;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 16px 65px #1225332b;
+}
+.serviceDialog::backdrop {
+  background: #14212d52;
+}
+.serviceDialog > .review {
+  padding: 22px 26px;
+}
+.serviceDialog footer {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+}
+.serviceDialog footer button {
+  color: var(--green);
+  background: var(--mint);
+  padding-inline: 18px;
+}
+.pet-model-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 12px;
+}
+.review .pet-model-fields label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.pet-model-fields select {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+@media (max-width: 530px) {
+  .pet-model-fields { grid-template-columns: 1fr; }
+}
+
+.ai-service { scroll-margin-top: 18px; }
+.ai-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--green);
+}
+.ai-heading h2 { margin: 0; color: var(--ink); }
+.ai-heading span {
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  padding: 5px 11px;
+  border-radius: 20px;
+  font-size: 13px;
+  max-width: 43%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review .ai-service label.frame-setting {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: var(--ink);
+  font-size: 14px;
+}
+.review .ai-service .frame-setting input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--green);
+}
+.frame-setting small { display:block; margin-top:3px; color:var(--muted); }
+
+.model-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
+  gap: 12px;
+}
+.review .model-modes label {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 15px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  cursor: pointer;
+}
+.model-modes label:hover,
+.model-modes label:has(:checked) {
+  border-color: var(--green);
+}
+.model-modes label:has(:checked) {
+  background: var(--mint);
+  color: var(--green);
+}
+.review .model-modes input[type="radio"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  padding: 0;
+  cursor: pointer;
+}
+.model-modes small {
+  display: block;
+  margin-top: 4px;
+  font-weight: 400;
+  font-size: 13px;
+}
+.review .model-fixed {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 16px 0 0;
+  white-space: nowrap;
+}
+.model-fixed select {
+  width: min(360px, 100%);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}

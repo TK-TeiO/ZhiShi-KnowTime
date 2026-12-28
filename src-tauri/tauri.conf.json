@@ -1,6 +1,6 @@
 {
   "productName": "知时",
-  "version": "0.1.0",
+  "version": "0.45.0",
   "identifier": "app.zhishi.focus",
   "build": {
     "frontendDist": "../dist",
@@ -18,11 +18,12 @@
         "minWidth": 890,
         "minHeight": 620,
         "center": true,
+        "dragDropEnabled": false,
         "create": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost",
+      "csp": "default-src 'self'; worker-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; media-src 'self' blob:; img-src 'self' data: asset: http://asset.localhost",
       "capabilities": [
         {
           "identifier": "local",
@@ -44,7 +45,8 @@
           ],
           "permissions": [
             "core:window:allow-outer-position",
-            "core:window:allow-set-position"
+            "core:window:allow-set-position",
+            "core:window:allow-set-size"
           ]
         }
       ]

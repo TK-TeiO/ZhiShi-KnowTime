@@ -1,0 +1,88 @@
+.kn-create .rc-open {
+  position:relative;
+  padding:7px;
+  border-radius:9px;
+  color:var(--green);
+  border:1px solid var(--edge);
+  font-size:13px;
+  gap:4px;
+  white-space:nowrap;
+}
+.kn-create .rc-open svg {width:16px;height:16px}
+.kn-create .rc-open:hover {background:var(--mint)}
+.rc-open i {
+  position:absolute;top:-6px;right:-5px;
+  padding:1px 4px;min-width:17px;border-radius:10px;
+  background:var(--green);color:white;font-style:normal;font-size:11px;
+}
+.kn-list-head .kn-create {gap:4px}
+.kn-list-head .kn-create .kn-import {padding-inline:6px}
+.recovery-dialog {
+  width:min(1020px,94vw);
+  height:min(720px,90dvh);
+  max-width:none;max-height:none;
+  padding:20px 22px 15px;border:1px solid var(--edge);
+  background:var(--surface);color:var(--ink);border-radius:18px;
+  box-shadow:0 24px 74px #091b3238;
+}
+.recovery-dialog[open] {display:flex;flex-direction:column;gap:12px}
+.recovery-dialog::backdrop {background:#0c20395c}
+.recovery-dialog :is(header,nav,footer,label,.rc-labels) {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.recovery-dialog button {font-size:13px;padding:8px 12px;border-radius:9px;gap:5px}
+.recovery-dialog svg {width:16px;height:16px;flex:none}
+.recovery-dialog header>svg {width:21px;height:21px;color:var(--green)}
+.recovery-dialog header h2 {margin:0;font-size:19px}
+.recovery-dialog header button {margin-left:auto;padding:6px}
+.recovery-dialog :is(small,time,p,label) {color:var(--muted);font-size:12px;line-height:1.65;margin:0}
+.recovery-dialog :is(nav,header,.rc-labels) button {background:transparent;color:var(--muted)}
+.recovery-dialog button:is(:hover:not(.primary),[aria-pressed=true],.rc-list [aria-current=true]) {
+  background:var(--mint);color:var(--green);
+}
+.recovery-dialog nav {border-bottom:1px solid var(--edge);padding-bottom:10px}
+.recovery-dialog nav span {font-size:11px;font-variant-numeric:tabular-nums}
+.recovery-dialog .rc-hint {font-size:13px}
+.rc-main {
+  display:grid;grid-template-columns:clamp(180px,24%,250px) minmax(0,1fr);gap:16px;
+  flex:1;min-height:0;
+}
+.rc-main aside,.rc-detail {min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.recovery-dialog .rc-main aside label {display:flex;align-items:center;flex-flow:row nowrap;gap:7px}
+.rc-main aside label:first-child {background:var(--soft);border-radius:8px;padding:2px 10px}
+.rc-main aside input:not([type=checkbox]) {min-width:0;flex:1;width:0;font-size:13px;background:transparent;border:none;padding:7px 0}
+.rc-main input[type=checkbox] {width:15px;accent-color:var(--green)}
+.rc-list,.rc-content {overflow:auto;min-height:0;scrollbar-width:thin;overscroll-behavior:contain}
+.rc-list button {
+  width:100%;min-width:0;display:grid;text-align:left;gap:2px;justify-content:stretch;
+  background:transparent;color:var(--ink);margin-bottom:4px;
+}
+.rc-list button[aria-current=true] {color:var(--green);background:var(--mint)}
+.rc-list strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:14px}
+.rc-detail {border:1px solid var(--edge);border-radius:12px;padding:12px}
+.rc-detail .rc-labels {display:grid;grid-template-columns:1fr 1fr;font-size:13px;position:relative;min-height:30px}
+.rc-detail .rc-labels button {position:absolute;right:0;font-size:12px;padding:5px 7px}
+.rc-content {flex:1}
+.rc-content section {
+  display:grid;grid-template-columns:minmax(0,1fr);padding:10px;gap:5px 12px;
+  margin:0 0 5px;border-radius:8px;background:var(--soft);
+}
+.rc-content section[data-compare=true] {grid-template-columns:repeat(2,minmax(0,1fr))}
+.rc-content section[data-different=true] {background:var(--mint)}
+.rc-content section[data-different=true] small {color:var(--green)}
+.rc-content small {grid-column:1/-1}
+.rc-content pre {font-family:inherit;font-size:14px;line-height:1.65;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rc-content pre+pre {border-left:1px solid var(--edge);padding-left:10px}
+.rc-empty {display:grid;justify-items:center;align-content:center;gap:9px;color:var(--muted);font-size:14px}
+.rc-empty svg {height:30px;width:30px}
+.recovery-dialog footer {justify-content:flex-end;min-height:35px}
+.recovery-dialog footer .rc-remove {margin-right:auto;color:#bf4b3c}
+.recovery-dialog [role=alert] {color:#bf4b3c}
+@media(max-width:720px){
+  .recovery-dialog {padding:12px;gap:7px}
+  .rc-main {grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);gap:8px}
+  .rc-list {display:flex;max-height:92px}
+  .rc-list button {flex:0 0 156px}
+  .recovery-dialog button {padding:6px}
+  .rc-detail .rc-labels button {position:static;grid-column:1/-1}
+}

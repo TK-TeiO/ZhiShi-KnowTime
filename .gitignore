@@ -7,8 +7,9 @@ src-tauri/gen/
 .env*
 测试输出/
 知时数据/
+语音模型/
 知时.exe
-知时-无桌宠.exe
+*.update-status
 
 # 本机记录、备份和导出文件
 *.sqlite*
@@ -36,3 +37,48 @@ auth.json
 .idea/
 Thumbs.db
 .DS_Store
+*.dpapi
+
+# 个人文档、截图、导出与本地打包产物
+*.doc
+*.docx
+*.pdf
+*.rtf
+*.txt
+*.csv
+*.tsv
+*.xls*
+*.zip
+*.7z
+*.tar*
+*.dmp
+*.jsonl
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.wav
+*.mp3
+*.mp4
+*.webm
+*.sqlite*
+*.pfx
+*credentials*
+*secret*
+*.token
+*.pem
+*.local
+*.local.*
+*.private.*
+storage.path
+storage.lock
+修改文档/
+个人记录/
+备份/
+本地配置/
+private/
+release/
+out/
+
+# 可选的本地伙伴素材，仅随本机构建打包
+/src/pet-pack/

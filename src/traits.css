@@ -1,0 +1,113 @@
+.review .privacy-card {
+  padding: clamp(18px, 3cqi, 34px);
+}
+.privacy-card > header,
+.privacy-card > footer,
+.privacy-legacy {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.privacy-card > header > div,
+.privacy-card > footer > div,
+.privacy-legacy small {
+  flex: 1;
+}
+.privacy-card .privacy-emblem {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  color: var(--green);
+  background: var(--mint);
+}
+.privacy-card .privacy-emblem svg {
+  height: 23px;
+  width: 23px;
+}
+.privacy-card h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.privacy-card small {
+  display: block;
+  line-height: 1.65;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 3px;
+}
+.privacy-card b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.review .privacy-card p {
+  font-size: 14px;
+  line-height: 1.9;
+  margin: 19px 0 20px;
+  color: var(--ink);
+}
+.privacy-card button[role="switch"] {
+  width: 44px;
+  height: 25px;
+  min-height: 0;
+  padding: 3px;
+  border-radius: 100px;
+  background: var(--muted);
+  display: block;
+  flex: none;
+}
+.privacy-card button[role="switch"][aria-checked="true"] {
+  background: var(--green);
+}
+.privacy-card button[role="switch"] i {
+  display: block;
+  background: var(--surface);
+  border-radius: 50%;
+  width: 19px;
+  height: 19px;
+  box-shadow: 0 1px 3px #0002;
+}
+.privacy-card button[role="switch"][aria-checked="true"] i {
+  transform: translateX(19px);
+}
+.privacy-details {
+  display: grid;
+  border-radius: 14px;
+  background: var(--soft);
+  gap: 18px;
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+.privacy-details > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.privacy-details svg {
+  height: 17px;
+  width: 17px;
+  flex: none;
+  color: var(--green);
+  margin-top: 3px;
+}
+.privacy-card > footer {
+  border-top: 1px solid var(--edge);
+  margin-top: 22px;
+  padding-top: 20px;
+}
+.privacy-card > footer .danger {
+  font-size: 13px;
+  flex: none;
+  background: color-mix(in srgb, #dc4b42 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, #dc4b42 14%, var(--surface));
+  padding: 8px 13px;
+}
+.privacy-card > footer .danger:hover {
+  background: color-mix(in srgb, #dc4b42 15%, var(--surface));
+}
+.privacy-card > footer svg {
+  width: 15px;
+  height: 15px;
+}

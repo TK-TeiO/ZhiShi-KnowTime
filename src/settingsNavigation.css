@@ -1,0 +1,58 @@
+.settings-nav {
+  background: var(--surface);
+  border-right: 1px solid var(--edge);
+  flex: none;
+  width: clamp(178px, 17vw, 234px);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 24px 12px;
+  overflow: auto;
+}
+.settings-nav h2 {
+  font-size: 18px;
+  margin: 0 14px 16px;
+}
+.settings-nav button {
+  min-height: 45px;
+  padding: 11px 14px;
+  gap: 12px;
+  font-size: 14px;
+  color: var(--muted);
+  justify-content: flex-start;
+  white-space: nowrap;
+  border-radius: 11px;
+}
+.settings-nav button[aria-current] {
+  color: var(--green);
+  background: var(--mint);
+  font-weight: 650;
+}
+.settings-nav svg {
+  width: 18px;
+  height: 18px;
+}
+.settings-nav.compact {
+  width: 65px;
+  padding-inline: 9px;
+}
+.settings-nav.compact button {
+  justify-content: center;
+  padding: 9px;
+}
+main > .review.settings-page {
+  max-width: 940px;
+}
+.settings-page > [hidden] {
+  display: none;
+}
+@media (max-width: 960px) {
+  .settings-nav:not(.compact) {
+    width: 160px;
+    padding-inline: 9px;
+  }
+  .settings-nav button {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+}
