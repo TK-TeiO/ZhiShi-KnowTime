@@ -1,6 +1,12 @@
 import type { Item, Log } from "./model";
 
+import { instances } from "./weekly.ts";
 export type Slot = {
+  weekly?: boolean;
+  until?: string;
+  skips?: string[];
+  parentId?: string;
+  origin?: string;
   id: string;
   task: string;
   day: string;
@@ -36,7 +42,8 @@ export function calendarSlice(slot: Slot, day: string): Slot | null {
 }
 
 export function agendaForDay(slots: Slot[], day: string) {
-  return slots
+  const prev=new Date((dayMinute(day)-1440)*60000).toISOString().slice(0,10);
+  return instances(slots,prev,day)
     .flatMap((source) => {
       const slice = calendarSlice(source, day);
       return slice ? [{ source, slice }] : [];

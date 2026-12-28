@@ -22,6 +22,7 @@ const approved = new Set([
   "vite.config.ts",
   "环境.ps1",
   "构建试用版.ps1",
+  "update-local.ps1",
   "check-public.mjs",
   ".github/workflows/windows.yml",
   "src-tauri/Cargo.lock",

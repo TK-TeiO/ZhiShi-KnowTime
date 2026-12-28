@@ -112,7 +112,7 @@ export function useGitHubNotes(
     if(clean.current)return;
     const timer=window.setTimeout(runNow,3500);
     return ()=>clearTimeout(timer);
-  },[enabled,vault?.keyId,d.items,d.notes,d.logs,d.schedule,d.chat,d.filingRules,d.study,d.theme,
+  },[enabled,vault?.keyId,d.items,d.notes,d.logs,d.schedule,d.weekTemplates,d.chat,d.filingRules,d.study,d.theme,
     d.petId,d.autoPet,d.petMotion,d.petSize,d.mode,d.countdownMinutes,d.focusMinutes,d.restMinutes,
     d.scheduleStep,d.book,d.task,d.lastChatModel,d.provider,d.model,d.newChatMode,d.petService,pet.book,traits.syncData]);
   useEffect(()=>{

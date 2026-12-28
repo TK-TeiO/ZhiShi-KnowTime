@@ -114,6 +114,9 @@ import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
 import { Week } from "./Week";
 import { PlanBoard } from "./PlanBoard";
+import { upgrade } from "./weekly";
+import { axisDay } from "./weekAxis";
+import { VersionInfo } from "./VersionInfo";
 import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, TimerControls } from "./Controls";
@@ -229,8 +232,15 @@ function download({ github: _connection, librarySync: _library, ...data }: Data)
 const channel = new BroadcastChannel("zhishi-local");
 function App({ initial }: { initial: Data }) {
   useEffect(() => { void loadPetMemory(); }, []);
-  const [d, set] = useState(initial),
+  const [d, set] = useState(()=>{
+    if(!initial.schedule?.some(s=>s.weekly===undefined))return initial;
+    const now=new Date();
+    const day=axisDay(date(now),now.getHours()*60+now.getMinutes());
+    const first=shift(day,-((new Date(day+"T12:00").getDay()+6)%7));
+    return {...initial,schedule:upgrade(initial.schedule,first)};
+  }),
     ref = useRef(d);
+  useEffect(()=>{if(d!==initial)persist(ref.current)},[]);
   function patch(update: Partial<Data>) {
     const next = { ...ref.current, ...update };
     ref.current = next;
@@ -760,7 +770,8 @@ function App({ initial }: { initial: Data }) {
         return inform("暂时无法删除", "请先结束相关任务的计时。");
       patch({
         items: d.items.filter((x) => !ids.includes(x.id)),
-        schedule: d.schedule?.filter((s) => !ids.includes(s.task)),
+        schedule: d.schedule?.filter(s=>!ids.includes(s.task)).map(s=>s.parentId&&d.schedule?.some(p=>p.id===s.parentId&&ids.includes(p.task))?{...s,parentId:undefined,origin:undefined}:s),
+        weekTemplates:d.weekTemplates?.map(t=>({...t,entries:t.entries.filter(e=>!ids.includes(e.task))})).filter(t=>t.entries.length),
         book: ids.includes(d.book) ? "base" : d.book,
         task: ids.includes(d.task)
           ? ids.includes(d.book)
@@ -989,7 +1000,7 @@ function App({ initial }: { initial: Data }) {
                 className={page === i ? "on" : ""}
                 aria-current={page === i ? "page" : undefined}
                 onClick={() => {
-                  go(i, undefined, i === 1 && (page === 1 ? webMode : native));
+                  go(i, undefined, i === 1 && page === 1 && webMode);
                   expand(false);
                 }}
               >
@@ -1455,6 +1466,7 @@ function App({ initial }: { initial: Data }) {
               <div className="review" hidden={settingsPage !== 0}>
                 <Appearance d={d} patch={patch} />
                 <StudySettings prefs={d.study} update={updateStudy} />
+                <VersionInfo />
               </div>
               <div className="review" hidden={settingsPage !== 2}>
                 <CompanionSettings

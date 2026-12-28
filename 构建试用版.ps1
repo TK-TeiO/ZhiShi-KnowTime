@@ -8,13 +8,14 @@ try {
     if ($LASTEXITCODE) { throw 'TypeScript 检查失败' }
     & .\node_modules\.bin\vite.cmd build --logLevel warn
     if ($LASTEXITCODE) { throw '界面构建失败' }
-    cargo build --manifest-path src-tauri/Cargo.toml --locked --features custom-protocol
+    $target='.tools\desktop-build'
+    cargo build --manifest-path src-tauri/Cargo.toml --locked --features custom-protocol --bin zhishi --target-dir $target
     if ($LASTEXITCODE) { throw '桌面程序编译失败' }
-    $source = 'src-tauri\target\debug\zhishi.exe'
+    $source = Join-Path $target 'debug\zhishi.exe'
     if ($BuildOnly) {
         Get-Item -LiteralPath $source | Select-Object Name,Length,LastWriteTime
     } else {
-        Copy-Item -LiteralPath $source -Destination '知时.exe' -Force
+        & .\update-local.ps1 -Candidate $source -Hash (Get-FileHash -LiteralPath $source).Hash
         Get-Item -LiteralPath '知时.exe' | Select-Object Name,Length,LastWriteTime
     }
 } finally { Pop-Location }

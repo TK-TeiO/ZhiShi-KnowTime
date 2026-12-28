@@ -1,4 +1,5 @@
 import type { Item, Log } from "./model";
+import { instances } from "./weekly.ts";
 import type { Slot } from "./schedule";
 import type { Range } from "./review";
 
@@ -44,7 +45,7 @@ export function planReport(
   const windows: Window[] = [];
   let first = left,
     last = right;
-  for (const slot of schedule) {
+  for (const slot of instances(schedule,dayAt(left-1),range.to)) {
     const start = instant(slot.day, slot.start),
       end = instant(slot.day, slot.end);
     if (!(end > left && start < right && start < end)) continue;

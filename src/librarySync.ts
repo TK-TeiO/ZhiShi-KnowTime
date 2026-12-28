@@ -21,7 +21,7 @@ const labels = {workspace:"上次使用位置",item:"任务或计划",log:"专�
   observation:"学习记忆",fact:"个人资料",focus:"专注习惯"};
 type Group = keyof typeof labels;
 const prefNames = ["study","mode","countdownMinutes","focusMinutes","restMinutes",
-  "scheduleStep","theme","filingRules","petId","petSize","petMotion","autoPet"] as const;
+  "weekTemplates","scheduleStep","theme","filingRules","petId","petSize","petMotion","autoPet"] as const;
 const validId = (s:unknown): s is string => typeof s==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(s) && !(s in Object.prototype);
 const isDate = (s:unknown) => typeof s==="string" && /^\d{4}-\d\d-\d\d$/.test(s) && Number.isFinite(Date.parse(s));
 const integer = (n:number) => Number.isSafeInteger(n) && n>=0 && n<8640000000000000;
@@ -114,6 +114,16 @@ function pref(name:string,value:unknown) {
       check(strings(tags)&&typeof section==="string");return {tags,section};
     });
     case "mode":check(["up","down","pomodoro"].includes(String(value)));break;
+    case "weekTemplates":{
+      check(Array.isArray(value));
+      return (value as NonNullable<Data["weekTemplates"]>).map(({id,name,entries})=>{
+        check(validId(id)&&typeof name==="string"&&name.length<=60&&Array.isArray(entries));
+        return {id,name,entries:entries.map(({task,offset,start,end})=>{
+          check(validId(task)&&integer(offset)&&offset<=7&&integer(start)&&start<1440&&integer(end)&&start<end&&end<=start+1440);
+          return {task,offset,start,end};
+        })};
+      });
+    }
     case "scheduleStep":check([5,15,30,60].includes(value as number));break;
     case "theme":case "petId":check(typeof value==="string");break;
     case "petSize":check(["small","medium","large"].includes(String(value)));break;
@@ -166,7 +176,8 @@ export function project({data:d,pet,traits}:Local) {
   }
   for(const {id,name,parent,done,target,due} of d.items)put("item",id,{id,name,parent,done,target,due});
   for(const {id,task,title,start,end} of d.logs)put("log",id,{id,task,title,start,end});
-  for(const {id,task,day,start,end} of d.schedule??[])put("slot",id,{id,task,day,start,end});
+  for(const {id,task,day,start,end,weekly,until,skips,parentId,origin} of d.schedule??[])
+    put("slot",id,JSON.parse(JSON.stringify({id,task,day,start,end,weekly,until,skips,parentId,origin})));
   // Pre-upgrade deletions were explicitly local. Do not resurrect them or erase an older cloud copy.
   const saved=new Set(d.notes.map(n=>n.id));
   for(const id of d.localExclusions??[])if(!saved.has(id))blocked.add("note/"+id);
@@ -234,7 +245,11 @@ function materialize(local:Local, chosen:Library["rows"], blocked:Set<string>, r
   const logs=take<Log>("log",(v,id)=>check(v.id===id&&typeof v.title==="string"&&
     validId(v.task)&&integer(v.start)&&integer(v.end)&&v.start<=v.end)).sort((a,b)=>a.start-b.start);
   const schedule=take<Slot>("slot",(v,id)=>check(v.id===id&&tasks.has(v.task)&&isDate(v.day)&&
-    integer(v.start)&&integer(v.end)&&v.start<v.end&&v.end<=2880));
+    integer(v.start)&&integer(v.end)&&v.start<v.end&&v.end<=2880&&
+    (v.weekly===undefined||typeof v.weekly==="boolean")&&(!v.weekly||(v.start<1440&&v.end-v.start<=1440))&&
+    (v.until===undefined||(v.weekly&&isDate(v.until)&&v.until>=v.day))&&
+    (v.skips===undefined||(v.weekly&&Array.isArray(v.skips)&&v.skips.every(isDate)))&&
+    ((v.parentId===undefined&&v.origin===undefined)||(!v.weekly&&validId(v.parentId)&&isDate(v.origin)))));
   const old=new Map(d.notes.map(n=>[n.id,n]));
   const notes=take<Entry>("journal",(v,id)=>check(v.id===id&&typeof v.kind==="string"&&
     v.kind!=="知识笔记"&&isDate(v.day)&&typeof v.text==="string"&&(v.question===undefined||typeof v.question==="string")));

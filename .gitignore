@@ -9,6 +9,7 @@ src-tauri/gen/
 知时数据/
 语音模型/
 知时.exe
+*.update-status
 
 # 本机记录、备份和导出文件
 *.sqlite*

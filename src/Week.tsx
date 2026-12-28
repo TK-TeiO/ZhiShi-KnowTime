@@ -18,13 +18,14 @@ import {
   CalendarMinus,
   CalendarDays,
   Clock3,
+  CopyPlus,
+  Repeat2,
 } from "lucide-react";
 import {
   brief,
   date,
   pad,
   shift,
-  uid,
   type Data,
   type Item,
   type Log,
@@ -44,6 +45,8 @@ import {
 } from "./weekAxis";
 import { useScheduleDrag } from "./useScheduleDrag";
 import "./week.css";
+import { instances, recurring, revise, type Scope } from "./weekly";
+import { WeekTemplates, RepeatPicker, ScopePicker, scopeText } from "./WeekTemplates";
 import { ask } from "./PromptHost";
 
 type Props = {
@@ -95,12 +98,16 @@ export function Week({ d, patch, now, all, startTask }: Props) {
   const tasks = useMemo(() => choices(d.items), [d.items]);
   const name = (id: string) =>
     tasks.find((t) => t.item.id === id)?.item.name ?? "已删除任务";
-  const slots = d.schedule ?? [];
+  const [repeatDrop,setRepeatDrop]=useState(true);
+  const [templates,showTemplates]=useState(false);
+  const [notice,tell]=useState("");
+  useEffect(()=>{if(!notice)return;const h=setTimeout(()=>tell(""),3200);return ()=>clearTimeout(h)},[notice]);
   const step = STEPS.find((value) => value === d.scheduleStep) ?? 15;
   const hour = HOUR_HEIGHT[step];
   const px = (m: number) => (m * hour) / 60;
   const at = (m: number) => px(m - START);
   const first = monday(anchor || today);
+  const slots=useMemo(()=>instances(d.schedule??[],shift(first,-1),shift(first,8)),[d.schedule,first]);
   const days = Array.from({ length: 7 }, (_, i) => shift(first, i));
   const left = slotTime(first, START),
     right = slotTime(days[6], FINISH);
@@ -125,14 +132,14 @@ export function Week({ d, patch, now, all, startTask }: Props) {
     () => (compare ? compareWeek(planned, d.items, all, left, right) : null),
     [compare, planned, d.items, all, left, right],
   );
-  function save(s: Slot) {
-    if (conflict(s, slots)) return;
-    patch({
-      schedule: [
-        ...slots.filter((x) => x.id !== s.id),
-        { ...s, id: s.id || uid() },
-      ],
-    });
+  const original=editing?.id?slots.find(s=>s.id===editing.id):undefined;
+  function save(s:Slot,scope:Scope="one",weekly=repeatDrop){
+    const result=revise(d.schedule??[],original,s,scope,weekly);
+    if(result.error){
+      if(!editing)edit(s);
+      return result.error;
+    }
+    patch({schedule:result.rows});
     if (editing) {
       const startDay = axisDay(s.day, s.start);
       // 周一顶部可能是周日一项安排的后半段，保存后保留当前可见的片段。
@@ -149,7 +156,13 @@ export function Week({ d, patch, now, all, startTask }: Props) {
     edit(null);
     select("");
   }
-  const drag = useScheduleDrag(step, slots, save, edit, !selected);
+  const drag = useScheduleDrag(step, slots, s=>{
+    if(recurring(s))edit(s);
+    else if(s.id){
+      const result=revise(d.schedule??[],slots.find(old=>old.id===s.id),s,"one",false);
+      if(result.error)tell(result.error);else patch({schedule:result.rows});
+    }else {const error=save(s);if(error)tell(error)}
+  }, edit, !selected);
   const preview = drag.preview;
   const nowY = at(minute < START ? minute + 1440 : minute);
   function zoom(next: Step) {
@@ -190,7 +203,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       Math.min(right, to) - Math.max(left, from),
     );
     const desc =
-      title +
+      title + (recurring(s)?" · 每周重复":" · 仅本次") +
       " · " +
       range(s) +
       " · 计划 " +
@@ -228,6 +241,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
           onPointerDown={(e) => drag.begin(e, "move", s.task, day, s)}
         >
           <b>
+            {recurring(s)&&height>=24&&<Repeat2 className="wk-cycle"/>}
             {!part.head && "↳ "}
             {title}
             {!part.tail && " ↘"}
@@ -313,6 +327,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         <small>
           {planned.length} 项安排{full > 0 && " · " + brief(full)}
         </small>
+        <button title="保存或套用周计划模板" onClick={()=>showTemplates(true)}><CopyPlus/>周模板</button>
         <div className="wk-step" role="group" aria-label="时间刻度">
           {STEPS.map((n) => (
             <button key={n} onClick={() => zoom(n)} aria-pressed={step === n}>
@@ -341,6 +356,10 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         {!closed && (
           <section className="wk-tasks">
             <h2>计划任务</h2>
+            <select className="wk-dropmode" aria-label="新安排的重复方式" value={repeatDrop?"weekly":"once"} onChange={e=>setRepeatDrop(e.target.value==="weekly")}>
+              <option value="weekly">新安排 · 每周重复</option>
+              <option value="once">新安排 · 仅本次</option>
+            </select>
             <small>
               {selected ? "在右侧拖出起止时间" : "拖入周历，或点选后划定时段"}
             </small>
@@ -469,7 +488,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
         <small>
           {compare
             ? "左侧计划可以调整，右侧实际计时只读。按计划专注包含相应时段内本任务及子任务的计时。"
-            : "横拖换日期，纵拖改时间，拖上下边缘调整起止。点击可精确编辑，按 Esc 取消拖动。每天 04:00 至次日 04:00。"}
+            : "新安排可在左侧选择重复方式。横拖换日期，纵拖改时间，拖上下边缘调整起止。点击可精确编辑。每天 04:00 至次日 04:00。"}
         </small>
       </div>
       {preview && (
@@ -493,20 +512,23 @@ export function Week({ d, patch, now, all, startTask }: Props) {
           {preview.blocked && <strong>时间冲突，松开将取消</strong>}
         </div>
       )}
-      {drag.message && (
+      {templates&&<WeekTemplates d={d} patch={patch} first={first} planned={planned} done={tell} close={()=>showTemplates(false)}/>}
+      {(drag.message||notice) && (
         <div role="status" className="wk-toast">
-          {drag.message}
+          {drag.message||notice}
         </div>
       )}
       {editing && (
         <Editor
           initial={editing}
+          repeatDrop={repeatDrop}
+          original={original}
           tasks={tasks}
           slots={slots}
           save={save}
           close={() => edit(null)}
-          remove={() => {
-            patch({ schedule: slots.filter((s) => s.id !== editing.id) });
+          remove={scope => {
+            patch({ schedule: revise(d.schedule??[],original,null,scope,false).rows });
             edit(null);
           }}
         />
@@ -516,6 +538,8 @@ export function Week({ d, patch, now, all, startTask }: Props) {
 }
 
 function Editor({
+  repeatDrop,
+  original,
   initial,
   tasks,
   slots,
@@ -524,16 +548,22 @@ function Editor({
   remove,
 }: {
   initial: Slot;
+  original?: Slot;
+  repeatDrop:boolean;
   tasks: ReturnType<typeof choices>;
   slots: Slot[];
-  save: (s: Slot) => void;
+  save: (s: Slot,scope:Scope,weekly:boolean) => string|undefined;
   close: () => void;
-  remove: () => void;
+  remove: (scope:Scope) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+  const [scope,choose]=useState<Scope>("one");
+  const [weekly,repeat]=useState(!initial.id&&repeatDrop);
+  const [error,warn]=useState("");
+  const cycle=!!original&&recurring(original);
   const [task, setTask] = useState(initial.task);
   const [day, setDay] = useState(initial.day);
   const [start, setStart] = useState(time(initial.start));
@@ -563,10 +593,10 @@ function Editor({
       aria-label="编辑安排"
       onCancel={close}
     >
-      <form
+      <form onChange={()=>warn("")}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!warning) save(s);
+          if (!warning) warn(save(s,scope,weekly)??"");
         }}
       >
         <header>
@@ -631,8 +661,9 @@ function Editor({
           />
           次日结束
         </label>
-        <small className={warning ? "danger" : ""} aria-live="polite">
-          {warning ||
+        {cycle?<ScopePicker value={scope} choose={v=>{choose(v);warn("")}}/>:<RepeatPicker value={weekly} choose={v=>{repeat(v);warn("")}}/>}
+        <small className={warning||error ? "danger" : ""} aria-live="polite">
+          {warning || error ||
             "共 " +
               brief((s.end - s.start) * 60000) +
               (nextDay ? " · 次日 " + end + " 结束" : "")}
@@ -644,9 +675,9 @@ function Editor({
               className="danger"
               onClick={async () => {
                 const item = tasks.find((t) => t.item.id === initial.task);
-                const when = new Date(initial.day + "T12:00:00");
+                const when = new Date((original??initial).day + "T12:00:00");
                 const accepted = await ask({
-                  title: "删除这项安排？",
+                  title: cycle?"删除重复安排 · "+scopeText[scope]+"？":"删除这项安排？",
                   icon: CalendarMinus,
                   subject: item?.item.name ?? "已删除任务",
                   detail: (
@@ -655,21 +686,21 @@ function Editor({
                         <CalendarDays />
                         {when.getFullYear() +
                           "年" +
-                          monthDay(initial.day) +
+                          monthDay((original??initial).day) +
                           " 周" +
                           "日一二三四五六"[when.getDay()]}
                       </span>
                       <span>
                         <Clock3 />
-                        {range(initial)}
+                        {range(original??initial)}
                       </span>
                     </div>
                   ),
-                  message: "仅移除这次安排，计划任务和实际计时都会保留。",
+                  message: "移除范围为「"+scopeText[scope]+"」。计划任务和实际计时都会保留。",
                   action: "删除安排",
                   danger: true,
                 });
-                if (accepted) remove();
+                if (accepted) remove(scope);
               }}
             >
               <Trash2 />

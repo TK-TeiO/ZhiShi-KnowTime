@@ -52,7 +52,9 @@ test("新设备接收专注、周历、问答、笔记、手记和两类记忆�
   const a=device(), b=device(), api=cloud();
   const d=a.local.data;
   d.items.push(item("one")); d.logs.push(timer("l1"));
-  d.schedule=[{id:"slot",task:"one",day,start:720,end:760}];
+  d.schedule=[{id:"slot",task:"one",day,start:720,end:760,weekly:true,skips:[day]},
+    {id:"once",task:"one",day,start:725,end:755,weekly:false,parentId:"slot",origin:day}];
+  d.weekTemplates=[{id:"t",name:"示例周",entries:[{task:"one",offset:1,start:720,end:760}]}];
   d.notes=[note,{id:"journal",day,kind:"每日总结",text:"复习完成"}];
   d.chat.folders=[{id:"f",name:"问答"}];
   d.chat.threads=[{id:"t",title:"圆周",folder:"f",updated:42,messages:[
@@ -69,6 +71,7 @@ test("新设备接收专注、周历、问答、笔记、手记和两类记忆�
   const copy=b.local.data;
   assert.deepEqual(copy.items,d.items);
   assert.deepEqual(copy.schedule,d.schedule);
+  assert.deepEqual(copy.weekTemplates,d.weekTemplates);
   assert.deepEqual(copy.logs,d.logs);
   assert.equal(copy.notes.find(x=>x.id===note.id).text,note.text);
   assert.equal(copy.notes.find(x=>x.id==="journal").text,"复习完成");

@@ -246,10 +246,20 @@ fn day_report(
     let mut windows = Vec::new();
     for slot in list(&data["schedule"]) {
         let source = text(&slot["day"]);
-        if source != day && source != yesterday {
-            continue;
-        }
-        let offset = if source == day { 0 } else { 1440 };
+        let offset = if slot["weekly"].as_bool() == Some(true) {
+            let until = text(&slot["until"]);
+            let Some(days) = db.query_row(
+                "SELECT CAST(julianday(?1) - julianday(?2) AS INTEGER)",
+                (day, source), |r| r.get::<_, Option<i64>>(0)
+            ).map_err(|_| INVALID)? else { continue };
+            if days < 0 || days % 7 > 1 { continue; }
+            let actual = if days % 7 == 0 { day } else { yesterday.as_str() };
+            if (!until.is_empty() && actual > until)
+                || list(&slot["skips"]).iter().any(|v| text(v) == actual) {
+                continue;
+            }
+            if actual == day { 0 } else { 1440 }
+        } else if source == day { 0 } else if source == yesterday { 1440 } else { continue };
         let start = number(&slot["start"]).clamp(0, 2880) - offset;
         let end = number(&slot["end"]).clamp(0, 2880) - offset;
         let (start, end) = (start.max(0), end.min(1440));

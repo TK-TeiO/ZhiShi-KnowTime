@@ -75,6 +75,20 @@ fn read_only_queries_do_not_grant_access_and_respect_revocation() {
     );
 }
 #[test]
+fn weekly_plan_has_its_own_dates_exceptions_and_no_copied_focus() {
+    let mut db = crate::open(Path::new(":memory:")).unwrap();
+    let now = fixture(&mut db, access());
+    db.execute("UPDATE journal SET body=json_set(body,'$.schedule',json(?1))",
+        [json!([{"day":"2026-01-04","start":1420,"end":1470,"task":"a","weekly":true,
+           "skips":["2026-01-18"],"until":"2026-01-25"}]).to_string()]).unwrap();
+    for (weeks,minutes) in [(1,30),(2,0),(3,30),(4,0)] {
+        let result = snapshot(&mut db,"zhishi_day",&json!({}),now+weeks*7*86400000).unwrap();
+        assert_eq!(result["days"][0]["scheduledMs"],minutes*60000);
+        assert_eq!(result["days"][0]["matchedMs"],0);
+    }
+}
+
+#[test]
 fn calendar_splits_midnight_and_counts_matching_children_once() {
     let mut db = crate::open(Path::new(":memory:")).unwrap();
     let now = fixture(&mut db, access());

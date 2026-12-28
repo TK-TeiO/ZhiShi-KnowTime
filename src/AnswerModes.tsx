@@ -179,12 +179,12 @@ export function AnswerModes({ website, selectWebsite, basket, web, change, wide,
     <>
       <div className="qa-bar">
         <div className="qa-modes" role="group" aria-label="问答方式">
-          <button aria-pressed={web} onClick={() => change(true)}>
-            <Globe /> 官方网页
-          </button>
           <button aria-pressed={!web} onClick={() => change(false)}>
             <MessageCircle /> 内置问答
             {busy && <i aria-label="内置问答正在生成" title="内置问答正在生成" />}
+          </button>
+          <button aria-pressed={web} onClick={() => change(true)}>
+            <Globe /> 官方网页
           </button>
         </div>
         {web ? (

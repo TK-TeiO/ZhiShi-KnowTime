@@ -3694,3 +3694,66 @@ test("原位改字保留格式、公式与表格转义",async()=>{
   assert.equal(replaceRun(raw,raw,{from:2,to:4,value:"原文"},"新词"),"**新词** 与 $x^2$");
   assert.equal(replaceRun("|甲|","|甲|",{from:1,to:2,value:"甲"},"甲|乙"),"|甲\\|乙|");
 });
+
+import * as weeklyPlan from "./src/weekly.ts";
+const wkBase = {id:"w",day:"2026-12-28",start:540,end:600,task:"a",weekly:true};
+const wkDates=(rows,from="2026-12-28",to="2027-01-25")=>weeklyPlan.instances(rows,from,to).sort((a,b)=>a.day.localeCompare(b.day));
+test("周历跨年、跳周、独立提醒标识和仅本次",()=>{
+  const slots=wkDates([wkBase]);
+  assert.deepEqual(slots.map(s=>s.day),["2026-12-28","2027-01-04","2027-01-11","2027-01-18","2027-01-25"]);
+  assert.equal(new Set(slots.map(s=>s.id)).size,5);
+  assert.equal(wkDates([{...wkBase,weekly:false}]).length,1);
+  assert.equal(wkDates([wkBase],"2036-01-01","2036-01-07").length,1);
+  assert.equal(agendaForDay([{...wkBase,start:1430,end:1470}],"2027-01-05")[0].slice.end,30);
+});
+test("修改和删除单周例外，再分割后续系列并整组移除",()=>{
+  const {revise}=weeklyPlan;
+  const before=wkDates([wkBase])[1];
+  let data=revise([wkBase],before,{...before,start:510},"one",false).rows;
+  assert.deepEqual(wkDates(data).map(x=>x.start),[540,510,540,540,540]);
+  data=revise(data,wkDates(data)[1],null,"one",false).rows;
+  assert.deepEqual(wkDates(data).map(x=>x.day),["2026-12-28","2027-01-11","2027-01-18","2027-01-25"]);
+  const split=wkDates(data)[1];
+  data=revise(data,split,{...split,start:530},"future",false).rows;
+  assert.deepEqual(wkDates(data).map(x=>x.start),[540,530,530,530]);
+  data=revise(data,wkDates(data)[2],null,"all",false).rows;
+  assert.equal(wkDates(data).length,1);
+  assert.equal(wkDates(revise([wkBase],before,null,"future",false).rows).length,1);
+  const moved=revise([wkBase],before,{...before,day:"2027-01-05"},"all",false).rows;
+  assert.equal(moved[0].day,"2026-12-29");
+});
+test("周历升级仅沿用近期，避免重复和覆盖手动安排",()=>{
+  const old={...wkBase,weekly:undefined};
+  const input=[{...old,day:"2026-12-14",id:"a"},{...old,day:"2026-12-21",id:"b"},old];
+  const data=weeklyPlan.upgrade(input,"2026-12-28");
+  assert.deepEqual(data.map(s=>s.weekly),[false,false,true]);
+  assert.equal(weeklyPlan.upgrade(data,"2027-01-04"),data);
+  assert.equal(wkDates(weeklyPlan.upgrade([input[1]],"2026-12-28")).length,5);
+});
+test("跨午夜冲突检测包含未来单次、例外和系列终点",()=>{
+  const overnight={...wkBase,start:1430,end:1470};
+  const x={...wkBase,weekly:false,day:"2027-03-02",start:10,end:30};
+  assert.equal(weeklyPlan.overlap(overnight,x),"2027-03-01");
+  assert.equal(weeklyPlan.overlap(x,{...overnight,until:"2027-02-28"}),"");
+  assert.equal(weeklyPlan.overlap({...overnight,skips:["2027-03-01"]},x),"");
+  assert.equal(weeklyPlan.overlap(x,{...overnight,end:1450}),"");
+});
+test("周模板保留凌晨时段，重复套用去重，切换阶段不影响之前和独立安排",()=>{
+  const {capture,applyWeek}=weeklyPlan;
+  const entries=capture(wkBase.day,[{...wkBase,day:"2027-01-04",start:60,end:120},{...wkBase,start:50}]);
+  assert.equal(entries.length,1);assert.equal(entries[0].offset,7);
+  const t={id:"T",name:"模板",entries},tasks=new Set(["a"]);
+  const single={...wkBase,id:"s",weekly:false,day:"2027-01-06"};
+  const result=applyWeek([wkBase,single],"2027-01-04",t,true,tasks,true);
+  assert.equal(result.count,1);assert.equal(result.stopped,1);
+  assert.deepEqual(wkDates(result.rows).map(s=>s.day),["2026-12-28","2027-01-06","2027-01-11","2027-01-18","2027-01-25"]);
+  assert.equal(applyWeek(result.rows,"2027-01-04",t,true,tasks,false).count,0);
+  assert.equal(applyWeek([],"2027-01-04",t,false,tasks,false).rows[0].weekly,false);
+});
+test("复盘逐周计算，历史实际计时不带入下一周",async()=>{
+  const {planReport}=await import("./src/planReport.ts");
+  const data=planReport([wkBase],[{id:"a",name:"练习",parent:""}],
+    [{task:"a",start:slotTime(wkBase.day,540),end:slotTime(wkBase.day,600)}],
+    {from:wkBase.day,to:"2027-01-10"},slotTime("2027-01-12",0));
+  assert.equal(data.plannedMs,7200000);assert.equal(data.matchedMs,3600000);assert.equal(data.missedCount,1);
+});

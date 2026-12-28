@@ -512,12 +512,29 @@ async fn voice_input(pcm: String) -> R<String> {
     Err("本地听写仅支持 Windows。".into())
 }
 
+#[tauri::command]
+fn app_version_status() -> serde_json::Value {
+    let version = env!("CARGO_PKG_VERSION");
+    let state = std::env::current_exe().ok().and_then(|path| {
+        let file = path.with_extension("update-status");
+        if std::fs::metadata(&file).ok()?.len() > 128 { return None; }
+        std::fs::read_to_string(file).ok()
+    }).unwrap_or_default();
+    let status = match state.trim().split_once(' ') {
+        Some(("ok", v)) if v == version => "ok",
+        Some((s @ ("pending" | "busy" | "restored" | "failed"), _)) => s,
+        _ => "none",
+    };
+    serde_json::json!({"version":version, "status":status})
+}
+
 fn main() {
     if let Some(status) = coach::handle_args() {
         std::process::exit(status);
     }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
+            app_version_status,
             brand::set_brand_icon,
             official::official,
             coach::coach_settings,

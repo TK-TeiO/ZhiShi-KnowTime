@@ -58,6 +58,7 @@ export type Data = ChatSettings & {
   chat: ChatBook;
   study?: StudyPrefs;
   schedule?: Slot[];
+  weekTemplates?: import("./weekly").Template[];
   scheduleStep?: Step;
   mode?: TimerMode;
   countdownMinutes?: number;
