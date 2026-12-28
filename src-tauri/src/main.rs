@@ -502,6 +502,18 @@ fn voice_status() -> Value {
 }
 
 #[tauri::command]
+fn install_voice(window: tauri::WebviewWindow, cancel: bool) -> R<()> {
+    if window.label() != "main" {return Err("请在知时主窗口操作。".into());}
+    #[cfg(windows)]
+    {
+        if cancel { voice::install::cancel(); return Ok(()); }
+        voice::install::start()
+    }
+    #[cfg(not(windows))]
+    Err("本机听写仅支持 Windows。".into())
+}
+
+#[tauri::command]
 async fn voice_input(pcm: String) -> R<String> {
     if pcm.len() > 720000 {
         return Err("语句太长，请分几句说。".into());
@@ -558,6 +570,7 @@ fn main() {
             stop_codex,
             stop_pet_request,
             voice_status,
+            install_voice,
             voice_input,
             codex_status,
             test_codex,

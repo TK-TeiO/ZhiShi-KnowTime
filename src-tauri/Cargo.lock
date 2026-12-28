@@ -4724,9 +4724,10 @@ dependencies = [
 
 [[package]]
 name = "zhishi"
-version = "0.45.1"
+version = "0.46.0"
 dependencies = [
  "base64 0.22.1",
+ "bzip2 0.4.4",
  "dom_query",
  "futures-util",
  "reqwest 0.12.28",
@@ -4734,6 +4735,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sherpa-onnx",
+ "tar",
  "tauri",
  "tauri-build",
  "tempfile",

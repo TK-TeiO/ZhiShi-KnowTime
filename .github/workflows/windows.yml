@@ -36,7 +36,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Frontend build failed" }
           foreach ($file in Get-ChildItem -LiteralPath dist -File -Recurse -Force) {
             $name = [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $file.FullName).Replace('\', '/')
-            if ($name -cnotmatch '^(index\.html|assets/[^/]+\.(css|js|woff2?|ttf))$') {
+            if ($name -cnotmatch '^(index\.html|assets/[^/]+\.(css|js|woff2?|ttf|png))$') {
               throw "Unexpected embedded resource"
             }
           }
@@ -91,4 +91,4 @@ jobs:
         run: |
           set -eu
           sha256sum ZhiShi-Windows-x64.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版，支持周历复盘、官网回答收藏、交互笔记和记忆卡复习。请下载 ZhiShi-Windows-x64.zip，解压后打开知时.exe。桌宠已整合进主程序。需要 WebView2，程序尚未签名。问答服务由使用者自行配置，语音模型可另装。升级前请退出程序并备份整个学习库。可用 SHA256SUMS 核对下载文件。" ZhiShi-Windows-x64.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。下载 ZhiShi-Windows-x64.zip，解压后打开知时.exe。内置 24 款桌宠，默认礼服千问，第二款 Kimi。设置 → 桌宠与语音 → 本机听写可一键下载安装语音包（约 887 MB）。问答服务自行配置。需要 WebView2，程序尚未签名。升级前请退出程序并备份学习库。可用 SHA256SUMS 核对下载文件。" ZhiShi-Windows-x64.zip SHA256SUMS

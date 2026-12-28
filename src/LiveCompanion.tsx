@@ -1,4 +1,5 @@
 import type { VoiceUpdate } from "./liveVoice";
+import { VoiceSettings } from "./VoiceSettings";
 import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
 import {
   MonitorPlay,
@@ -731,6 +732,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                     onChange={(e) => remember({ mic: e.target.checked })}
                   />
                 </label>
+                {(mic || shared) && <VoiceSettings compact />}
                 {talkControls}
                 <p>
                   {mic

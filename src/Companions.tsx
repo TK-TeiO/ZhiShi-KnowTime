@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Data } from "./model";
 import { companionRoster } from "./companionOrder";
+import catalog from "./mascots.json";
 import { Deepseek, type Pose } from "./Deepseek";
 
 const poses = { idle: "待机", study: "学习", think: "思考", nap: "小睡" };
@@ -39,51 +40,30 @@ const classic: Companion = {
   kind: "classic",
   variant: "经典",
 };
-// 导入仅限本地素材目录。清单里的值不能发起网络请求或读取任意路径。
-function loadLooks(): Look[] {
-  const catalogs = import.meta.glob<Look[]>("@pet-pack/pets.json", {
-    eager: true,
-    import: "default",
-  });
-  const images = import.meta.glob<string>("@pet-pack/assets/*.png", {
-    eager: true,
-    import: "default",
-    query: "?url",
-  });
-  const rows = Object.values(catalogs)[0];
-  if (!Array.isArray(rows)) return [];
-  const seen = new Set(["classic"]);
-  const looks: Look[] = [];
-  for (const row of rows) {
-    if (
-      !row ||
-      typeof row.id !== "string" ||
-      !/^[a-z0-9-]+$/.test(row.id) ||
-      seen.has(row.id) ||
-      typeof row.name !== "string" ||
-      typeof row.variant !== "string" ||
-      !["q", "original"].includes(row.kind)
-    )
-      continue;
-    const idle = images["/src/pet-pack/" + row.idle],
-      happy = images["/src/pet-pack/" + row.happy];
-    if (!idle || !happy) continue;
-    seen.add(row.id);
-    const local = (file?: string) =>
-      file ? images["/src/pet-pack/" + file] : undefined;
-    looks.push({
-      ...row,
-      idle,
-      happy,
-      study: local(row.study),
-      think: local(row.think),
-      nap: local(row.nap),
-    });
-  }
-  return looks;
+// 所有构建共用这一份已审核的造型。缺图时停止加载，不静默退回单角色版。
+const images = import.meta.glob<string>("./mascots/*.png", {
+  eager: true,
+  import: "default",
+  query: "?url",
+});
+function loadLook({ id, name, kind, variant }: (typeof catalog)[number]): Look {
+  if (kind !== "q" && kind !== "original") throw Error("伙伴分类无效");
+  const image = (pose: Pose | "happy") => {
+    const src = images["./mascots/" + id + "-" + pose + ".png"];
+    if (!src) throw Error("缺少伙伴造型 " + id + " · " + pose);
+    return src;
+  };
+  return {
+    id, name, kind, variant,
+    idle: image("idle"),
+    happy: image("happy"),
+    study: image("study"),
+    think: image("think"),
+    nap: image("nap"),
+  };
 }
 export const { companions, companionFor, adjacent } =
-  companionRoster<Companion>(classic, loadLooks());
+  companionRoster<Companion>(classic, catalog.map(loadLook));
 export function Portrait({
   look,
   happy = false,

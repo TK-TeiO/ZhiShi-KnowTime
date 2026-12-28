@@ -8,6 +8,8 @@ try {
     if ($LASTEXITCODE) { throw 'TypeScript 检查失败' }
     & .\node_modules\.bin\vite.cmd build --logLevel warn
     if ($LASTEXITCODE) { throw '界面构建失败' }
+    node check-assets.mjs --dist
+    if ($LASTEXITCODE) { throw '界面资源核对失败' }
     $target='.tools\desktop-build'
     cargo build --manifest-path src-tauri/Cargo.toml --locked --features custom-protocol --bin zhishi --target-dir $target
     if ($LASTEXITCODE) { throw '桌面程序编译失败' }

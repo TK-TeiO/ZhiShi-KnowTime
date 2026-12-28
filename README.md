@@ -2,7 +2,7 @@
 
 知时是一款 **Windows 学习软件**。你可以把 ChatGPT、Gemini 或知时内置问答里的讲解存进笔记，**有些演示存下来还能操作**。平时也能用它排课表、开番茄钟，把做错的题留到下次复习。
 
-**[下载 v0.45.0](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/download/v0.45.0/ZhiShi-Windows-x64.zip)**　[安装](#安装与升级)　[计划与计时](#计划与计时)　[手册](#使用手册)　[构建](#从源码构建)
+**[下载 v0.46.0](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/download/v0.46.0/ZhiShi-Windows-x64.zip)**　[安装](#安装与升级)　[计划与计时](#计划与计时)　[手册](#使用手册)　[构建](#从源码构建)
 
 ![知时的知识笔记。左边是按科目整理的笔记，右边是冒泡排序第 9 步，橙色的 7C 和 7E 相邻，下面有播放和单步按钮](./docs/images/sorting-note.png)
 
@@ -75,8 +75,8 @@
 ## 安装与升级
 
 - **第一次用**　在 [GitHub 发布页](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/latest) 下载 `ZhiShi-Windows-x64.zip`，解压到可以写入的文件夹，双击 **知时.exe**。需要 Windows x64 和 WebView2。程序尚未签名，可用同页的 `SHA256SUMS` 核对下载文件。
-- **从旧版升级**　在「设置 → 本地记录」确认存储位置，退出知时，备份整个数据目录并留好旧程序。解压后只替换原目录的 `知时.exe`。回退时请配合升级前的数据备份使用[旧版程序](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/tag/v0.3.0)。
-- **打开后是空白的？**　上面的课表、笔记和对话都是用虚构内容在知时里演示的。新目录首次运行会创建空白学习库。计时、手写笔记和内置示例都能离线使用，语音模型需要另装。
+- **从旧版升级**　在「设置 → 本地记录」确认存储位置，退出知时，备份整个数据目录并留好旧程序。解压后只替换原目录的 `知时.exe`。回退时请配合升级前的数据备份使用[旧版程序](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/tag/v0.45.0)。
+- **打开后是空白的？**　上面的课表、笔记和对话都是用虚构内容在知时里演示的。新目录首次运行会创建空白学习库。计时、手写笔记和内置示例都能离线使用，需要语音时，在「设置 → 桌宠与语音 → 本机听写」点「一键下载安装」。
 
 ## 数据与隐私
 
@@ -295,7 +295,7 @@
 <details>
 <summary><strong>07　桌面伙伴、屏幕共享与本机语音</strong></summary>
 
-- **桌面伙伴**可在「设置 → 桌宠与语音」里调节大小、浮动和自动唤醒。装有本地造型包时，可点「更换伙伴」预览不同造型和打招呼的表情。也可以右键点专注页的角色或桌宠，或在桌宠窗口用左右箭头直接切换。
+- **桌面伙伴**　24 款造型随程序提供。打开「设置 → 桌宠与语音 → 更换伙伴」，可以预览学习、思考和小睡的动作。初次使用默认是礼服千问，点「下一款」就是 Kimi。点「选用伙伴」会记住你的选择。也可以右键点专注页的角色或桌宠，在桌宠窗口用左右箭头切换。更换造型不会改变问答模型。
 
 唤醒桌面伙伴后可以开始、暂停或继续专注，点计时旁的「结束」保存专注，休息中可提前结束休息。拖动角色可移位，桌面版会记住位置，可在设置中复位。按 Esc 收起桌宠。陪伴期间顶部「关麦」或「停止共享」可直接停止采集并清空缓存。收起桌宠本身不会结束计时或共享。桌宠名称不会切换问答模型，计时也不会自动发起问答。点击「看屏幕」会打开实时陪伴面板。点「问答」打开知识问答页，可以选取屏幕、选择 PNG 文件，或用 Win + Shift + S 截图后粘贴。检查预览并移除敏感信息再发送。问答选屏时优先请求整个屏幕，也可改选单个窗口。选项顺序由系统选择器决定。选屏不可用时可用粘贴方式。关闭主窗口也会退出桌宠。
 
@@ -310,7 +310,9 @@
 
 ### 可选本机语音包
 
-Windows x64 的语音包独立于问答服务。语音包与数据库分开存放，放在程序旁的 `语音模型` 目录内。已有语音包时可直接使用。没有语音包仍可使用手动问答、普通计时和知识笔记。仅从官方渠道获取以下对应版本，核对发布页的 SHA-256 后解压。
+在「设置 → 桌宠与语音 → 本机听写」点 **一键下载安装**，或在「实时陪伴」选择麦克风后安装。知时会从 GitHub 的 sherpa-onnx 发布页下载千问听写模型和 Windows x64 运行库，约 887 MB。请预留 2.2 GB 空间。可以切换页面或取消安装，安装期间请保持知时运行。安装不会打开麦克风。看到「千问已就绪」就可以用了。
+
+程序会核对两个官方包的 SHA-256，按需解压到程序旁的 `语音模型` 目录。已有对应版本的语音包可以继续用。语音包独立于学习库和问答服务。不使用听写时，无需下载。如果这台电脑无法访问 GitHub，也可以在另一台电脑上下载下列两个包，核对发布页的 SHA-256 后手动安装。
 
 - [千问识别模型](https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25.tar.bz2)的三个 ONNX 文件及 tokenizer 子目录放入 `语音模型/Qwen3-ASR`。
 - [sherpa-onnx 2.0.4 Windows x64 CPU 运行库](https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-win-x64-shared-MT-Release-lib.tar.bz2)中 lib 目录的 onnxruntime.dll、onnxruntime_providers_shared.dll、sherpa-onnx-c-api.dll 放入 `语音模型/runtime`。启动语音前会检查这三个文件的版本哈希。
@@ -466,9 +468,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-proto
 加 `-BuildOnly` 仅生成候选程序。要更新本地试用版，先退出知时并备份学习库，再运行 `.\构建试用版.ps1`。测试使用虚构记录、临时数据库和模拟接口，不需要个人密钥。
 
 <details>
-<summary><strong>可选的本机伙伴造型</strong></summary>
+<summary><strong>桌宠资源和发布检查</strong></summary>
 
-内置经典伙伴，不需要下载额外素材。可选的本地造型包在构建前放到 `src/pet-pack/`（已由 Git 忽略）。`pets.json` 是数组，每个造型的格式如 `{"id":"sample","name":"伙伴","kind":"q","variant":"Q 版","idle":"assets/sample-idle.png","happy":"assets/sample-happy.png"}`。分类可用 `q` 或 `original`，图片为同目录下 assets 里的透明 PNG。待机与回应两张图都可用时才会显示该造型。可选字段 `study`、`think`、`nap` 分别指向专注写字、暂停思考、番茄钟休息小睡的图片，例如 `"study":"assets/sample-study.png"`。缺少对应图片时显示待机。动作可在「更换伙伴」中预览。
+源码构建与下载版使用同一份 `src/mascots.json` 清单。17 款 Q 版、6 款原比例造型各有五张动作图，另有内置经典伙伴。运行 `npm run build` 会核对 115 张动作图和换装、语音安装入口。`node check-public.mjs` 另行检查待提交的文件与图像。不要将私人素材目录放进发行包。
 
 </details>
 

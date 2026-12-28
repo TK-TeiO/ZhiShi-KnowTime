@@ -11,6 +11,24 @@ import assert from "node:assert/strict";
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
 import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.ts";
 import { companionRoster } from "./src/companionOrder.ts";
+import { readFileSync as readCatalog } from "node:fs";
+
+test("正式伙伴清单在干净构建中也有全部 24 款，千问和 Kimi 排在前两位", () => {
+  const looks = JSON.parse(readCatalog(new URL("./src/mascots.json", import.meta.url), "utf8"));
+  const { companions, companionFor, adjacent } = companionRoster({ id: "classic" }, looks);
+  assert.equal(companions.length, 24);
+  assert.equal(new Set(companions.map(look => look.id)).size, 24);
+  assert.equal(looks.filter(look => look.kind === "q").length, 17);
+  assert.equal(looks.filter(look => look.kind === "original").length, 6);
+  assert.equal(companionFor().id, "qwen-q");
+  assert.equal(adjacent(undefined, 1).id, "kimi-q");
+  let current = companionFor();
+  for (const look of companions) {
+    assert.equal(current, look);
+    current = adjacent(current.id, 1);
+  }
+  assert.equal(current, companionFor());
+});
 
 test("桌宠默认礼服千问，下一款为 Kimi，保留已选造型和其余顺序", () => {
   const classic = { id: "classic" };

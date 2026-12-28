@@ -1,5 +1,7 @@
 //! Windows 本地语音。设备和回放由前端持有，模型只接收内存中的单声道采样。
 use crate::R;
+#[path = "voice_install.rs"]
+pub mod install;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sherpa_onnx::{OfflineQwen3ASRModelConfig, OfflineRecognizer, OfflineRecognizerConfig};
@@ -39,17 +41,7 @@ fn runtime() -> R<()> {
         return Ok(());
     }
     let dir = models()?.join("runtime");
-    for (name, expected) in RUNTIME {
-        let data = std::fs::read(dir.join(name))
-            .map_err(|_| "语音运行库缺失，请补全程序旁的「语音模型」文件夹。")?;
-        let hash: String = Sha256::digest(data)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        if hash != *expected {
-            return Err("语音运行库与版本不匹配，请重新安装语音包。".into());
-        }
-    }
+    verify_runtime(&dir)?;
     let path = HSTRING::from(dir.join("sherpa-onnx-c-api.dll").as_os_str());
     // 延迟导入表会持有过程地址，模块随进程退出释放。
     unsafe {
@@ -61,6 +53,20 @@ fn runtime() -> R<()> {
         .map_err(|_| "本地语音运行库无法加载，请检查 Windows x64 语音包。")?;
     }
     *loaded = true;
+    Ok(())
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn verify_runtime(dir: &Path) -> R<()> {
+    for (name, expected) in RUNTIME {
+        let data = std::fs::read(dir.join(name))
+            .map_err(|_| "请到「设置 → 桌宠与语音」一键安装语音包。")?;
+        if hex(&Sha256::digest(data)) != *expected {
+            return Err("语音运行库与版本不匹配，请重新安装语音包。".into());
+        }
+    }
     Ok(())
 }
 const QWEN_FILES: &[&str] = &[
@@ -91,21 +97,15 @@ fn check(root: &Path, name: &str, files: &[&str]) -> R<PathBuf> {
     }) {
         Ok(dir)
     } else {
-        Err(format!(
-            "缺少 {name} 文件，请检查程序旁的「语音模型」文件夹。"
-        ))
+        Err(format!("缺少 {name} 文件，请到「设置 → 桌宠与语音」一键安装语音包。"))
     }
 }
 
 pub fn status() -> Value {
     let root = models();
-    let ready = root.as_ref().is_ok_and(|r| {
-        RUNTIME
-            .iter()
-            .all(|(name, _)| r.join("runtime").join(name).is_file())
-    });
     json!({
-        "asr":ready && root.as_ref().is_ok_and(|r| check(r,ASR,QWEN_FILES).is_ok())
+        "asr":root.as_ref().is_ok_and(|r| install::available(r)),
+        "install":install::progress()
     })
 }
 

@@ -80,5 +80,7 @@ private/
 release/
 out/
 
-# 可选的本地伙伴素材，仅随本机构建打包
+# 旧本机素材不参与构建。仅允许审核后的成品图进入仓库。
 /src/pet-pack/
+!/src/mascots/*.png
+/语音模型下载/

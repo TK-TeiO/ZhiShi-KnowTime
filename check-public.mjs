@@ -2,6 +2,8 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
+import { isPose, verifyPoses } from "./check-assets.mjs";
+const poses = new Map();
 
 const git = (...args) =>
   execFileSync("git", args, { maxBuffer: 32 * 1024 * 1024 });
@@ -24,6 +26,8 @@ const approved = new Set([
   "构建试用版.ps1",
   "update-local.ps1",
   "check-public.mjs",
+  "check-assets.mjs",
+  "src/mascots.json",
   ".github/workflows/windows.yml",
   "src-tauri/Cargo.lock",
   "src-tauri/Cargo.toml",
@@ -117,6 +121,7 @@ for (const [i, row] of files.entries()) {
   if (
     !approved.has(file) &&
     !images.has(file) &&
+    !isPose(file) &&
     !/^src\/[a-zA-Z0-9_.-]+\.(?:ts|tsx|css)$/.test(file) &&
     !/^src-tauri\/src\/[a-zA-Z0-9_-]+\.rs$/.test(file)
   ) {
@@ -124,6 +129,10 @@ for (const [i, row] of files.entries()) {
     continue;
   }
   const blob = git("cat-file", "blob", sha);
+  if (isPose(file)) {
+    poses.set(file, blob);
+    continue;
+  }
   if (images.has(file)) {
     if (createHash("sha256").update(blob).digest("hex") !== images.get(file))
       reject(i + 1, "图像变动，需要单独检查");
@@ -145,6 +154,7 @@ for (const [i, row] of files.entries()) {
   for (const [reason, rule] of detectors)
     if (rule.test(text)) reject(i + 1, reason);
 }
+verifyPoses(poses);
 if (failures) process.exitCode = 1;
 else
   console.log(
