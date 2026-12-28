@@ -1,3 +1,4 @@
+import { readBoard, hasWriting, contentPreview } from "./noteBoard.ts";
 import { localOnly, readExcerpt } from "./excerpts.ts";
 import { revisionOf, unpackLayout, type Layout } from "./noteLayout.ts";
 import {
@@ -110,7 +111,7 @@ function portableLayout(text: string, layout?: Layout) {
 }
 function importLayout(text: string, value: unknown, version: number) {
   if (value === undefined) return;
-  check((version === 3 || version === 4) && !!unpackLayout(text, value as Layout));
+  check((version === 3 || version === 4 || version === 5) && !!unpackLayout(text, value as Layout));
   return portableLayout(text, value as Layout);
 }
 const pageCache = new WeakMap<StudyPage, Clip[]>();
@@ -217,7 +218,7 @@ export function notePreview(n: Entry) {
         .map((b) => b.source)
         .join(" ")
         .trim() || demos.map((d) => d.spec.title).join(" · ")
-    : n.text || n.document?.pages.find(p => p.excerpt)?.answer || "";
+    : n.text || n.document?.pages.find(p => p.excerpt)?.answer || contentPreview(n.document?.board);
   const result = {
     count: demos.length,
     excerpt: photoSummary(excerpt)
@@ -295,7 +296,8 @@ export function encodeNote(entry: Entry) {
   const assets = usedAssets(text, d.pages, d.assets);
   const data = JSON.stringify({
     format: "zhishi-note",
-    version: localOnly(entry) ? 4 :
+    ...(d.board ? { board: readBoard(d.board,image), localOnly: localOnly(entry) || undefined } : {}),
+    version: d.board ? 5 : localOnly(entry) ? 4 :
       (d.layout?.widths.length ?? 1) > 1 ||
       d.pages.some((p) => (p.layout?.widths.length ?? 1) > 1)
         ? 3
@@ -333,8 +335,11 @@ export function decodeNote(raw: string, day: string): SavedNote {
     throw Error("无法读取文件，请选择知时导出的 .zsn 笔记。");
   }
   check(file?.format === "zhishi-note");
-  if (file.version !== 1 && file.version !== 2 && file.version !== 3 && file.version !== 4)
+  if (file.version !== 1 && file.version !== 2 && file.version !== 3 && file.version !== 4 && file.version !== 5)
     throw Error("当前版本无法打开这种知时笔记，请检查版本。");
+  const board = file.version === 5 ? readBoard(file.board,image) : undefined;
+  check(board || file.board === undefined);
+  const privateNote = file.version === 4 || (file.version === 5 && file.localOnly === true);
   check(Array.isArray(file.pages) && file.pages.length <= 2048);
   const pages: StudyPage[] = [];
   for (const p of file.pages) {
@@ -344,7 +349,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
         !(p.missing && p.picture),
     );
     const answer = body(p.blocks);
-    check(p.excerpt === undefined || file.version === 4);
+    check(p.excerpt === undefined || privateNote);
     pages.push({
       ...(p.excerpt === undefined ? {} : { excerpt: readExcerpt(p.excerpt) }),
       question: str(p.question, true),
@@ -357,7 +362,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
       missing: p.missing,
     });
   }
-  const text = file.version === 4 && pages.some(p => p.excerpt) && Array.isArray(file.blocks) && !file.blocks.length ? "" : body(file.blocks);
+  const text = ((privateNote && pages.some(p => p.excerpt)) || hasWriting(board)) && Array.isArray(file.blocks) && !file.blocks.length ? "" : body(file.blocks);
   let assets: Assets | undefined;
   if (file.version === 2 || (file.version >= 3 && file.assets !== undefined)) {
     check(
@@ -387,7 +392,8 @@ export function decodeNote(raw: string, day: string): SavedNote {
     question: file.question === undefined ? undefined : str(file.question),
     document: {
       version: 1,
-      ...(file.version === 4 ? { localOnly: true as const } : {}),
+      ...(privateNote ? { localOnly: true as const } : {}),
+      ...(board ? {board} : {}),
       ...(assets ? { assets } : {}),
       ...(file.layout === undefined
         ? {}

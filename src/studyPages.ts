@@ -20,6 +20,7 @@ export type StudyPage = {
   missing?: boolean;
 };
 export type StudyDocument = {
+  board?: import('./noteBoard').Board;
   localOnly?: true;
   layout?: import("./noteLayout").Layout;
   assets?: import("./richBlocks").Assets;
@@ -243,7 +244,7 @@ export function* matchingNotePages(
     value?.replace(/\s+/g, " ").toLowerCase().includes(needle);
   const doc = note.document;
   if (
-    [note.day, note.question, note.text, doc?.title, doc?.section].some(match)
+    [note.day, note.question, note.text, doc?.title, doc?.section].some(match) || doc?.board?.cards.some(c => match(c.text))
   )
     yield -1;
   if (!doc) return;

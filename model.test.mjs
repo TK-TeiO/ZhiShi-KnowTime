@@ -3514,3 +3514,68 @@ test("未知脚本、错误版本、远端样式和动态加载不能成为离�
     assert.doesNotMatch(input.pieces[0].answer,/https:|private|script|\.download/);
   }finally{if(old)globalThis.document=old;else delete globalThis.document}
 });
+
+test("自由画布在指针下缩放，定位全部内容，移动和删除时维护箭头端点", async () => {
+  const {anchor,emptyBoard,world,zoomHere,resolveAnchor,erase,frameAll}=await import("./src/noteBoard.ts");
+  const view={x:320,y:-78,zoom:1}, offset={x:-51,y:415};
+  assert.deepEqual(world(zoomHere(view,offset,2),offset),world(view,offset));
+  assert.equal(zoomHere(view,offset,0).zoom,.1);
+  const b=emptyBoard();
+  b.cards.push({id:"c1",text:"注解",x:390,y:-10,w:200,h:120,color:"blue"});
+  b.scroll=100;
+  const from=anchor({x:410,y:20},b,true), to=anchor({x:0,y:0},b,true);
+  assert.equal(to.target,"source");
+  assert.equal(from.target,"c1");
+  b.lines.push({id:"a1",color:"rose",kind:"arrow",from,to});
+  b.cards[0].x+=100;
+  b.source.y-=30;
+  b.scroll=125;
+  assert.deepEqual(resolveAnchor(from,b),{x:510,y:20});
+  assert.deepEqual(resolveAnchor(to,b),{x:0,y:-55});
+  const camera=frameAll(b,true,850,550);
+  assert((690-camera.x)*camera.zoom<=425);
+  assert.equal(erase(b,"c1").lines.length,0);
+  assert.equal(erase(b,"source"),b);
+  assert.equal(b.cards.length,1);
+});
+
+test("仅有便签或手绘的画布能检索、导出并重开，拒绝异常坐标、图片和孤立箭头",async()=>{
+  const {emptyBoard}=await import("./src/noteBoard.ts");
+  const board=emptyBoard();
+  const entry={id:"example",kind:"知识笔记",day:"2026-03-20",text:"",
+    document:{version:1,title:"新想法",section:"草稿",pages:[],board}};
+  board.cards.push({id:"a",text:"图书馆里的猫",x:-200,y:100,w:320,h:185,color:"amber"});
+  board.lines.push({id:"line",kind:"pen",points:[{x:0,y:1},{x:4,y:9}],color:"jade"});
+  board.view={x:2,y:-500,zoom:.8};
+  assert.deepEqual([...noteMatches(entry,"图书馆")],[-1]);
+  const raw=encodeNote(entry);
+  assert.equal(JSON.parse(raw).version,5);
+  assert.equal(encodeNote(decodeNote(raw,entry.day)),raw);
+  for(const change of [
+    b=>b.cards[0].w=0,b=>b.view.zoom=-1,b=>b.cards[0].image="https://example.invalid/photo",
+    b=>b.lines[0].id="a",b=>b.cards[0].color="url()",b=>b.lines[0].points=[],
+    b=>b.lines[0]={id:"link",kind:"arrow",from:{x:0,y:0,target:"missing"},to:{x:0,y:0},color:"blue"}
+  ]){
+    const bad=JSON.parse(raw);change(bad.board);
+    assert.throws(()=>decodeNote(JSON.stringify(bad),entry.day));
+  }
+  board.cards=[];
+  assert.equal(decodeNote(encodeNote(entry),entry.day).document.board.lines.length,1);
+});
+
+test("画布保留原文、演示和摘录的本机限制，加密同步往返不丢批注",async()=>{
+  const {emptyBoard}=await import("./src/noteBoard.ts");
+  const {encodeSync,decodeSync}=await import("./src/noteSync.ts");
+  const board=emptyBoard();
+  board.cards.push({id:"extra",text:"复习这个例子",x:180,y:120,w:220,h:116,color:"rose"});
+  const entry={id:"sample",kind:"知识笔记",day:"2026-03-20",text:bubbleExample,
+    document:{version:1,title:"演示",section:"摘录",pages:[],localOnly:true,board}};
+  const copy=decodeNote(encodeNote(entry),entry.day);
+  assert.equal(copy.document.localOnly,true);
+  assert.equal(parseBody(copy.text).clips.length,1);
+  assert.throws(()=>encodeSync(entry.id,entry));
+  const raw=encodeSync(entry.id,entry,"encrypted");
+  const saved=decodeSync(entry.id,raw,undefined,"encrypted");
+  assert.deepEqual(saved.document.board,board);
+  assert.throws(()=>decodeSync(entry.id,raw));
+});

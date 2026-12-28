@@ -1,3 +1,6 @@
+import { FreeBoard } from "./FreeBoard";
+import { hasWriting, type Camera } from "./noteBoard";
+import { PanelsTopLeft } from "lucide-react";
 import { RefileExcerpt, type FilingService } from "./CollectionFiling";
 import { ExcerptDeck, ExcerptInfo } from "./ExcerptDeck";
 import {
@@ -246,8 +249,13 @@ function ReaderView({
   const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const imported = !!inline && !note.id && (!!note.text || !!note.document?.localOnly);
-  const [editing, edit] = useState(!!inline && !note.id && !imported);
+  const imported = !!inline && !note.id && (!!note.text || !!note.document?.localOnly || !!doc.board);
+  const camera = useRef<Camera | undefined>(undefined);
+  const sourceTop = useRef(doc.board?.scroll??0);
+  const [canvas, setCanvasView] = useState(!!inline && visit.page === undefined &&
+    (!note.id && !imported || !!doc.board || !!doc.localOnly) && index < 0);
+  const onBoard = canvas && !panel;
+  const [editing, edit] = useState(!!inline && !note.id && !imported && !canvas);
   const { demos, marked, extra: pageDemos } = useMemo(
     () => demoIndex(text, doc.pages),
     [text, doc.pages],
@@ -321,7 +329,7 @@ function ReaderView({
       ? "分区"
       : !doc.title.trim()
         ? "笔记标题"
-        : !text.trim() && !doc.pages.some(p => p.excerpt)
+        : !text.trim() && !doc.pages.some(p => p.excerpt) && !hasWriting(doc.board)
           ? "核心笔记正文"
           : incomplete < 0
             ? ""
@@ -332,6 +340,7 @@ function ReaderView({
   function locateMissing() {
     pageTop.current = 0;
     setPanel(undefined);
+    if (invalid !== "笔记标题") setCanvasView(false);
     if (invalid !== "分区") select(invalidPage ? incomplete : -1);
     if (invalidPage || invalid === "核心笔记正文") edit(true);
     requestAnimationFrame(() => {
@@ -348,6 +357,7 @@ function ReaderView({
     !sameItems(doc.points, original.points) ||
     links.length !== originalLinks.length ||
     links.some((l, i) => !sameLink(l, originalLinks[i])) ||
+    doc.board !== original.board ||
     doc.layout !== original.layout ||
     text !== note.text ||
     question !== (note.question || "") ||
@@ -381,7 +391,7 @@ function ReaderView({
     const el = dialog.current;
     if (!el) {
       if (!note.id)
-        shell.current?.querySelector<HTMLInputElement>(".ks-title")?.focus();
+        shell.current?.querySelector<HTMLInputElement>(".ks-title, .fb-title")?.focus();
       return;
     }
     el.showModal();
@@ -442,6 +452,7 @@ function ReaderView({
     zoom(false);
   }
   function jump(i: number) {
+    setCanvasView(false);
     setPanel(undefined);
     pageTop.current = 0;
     if (index === i && body.current) body.current.scrollTop = 0;
@@ -505,6 +516,7 @@ function ReaderView({
       question: question.trim() || undefined,
       document: {
         ...doc,
+        ...(doc.board ? {board:{...doc.board,view:camera.current??doc.board.view,scroll:sourceTop.current}} : {}),
         assets: usedAssets(text, pages, assets),
         title: doc.title.trim(),
         section: sectionPath(doc.section),
@@ -598,6 +610,11 @@ function ReaderView({
         {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
         {changed && <small>未保存</small>}
         <span className="spacer" />
+        {inline && <button className="fb-toggle" aria-label={onBoard?"切换到文档":"切换到画布"}
+          title={onBoard?"阅读和编辑原文":"在画布上移动原文、书写便签和连线"}
+          onClick={()=>{setPanel(undefined);edit(false);setCanvasView(!onBoard)}}>
+          {onBoard?<><BookOpen/>文档</>:<><PanelsTopLeft/>画布</>}
+        </button>}
         {inline?.filingService && doc.localOnly && !!note.id && !editing && !changed &&
           <RefileExcerpt id={note.id} books={library.books} rules={rules} sections={sections} doc={doc} route={inline.filingService} apply={metadata=>{
             setManual(true); selectRule([]); setDoc({...doc,...metadata});
@@ -655,6 +672,7 @@ function ReaderView({
         <button
           onClick={() => {
             if (panel) showPanel();
+            setCanvasView(false);
             edit(!editing);
           }}
           aria-pressed={editing}
@@ -683,6 +701,10 @@ function ReaderView({
           </button>
         )}
       </div>
+      {onBoard ? <FreeBoard board={doc.board} camera={camera} sourceTop={sourceTop} find={query} title={doc.title}
+        rename={title=>setDoc(old=>({...old,title}))} text={text} pages={doc.pages}
+        layout={doc.layout} assets={assets} hidden={hidden} busy={setLoadingImage}
+        open={jump} change={board=>setDoc(old=>({...old,board}))}/> :
       <div className="ks-layout">
         {inline ? (
           <div className="kn-location">
@@ -912,6 +934,7 @@ function ReaderView({
                 />
               )}
               {metadata}
+              {inline && hasWriting(doc.board) && <div className="ks-scope"><span>画布中有 {doc.board!.cards.length} 张卡片、{doc.board!.lines.length} 处手绘或连线。</span><button onClick={()=>{edit(false);setCanvasView(true)}}>打开画布</button></div>}
               {(!doc.localOnly || editing) && (pictureSources.length > 0 || missing > 0) && (
                 <div className="ks-originals">
                   {pictureSources.slice(0, 3).map(({ page, src }) => (
@@ -993,7 +1016,7 @@ function ReaderView({
             </>
           )}
         </div>
-      </div>
+      </div>}
       <div className="ks-foot">
         {note.id && (
           <button
@@ -1007,7 +1030,7 @@ function ReaderView({
           </button>
         )}
         <small role="status">
-          {loadingImage
+          {onBoard && invalid==="核心笔记正文" ? "双击写便签，或切换到文档编辑正文" : loadingImage
             ? "正在处理图片…"
             : invalid
               ? "请补全" +
