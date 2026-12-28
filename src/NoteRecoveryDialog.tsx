@@ -119,7 +119,7 @@ export function NoteRecoveryDialog({active,entries,close,draft,restore}:Props){
     const label=forget?(trash?"彻底删除":"清除记录"):copy?"另存副本":trash?"还原笔记":"恢复此版本";
     wait(true);warn("");
     try{
-      const message=forget?(trash?"将从本机回收站移除这篇笔记及其本机历史版本。独立草稿和已有备份不受影响。此操作无法撤销。":"仅移除所选本机记录，其他版本和当前笔记不变。无法撤销。"):
+      const message=forget?(trash?"将从本机回收站移除这篇笔记及其本机历史版本。独立草稿、记忆卡和已有备份不受影响。此操作无法撤销。":"仅移除所选本机记录，其他版本和当前笔记不变。无法撤销。"):
         (copy?"会新建一篇独立笔记。":current?"当前稿将保留为历史版本，所选记录将替换当前笔记。":"将用原编号还原笔记。")+
         "已开启同步时，恢复结果会参与下次同步。";
       if(!await ask({title:label+"？",subject:item.title,message,action:label,danger:forget}))return;

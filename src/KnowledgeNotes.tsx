@@ -6,7 +6,7 @@ import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
 import { NoteRecoveryDialog } from "./NoteRecoveryDialog";
 import {QuickSwitch, Favorite, BatchDialog} from "./OrganizeDialogs";
 import type {NoteChange,Shelf,ShelfAction} from "./noteOrganize";
-import {ListChecks,SearchCheck} from "lucide-react";
+import {ListChecks,SearchCheck,Layers3,Sparkles} from "lucide-react";
 import { inform } from "./PromptHost";
 import { call } from "./model";
 import { notePreview } from "./noteFormat";
@@ -38,6 +38,8 @@ import { SectionMap } from "./NoteMap";
 import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 type Props = {
+  due:number;
+  recall:(id:string,create:boolean)=>void;
   shelf:Shelf;
   changeShelf:(action:ShelfAction,id:string)=>void;
   organizeNotes:(changes:NoteChange[])=>Promise<boolean>;
@@ -63,6 +65,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  due,recall,
   shelf,changeShelf,organizeNotes,
   maps, onMap,
   filingService,
@@ -189,6 +192,10 @@ export function KnowledgeNotes({
     }
   }, [github.refresh]);
   const leaveCurrent=()=>leave.current?.() ?? confirmDiscardNote();
+  async function practice(create:boolean){
+    if(unsaved.current&&leave.current&&!await leave.current())return;
+    recall(active,create);
+  }
   async function switchTo(entry: Entry) {
     if (!mapping && entry.id === active && reader.query === needle) {
       changeShelf("visit",entry.id);return;
@@ -411,6 +418,12 @@ export function KnowledgeNotes({
               )}
             </div>
           )}
+        </div>
+        <div className="mr-launch">
+          <button onClick={()=>void practice(true)} title="AI 制卡、整理笔记和笔记问答"><Sparkles/>AI 制卡</button>
+          <button aria-label="记忆卡复习" title="到期复习与全部卡片" onClick={()=>void practice(false)}>
+            <Layers3/>复习{due>0&&<b>{due}</b>}
+          </button>
         </div>
         {!!cards.length && (
           <button

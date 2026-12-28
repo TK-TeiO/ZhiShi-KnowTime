@@ -291,12 +291,14 @@ export function AskLibrary({
   );
 }
 
-function SourcePage({
+export function SourcePage({
   result,
   close,
+  back="返回回答",
 }: {
   result: ReturnType<typeof lookup>;
   close: () => void;
+  back?:string;
 }) {
   const dialog = useDialog();
   const { passage: p, note, state } = result;
@@ -327,9 +329,9 @@ function SourcePage({
       <header>
         <BookOpenCheck />
         <strong>{p.title}</strong>
-        <button className="zb-close" onClick={close} aria-label="返回回答">
+        <button className="zb-close" onClick={close} aria-label={back}>
           <CornerUpLeft />
-          返回回答
+          {back}
         </button>
       </header>
       <div className="zb-place">

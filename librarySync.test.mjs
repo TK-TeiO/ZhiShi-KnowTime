@@ -8,6 +8,8 @@ import { matchesScope } from "./src/knowledgeBase.ts";
 import { loadChats } from "./src/conversations.ts";
 import { emptyTraits,initialTraits } from "./src/traits.ts";
 import { encodeSync } from "./src/noteSync.ts";
+import * as recall from "./src/recall.ts";
+import * as deckAI from "./src/recallAI.ts";
 
 const day="2026-01-02";
 const target={repo:"example/private",repoId:"560",branch:"main"};
@@ -558,4 +560,149 @@ test("上下导图为展开卡片留空间，两种布局分别记住手动位�
   assert.deepEqual(rotateMap(edited).moved,s.moved);
   assert.deepEqual(rotateMap(rotateMap(edited)).moved,edited.moved);
   assert.deepEqual(edited.added,s.added);
+});
+
+const studyParts=deckAI.partsFor([note],note.id,"");
+const studyRequest={mode:"cards",filter:"全部",question:"",parts:[studyParts[0]]};
+const suggestion={source:1,quote:"塔的高度",kind:"错题",question:"要测哪个量？",answer:"高度",why:"根据题意判断。"};
+const readCards=(items,r=studyRequest)=>deckAI.readSuggestions(JSON.stringify({items}),r);
+const draft=readCards([suggestion]).cards[0];
+const makeCards=(...rows)=>{let id=0;return recall.appendCards([],rows,day,()=>"card"+ ++id).fresh};
+
+test("制卡只发送选中段落，跨篇检索需要关键词，摘录和已失效材料不进入请求",()=>{
+  const local={...note,id:"local",document:{...note.document,localOnly:true}};
+  const all=[note,local];
+  assert.deepEqual(deckAI.partsFor(all,"",""),[]);
+  assert.deepEqual(deckAI.partsFor(all,local.id,""),[]);
+  assert.deepEqual(deckAI.partsFor(all,"","高度").map(p=>p.ref.noteId),[note.id]);
+  const {prompt,image}=deckAI.instruction(all,studyRequest);
+  assert.equal(image,"");
+  assert(!/如何测距|三角形|note1|课堂/.test(prompt));
+  assert.equal(JSON.parse(prompt.split("\n").at(-1)).materials[0].text,note.text);
+  assert.throws(()=>deckAI.instruction([{...note,text:"山的高度"}],studyRequest),/已变化/);
+  assert.throws(()=>deckAI.instruction([{...local,id:note.id}],studyRequest),/已变化/);
+  assert.throws(()=>deckAI.instruction(all,{...studyRequest,parts:Array(9).fill(studyParts[0])}),/1 至 8/);
+  assert.throws(()=>deckAI.instruction(all,{...studyRequest,mode:"ask",question:"密"+"码："+"X".repeat(10)}),/移除/);
+});
+
+test("只有制卡时明确选择的原题可单独附带一张 PNG",()=>{
+  const picture="data:image/png;base64,AA==";
+  const notes=[{...note,document:{...note.document,pages:[{...note.document.pages[0],picture}]}}];
+  const r={...studyRequest,parts:[studyParts.find(p=>p.ref.block==="@question")]};
+  assert.equal(deckAI.instruction(notes,r).image,"");
+  const sent=deckAI.instruction(notes,{...r,picture:0});
+  assert.equal(sent.image,picture);
+  assert(!sent.prompt.includes(picture));
+  for(const req of [studyRequest,{...r,mode:"outline"},{...r,mode:"ask",question:"依据是什么？"}])
+    assert.throws(()=>deckAI.instruction(notes,{...req,picture:0}),/题图/);
+  assert.throws(()=>deckAI.instruction([note],{...r,picture:0}),/题图/);
+});
+
+test("制卡仅接收逐字引文和所选类型，区分自述、推测和变式，忽略模型提供的进度",()=>{
+  const s=suggestion;
+  const r=readCards([{...s,basis:"原文自述",due:day},{...s,kind:"变式"},s,{...s,kind:"知识点"},
+    {...s,quote:"不存在"},{...s,source:2},{...s,why:""},{...s,answer:s.question},null],{...studyRequest,filter:"错题"});
+  assert.deepEqual(r.cards.map(c=>c.origin),["原文自述","AI 改编","AI 推测"]);
+  assert.equal(r.omitted,6);
+  assert(!("due" in r.cards[0]));
+  assert.throws(()=>readCards([]),/资料不足/);
+  assert.throws(()=>readCards(Array(13).fill(s)),/格式/);
+  assert.throws(()=>deckAI.readSuggestions("无依据",studyRequest),/格式/);
+});
+
+test("制卡长段分片不会拆开表情，回看偏移准确，原文改写或删除后不展示旧摘句",()=>{
+  const long={...note,text:"文".repeat(deckAI.segmentLimit-1)+"🌲林间小路"};
+  const part=deckAI.partsFor([long],long.id,"")[1];
+  assert.equal(part.text,"🌲林间小路");
+  const c=readCards([{...suggestion,quote:"小路"}],{...studyRequest,parts:[part]}).cards[0];
+  assert.equal(deckAI.sourceInfo([long],c.source).quote,"小路");
+  assert.equal(deckAI.sourceInfo([note],c.source).quote,undefined);
+  assert(deckAI.sourceInfo([note],c.source).state);
+  assert.equal(deckAI.sourceInfo([{...long,id:"another"}],c.source).state,"来源已删除");
+  assert(!JSON.stringify(c).includes("小路"));
+});
+
+test("整理和笔记问答只新建带本地引用的笔记，保留数学符号并转义模型标记",()=>{
+  for(const mode of ["outline","ask"]){
+    const r=readCards([{source:1,quote:"高度",text:"2 * 3 < 9\n[图](demo)",noteId:"other"},
+      {source:1,quote:"塔的",text:"另一个要点"}],{...studyRequest,mode});
+    const n=deckAI.findingNote([note],r.findings,"复习",day,"new");
+    assert.equal(n.document.section,"复习整理");
+    assert.deepEqual(n.document.links,[{from:-1,noteId:note.id,page:-1}]);
+    assert(n.text.includes("2 \\* 3 \\< 9"));
+    assert(!n.text.includes("[图](demo)"));
+    assert.equal(note.text,"塔的高度");
+    assert.throws(()=>deckAI.findingNote([],r.findings,"复习",day,"new"),/来源/);
+  }
+});
+
+test("确认前修改题面保留输入中的空格和原题标识，重复生成不覆盖编辑",()=>{
+  const updated=recall.reviseSuggestion(draft,{...draft,question:"修改后的 "});
+  assert.equal(updated.question,"修改后的 ");
+  const rows=makeCards(recall.reviseSuggestion(updated,{...updated,question:"修改后的 题面？"}));
+  assert.equal(rows[0].edited,true);
+  assert.equal(recall.appendCards(rows,[draft],day,()=>"extra").skipped,1);
+});
+
+test("手工改题后原题与新题均不重复添加，不同来源可以同题，原进度不变",()=>{
+  const [c]=makeCards(draft);
+  const revised=recall.editCard(recall.gradeCard(c,"会了",day),{...c,question:"测量什么？"});
+  const extra={...draft,source:{...draft.source,ref:{...draft.source.ref,noteId:"other"}}};
+  const r=recall.appendCards([revised],[draft,{...draft,question:" 测量什么? "},extra,extra],day,()=>"new");
+  assert.equal(r.skipped,3);
+  assert.equal(r.cards[1],revised);
+  assert.equal(r.cards[1].attempts,1);
+  assert.throws(()=>makeCards({...draft,answer:"  "}),/补全/);
+});
+
+test("复习按日历日跨年，按期递进封顶，提前答对、同日重练不推迟到期日",()=>{
+  let c={...makeCards(draft)[0],due:"2026-12-31"};
+  for(const date of ["2027-01-01","2027-01-04","2027-01-11","2027-01-25","2027-02-24","2027-04-25","2027-06-24"]){
+    c=recall.gradeCard(c,"会了",c.due);
+    assert.equal(c.due,date);
+    assert.equal(recall.gradeCard(c,"会了",c.last).due,date);
+  }
+  assert.equal(c.step,6);
+  assert.equal(recall.gradeCard(c,"会了","2027-06-20").due,c.due);
+  for(const grade of ["模糊","忘了"]){
+    const next=recall.gradeCard(c,grade,c.due);
+    assert.equal(next.step,grade==="忘了"?0:5);
+    assert.equal(recall.gradeCard(next,"会了",next.last).due,"2027-06-25");
+  }
+});
+
+test("跳过不改日期，撤回恢复原卡，再练仅保留忘了与模糊",()=>{
+  const cards=makeCards(...["甲","乙","丙","丁"].map(question=>({...draft,question})));
+  let r={session:recall.sessionFor(cards),cards};
+  for(const grade of [undefined,"忘了","模糊","会了"])r=recall.advance(r.session,r.cards,day,grade);
+  assert.equal(r.cards[0],cards[0]);
+  assert.deepEqual(recall.again(r.session).queue,["card2","card3"]);
+  const back=recall.undoGrade(r.session,r.cards);
+  assert.equal(back.cards[3],cards[3]);
+  assert.deepEqual(back.session.queue,["card4"]);
+  assert.equal(recall.reviewList(back.cards,day,true,"错题").length,2);
+});
+
+test("复习列表按来源、类型和逾期过滤，错题包括变式",()=>{
+  const cards=makeCards(draft,{...draft,kind:"变式",question:"如果换成楼房呢？"},
+    {...draft,kind:"知识点",question:"单位是什么？"});
+  cards[1].due="2025-12-31";
+  assert.deepEqual(recall.reviewList(cards,day,true,"错题",note.id),[cards[1],cards[0]]);
+  assert.deepEqual(recall.reviewList(cards,day,false,"知识点"),[cards[2]]);
+  assert.deepEqual(recall.reviewList(cards,day,false,"全部","absent"),[]);
+});
+
+test("同步不投递本机卡片，接收另一端改动仍保留本机自评",async()=>{
+  const a=device(),b=device(),api=cloud();
+  const [c]=makeCards(draft);
+  a.local.data.reviewCards=[recall.gradeCard(c,"会了",day)];
+  const expected=structuredClone(a.local.data.reviewCards);
+  assert(!JSON.stringify(project(a.local)).includes(c.question));
+  a.local.data.notes=[note];
+  await sync(a,api);await sync(b,api);
+  assert.equal(b.local.data.reviewCards,undefined);
+  b.local.data.notes=[{...note,text:"测量变化"}];
+  await sync(b,api);await sync(a,api);
+  assert.equal(a.local.data.notes[0].text,"测量变化");
+  assert.deepEqual(a.local.data.reviewCards,expected);
 });

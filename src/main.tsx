@@ -37,6 +37,8 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
+import {RecallDialog} from "./RecallDialog";
+import {emptyCards,isDue,type Card} from "./recall";
 import {applyBatch,emptyShelf,updateShelf,type NoteChange} from "./noteOrganize";
 import { useGitHubNotes, LibraryPanel } from "./GitHubNotes";
 import { Examples } from "./SmartExamples";
@@ -180,8 +182,10 @@ function persist(data: Data) {
   updateStatus("保存中");
   saves.push(data);
 }
+const recallPending = () => !!document.querySelector('.mr-dialog[open][data-pending="true"]');
 window.onbeforeunload = (e) => {
   if (
+    (!native && recallPending() && !discarding) ||
     saves.pending ||
     traitWrites.pending ||
     petWrites.pending ||
@@ -223,7 +227,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, librarySync: _library, noteShelf:_shelf, ...data }: Data) {
+function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -359,6 +363,7 @@ function App({ initial }: { initial: Data }) {
     [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
+    [recall,openRecall]=useState<{noteId:string;create:boolean}>(),
     [key, secret] = useState(""),
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
@@ -382,7 +387,7 @@ function App({ initial }: { initial: Data }) {
   const traits = usePrivateTraits(d.chat, d.logs);
   const chats = useChats(d, ref, patch, key, traits);
   const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
-    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open],.organize-dialog[open]"), traits,
+    unsavedNote.current || !!modal || !!recall || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open],.organize-dialog[open]"), traits,
   );
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
@@ -420,6 +425,8 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
+  const reviewCards=d.reviewCards??emptyCards;
+  const due=React.useMemo(()=>reviewCards.filter(c=>isDue(c,today)).length,[reviewCards,today]);
   const todays = agendaForDay(d.schedule ?? [], today);
   const ongoing = todays.find(
     ({ source: s }) =>
@@ -515,6 +522,16 @@ function App({ initial }: { initial: Data }) {
   function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
+  async function writeCards(before:Card[],after:Card[]){
+    while(saves.pending)await saves.pending;
+    if((ref.current.reviewCards??emptyCards)!==before)return false;
+    patch({reviewCards:after});
+    if(saves.blocked)saves.retry(ref.current);
+    while(saves.pending)await saves.pending;
+    if(!saves.blocked)return true;
+    if(ref.current.reviewCards===after)patch({reviewCards:before});
+    return false;
+  }
   async function restoreNote(n:Entry,expected?:Entry){
     await readyForMigration();
     const before=ref.current.notes;
@@ -563,7 +580,7 @@ function App({ initial }: { initial: Data }) {
         detail: n.day,
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
-            "已保存的问答、题图和演示一起移入本机回收站。还原前，指向它的引用暂时失效。原对话和计时保留。" +
+            "已保存的问答、题图和演示一起移入本机回收站。还原前，指向它的引用暂时失效。原对话、计时和独立记忆卡保留。" +
             (d.librarySync ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: isNote?"移到回收站":"删除记录",
@@ -615,12 +632,13 @@ function App({ initial }: { initial: Data }) {
           petWrites.pending ||
           petWrites.blocked ||
           unfiled.current ||
-          unsavedNote.current
+          unsavedNote.current ||
+          recallPending()
         ) {
           e.preventDefault();
           if (
             closing ||
-            (unsavedNote.current && document.querySelector(".zs-prompt[open]"))
+            ((unsavedNote.current || recallPending()) && document.querySelector(".zs-prompt[open]"))
           )
             return;
           closing = true;
@@ -639,6 +657,11 @@ function App({ initial }: { initial: Data }) {
               })))
             )
               return;
+            if (recallPending() && !(await ask({
+              title: "退出并放弃未保存的卡片或整理结果？",
+              message: "未保存的内容将丢失。已发出的材料无法撤回，已保存的卡片和自评仍在本机。",
+              danger: true, action: "放弃并退出", icon: Bell,
+            }))) return;
             if (unfiled.current && !(await ask({
               title: "摘录篮里还有未保存的内容",
               message: "退出将丢弃尚未保存的摘录和理解。取消退出可返回知识问答继续整理。",
@@ -1273,6 +1296,9 @@ function App({ initial }: { initial: Data }) {
                       <b>{d.notes.filter((n) => n.day === today).length}</b>
                     </div>
                   </div>
+                  {!!reviewCards.length&&<button className="mr-today" onClick={()=>openRecall({noteId:"",create:false})}>
+                    <BookOpen/>记忆卡复习 <b>{due?"今日到期 "+due+" 张":"今日已完成"}</b>
+                  </button>}
                   {!!d.study?.minutes && (
                     <TodayGoal
                       minutes={d.study.minutes}
@@ -1422,6 +1448,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              due={due} recall={(noteId,create)=>openRecall({noteId,create})}
               shelf={d.noteShelf??emptyShelf}
               changeShelf={(action,id)=>{
                 const old=ref.current.noteShelf??emptyShelf;
@@ -1682,6 +1709,8 @@ function App({ initial }: { initial: Data }) {
           </form>
         </WindowCard>
       )}
+      {recall&&<RecallDialog {...recall} cards={reviewCards} day={today} notes={d.notes} token={key}
+        write={writeCards} saveNote={restoreNote} close={()=>openRecall(undefined)}/>}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
           syncEnabled={github.sync?.enabled}

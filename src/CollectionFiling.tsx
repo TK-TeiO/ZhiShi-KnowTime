@@ -22,7 +22,7 @@ export async function classify(input:Intake,service:ServiceConfig,token:string,c
   return withFiling(input,reply);
 }
 
-export async function askNote(prompt:string,service:ServiceConfig,token:string,controller:AbortController){
+export async function askNote(prompt:string,service:ServiceConfig,token:string,controller:AbortController,image=""){
   const progress=native ? new Channel<unknown>() : undefined;
   if(progress) progress.onmessage=()=>{};
   const {signal}=controller;
@@ -36,7 +36,7 @@ export async function askNote(prompt:string,service:ServiceConfig,token:string,c
   const timer=window.setTimeout(()=>controller.abort(),90000);
   try {
     const reply=await Promise.race([
-      call<string>("ask",{...serviceArgs("chat",service,token),prompt,image:"",
+      call<string>("ask",{...serviceArgs("chat",service,token),prompt,image,
         ...(progress ? {progress} : {signal,receive:()=>{}})}),
       stopped,
     ]);
