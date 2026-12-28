@@ -1,6 +1,7 @@
 import {EditHistory,useNoteSession,type WriteNote,type LeaveNote} from "./useNoteSession";
 import {Undo2,Redo2} from "lucide-react";
 import { FreeBoard } from "./FreeBoard";
+import { lastBoardView } from "./BoardNavigation";
 import { hasWriting, type Camera } from "./noteBoard";
 import { PanelsTopLeft } from "lucide-react";
 import { RefileExcerpt, type FilingService } from "./CollectionFiling";
@@ -261,8 +262,9 @@ function ReaderView({
   const auto=!!inline&&!imported;
   const [permanentId]=useState(()=>note.id||uid());
   const [originalText]=useState(note.text);
-  const camera = useRef<Camera | undefined>(undefined);
-  const sourceTop = useRef(doc.board?.scroll??0);
+  const [lastView]=useState(()=>auto&&!query?lastBoardView(note.id):undefined);
+  const camera = useRef<Camera | undefined>(lastView?.view);
+  const sourceTop = useRef(lastView?.scroll??doc.board?.scroll??0);
   const [canvas, setCanvasView] = useState(!!inline && visit.page === undefined &&
     (!note.id && !imported || !!doc.board || !!doc.localOnly) && index < 0);
   const onBoard = canvas && !panel;
@@ -751,6 +753,7 @@ function ReaderView({
         )}
       </div>
       {onBoard ? <FreeBoard board={doc.board} camera={camera} sourceTop={sourceTop} find={query} title={doc.title}
+        cacheId={auto&&(note.id||text.trim()||hasWriting(doc.board))?permanentId:undefined}
         rename={title=>setDoc(old=>({...old,title}))} text={text} pages={doc.pages}
         layout={doc.layout} assets={assets} hidden={hidden} busy={setLoadingImage}
         open={jump} change={board=>setDoc(old=>({...old,board}))}/> :

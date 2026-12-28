@@ -3917,3 +3917,119 @@ test("选中转义字符和实体后只改命中处，替换内容按纯文本�
   assert.equal(changeProse(raw,undefined,[pick],{replace:"[词]|$"}).text,"前\\[词\\]\\|\\$后");
   assert.equal(changeProse(raw,undefined,[pick],"mark").text,"前<mark>\\*部&amp;</mark>后");
 });
+
+import * as boardOps from "./src/boardActions.ts";
+import * as boardModel from "./src/noteBoard.ts";
+
+function canvasSample(){
+  const card=(id,x,y,w,h)=>({id,x,y,w,h,text:id,color:"jade"});
+  return {...boardModel.emptyBoard(),
+    cards:[card("a",0,0,200,150),card("b",400,100,160,110),card("c",800,-50,210,190)],
+    lines:[{id:"link",kind:"arrow",color:"blue",from:{target:"a",x:1,y:.4},to:{target:"b",x:0,y:.5}},
+      {id:"ink",kind:"pen",color:"rose",points:[{x:-100,y:400},{x:800,y:400}]}]};
+}
+
+test("框选按实际线段命中，支持逆向拖动与追加，不会选走原文卡",()=>{
+  const b=canvasSample();
+  const rect=boardOps.boxFrom({x:250,y:160},{x:-10,y:-10});
+  assert.deepEqual([...boardOps.marquee(b,rect)],["a","link"]);
+  assert.deepEqual([...boardOps.marquee(b,{x:220,y:140,w:3,h:3})],[]);
+  const hit=boardOps.marquee(b,{x:340,y:398,w:2,h:4},[],new Set(["c","source"]));
+  assert.deepEqual([...hit],["c","ink"]);
+});
+
+test("画布六向对齐，整组按边界移动，锚点只随卡片移动一次",()=>{
+  const b=canvasSample(),pair=new Set(["a","b"]);
+  const expected=[[0,0],[180,200],[360,400],[0,0],[30,50],[60,100]];
+  boardOps.alignment.forEach((how,i)=>{
+    const moved=boardOps.alignItems(b,pair,how);
+    assert.deepEqual(moved.cards.slice(0,2).map(c=>i<3?c.x:c.y),expected[i]);
+  });
+  const grouped=boardOps.setGroup(b,pair,true);
+  assert.deepEqual([...boardOps.pick(grouped,new Set(),"b",false)],["a","b"]);
+  assert.deepEqual([...boardOps.pick(grouped,pair,"a",true)],[]);
+  const right=boardOps.alignItems(grouped,new Set(["a","b","c"]),"right");
+  assert.deepEqual(right.cards.map(c=>c.x),[450,850,800]);
+  const moved=boardOps.moveItems(grouped,new Set(["a","b","link"]),{x:34,y:21});
+  assert.deepEqual(boardModel.resolveAnchor(moved.lines[0].from,moved),{x:234,y:81});
+  assert.equal(grouped.cards[0].x,0);
+});
+
+test("锁定保护移动、换色、删除和相连箭头，解锁后可以整组操作",()=>{
+  const b=canvasSample(),pair=new Set(["a","b"]);
+  const pinned=boardOps.setLock(b,pair,true);
+  assert.equal(boardOps.moveItems(pinned,pair,{x:10,y:10}),pinned);
+  assert.equal(boardOps.tintItems(pinned,pair,"rose"),pinned);
+  assert.equal(boardOps.removeItems(pinned,pair),pinned);
+  const wire=boardOps.setLock(b,new Set(["link"]),true);
+  assert.equal(boardOps.removeItems(wire,pair),wire);
+  const source=new Set(["source"]);
+  const fixed=boardOps.setLock(b,source,true);
+  assert.equal(boardOps.moveItems(fixed,source,{x:25,y:16}),fixed);
+  const removed=boardOps.removeItems(boardOps.setLock(pinned,pair,false),pair);
+  assert.deepEqual(removed.cards.map(c=>c.id),["c"]);
+  assert.deepEqual(removed.lines.map(l=>l.id),["ink"]);
+});
+
+test("复制重建群组和内部连线，删除原卡再粘贴不留下无效引用",()=>{
+  const pair=new Set(["a","b"]),d={x:23,y:17};
+  const b=boardOps.setGroup(canvasSample(),pair,true);
+  const {board:copy,ids}=boardOps.duplicateItems(b,b,pair,d);
+  assert.equal(ids.size,3);
+  assert.notEqual(copy.cards[3].group,b.cards[0].group);
+  assert.equal(copy.cards[3].group,copy.cards[4].group);
+  assert.equal(copy.lines[2].from.target,copy.cards[3].id);
+  assert.equal(copy.lines[2].to.target,copy.cards[4].id);
+  const raw=canvasSample();
+  const deleted=boardOps.removeItems(raw,new Set(["b"]));
+  const pasted=boardOps.duplicateItems(deleted,raw,new Set(["a","link"]),d).board;
+  assert.deepEqual(pasted.lines.at(-1).to,{x:423,y:172});
+  assert.doesNotThrow(()=>boardModel.readBoard(pasted,()=>{}));
+  assert.equal(boardOps.duplicateItems({...b,cards:Array(boardModel.limits.cards).fill(b.cards[0])},b,pair,d),undefined);
+});
+
+test("橡皮检测快速滑过的路径，锁定笔迹和箭头保留，不碰到时不产生修改",()=>{
+  const b=canvasSample(),start={x:300,y:10},end={x:300,y:580};
+  b.lines.push({...b.lines[1],id:"kept",locked:true});
+  const wiped=boardOps.eraseInk(b,start,end,6);
+  assert.deepEqual(wiped.lines.map(l=>l.id),["link","kept"]);
+  assert.equal(boardOps.eraseInk(b,start,start,10),b);
+  assert.equal(boardOps.eraseInk(b,{x:6,y:403},{x:6,y:403},4).lines.length,2);
+  assert.equal(b.lines.length,3);
+});
+
+test("段落连线跟随重排和滚动，原段落缺失时退回位置锚点",()=>{
+  const b={...boardModel.emptyBoard(),scroll:100};
+  const q={page:0,key:"same-text",at:1,count:3,x:22,y:290,w:300,h:40};
+  const p=boardModel.anchor({x:b.source.x+97,y:b.source.y+210},b,true,[q]);
+  assert.deepEqual(p.paragraph,{page:0,key:q.key,at:1,count:3,x:.25,y:.5});
+  const next={...q,x:40,y:410,w:240,h:70,at:2,count:4};
+  const moved=boardModel.resolveAnchor(p,{...b,scroll:120},[{...next,page:1},next]);
+  assert.deepEqual(moved,{x:b.source.x+100,y:b.source.y+325});
+  assert.deepEqual(boardModel.resolveAnchor(p,b,[]),{x:b.source.x+97,y:b.source.y+210});
+  assert.equal(boardModel.paragraphFor(p,[next,{...next,at:3}]),undefined);
+});
+
+test("新版画布 v5 往返保留组合、锁定和段落定位，旧稿无新增字段也能打开",()=>{
+  const entry=mapEntry("local","画布示例");
+  const pair=new Set(["a","b"]);
+  const b=boardOps.setLock(boardOps.setGroup(canvasSample(),pair,true),pair,true);
+  b.sourceLocked=true;
+  b.lines[0].from={x:.5,y:.4,target:"source",contentY:180,
+    paragraph:{page:-1,at:0,count:1,key:"body",x:.4,y:.2}};
+  entry.document.board=b;
+  const raw=encodeNote(entry);
+  assert.equal(JSON.parse(raw).version,5);
+  assert.deepEqual(decodeNote(raw,entry.day).document.board,b);
+  for(const corrupt of [
+    board=>board.cards[0].locked="true",board=>board.cards[0].group="../invalid",
+    board=>board.lines[0].from.paragraph.x=2,board=>board.lines[0].from.paragraph.at=5,
+    board=>board.lines[0].from.paragraph.page=0.1,board=>board.sourceLocked=1,
+    board=>board.lines[0].from.target="b"
+  ]){
+    const invalid=JSON.parse(raw);corrupt(invalid.board);
+    assert.throws(()=>decodeNote(JSON.stringify(invalid),entry.day));
+  }
+  entry.document.board=canvasSample();
+  assert.deepEqual(decodeNote(encodeNote(entry),entry.day).document.board,entry.document.board);
+});

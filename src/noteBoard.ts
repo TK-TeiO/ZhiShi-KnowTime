@@ -4,12 +4,15 @@ export type XY = { x: number; y: number };
 export type Camera = XY & { zoom: number };
 export type Box = XY & { w: number; h: number };
 export type Tone = "jade" | "blue" | "amber" | "rose";
-export type Card = Box & { id: string; color: Tone; text: string; image?: string };
-export type Anchor = XY & { target?: string; contentY?: number };
-export type Line =
-  | { id: string; color: Tone; kind: "arrow"; from: Anchor; to: Anchor }
-  | { id: string; color: Tone; kind: "pen"; points: XY[] };
-export type Board = { source: Box; cards: Card[]; lines: Line[]; view?: Camera; scroll?: number; expanded?: boolean };
+type Item = { id:string; color:Tone; group?:string; locked?:boolean };
+export type Card = Box & Item & { text: string; image?: string };
+type ParagraphKey = { page:number; key:string; at:number; count:number };
+export type Paragraph = Box & ParagraphKey;
+export type Anchor = XY & { target?: string; contentY?: number; paragraph?: ParagraphKey & XY };
+export type Line = Item & (
+  | { kind: "arrow"; from: Anchor; to: Anchor }
+  | { kind: "pen"; points: XY[] });
+export type Board = { source: Box; cards: Card[]; lines: Line[]; view?: Camera; scroll?: number; expanded?: boolean; sourceLocked?:boolean };
 export const colors: Tone[] = ["jade","blue","amber","rose"];
 export const origin: Camera = { x: 0, y: 0, zoom: 1 };
 export const limits = { cards: 360, lines: 1200, points: 3000, text: 24000 };
@@ -30,17 +33,41 @@ export function zoomHere(view:Camera, offset:XY, target:number, minimum=.1):Came
   const p=world(view,offset), zoom=clamp(target,minimum,3);
   return {x:p.x-offset.x/zoom, y:p.y-offset.y/zoom, zoom};
 }
-export function anchor(point:XY, b:Board, source:boolean):Anchor {
+export function anchor(point:XY, b:Board, source:boolean, paragraphs:Paragraph[]=[]):Anchor {
   for(let i=b.cards.length-1;i>=(source ? -1:0);i--){
     const r=i<0 ? b.source : b.cards[i];
     const x=(point.x-r.x)/r.w, y=(point.y-r.y)/r.h;
-    if(x>=0&&x<=1&&y>=0&&y<=1) return i<0 ? {target:"source",x,y,...(point.y-r.y>=40 ? {contentY:point.y-r.y+(b.scroll??0)} : {})} : {target:b.cards[i].id,x,y};
+    if(x<0||x>1||y<0||y>1)continue;
+    if(i>=0)return {target:b.cards[i].id,x,y};
+    const p:Anchor={target:"source",x,y};
+    if(point.y-r.y>=40){
+      const left=point.x-r.x,top=point.y-r.y+(b.scroll??0);
+      p.contentY=top;
+      const block=paragraphs.find(q=>left>=q.x && left<=q.x+q.w && top>=q.y && top<=q.y+q.h);
+      if(block){
+        const {page,key,at,count}=block;
+        p.paragraph={page,key,at,count,x:(left-block.x)/block.w,y:(top-block.y)/block.h};
+      }
+    }
+    return p;
   }
   return point;
 }
-export function resolveAnchor(p:Anchor,b:Board):XY {
+export function paragraphFor(p:Anchor,paragraphs:Paragraph[]){
+  const ref=p.paragraph;
+  if(!ref)return;
+  const matches=paragraphs.filter(q=>q.page===ref.page&&q.key===ref.key);
+  if(matches.length===1)return matches[0];
+  return matches.find(q=>q.at===ref.at&&q.count===ref.count);
+}
+export function resolveAnchor(p:Anchor,b:Board,paragraphs:Paragraph[]=[]):XY {
   const r=p.target==="source" ? b.source : b.cards.find(c=>c.id===p.target);
   if(!r)return {x:p.x,y:p.y};
+  const q=paragraphFor(p,paragraphs);
+  if(q && p.paragraph && p.target==="source"){
+    return {x:r.x+clamp(q.x+q.w*p.paragraph.x,2,r.w-2),
+      y:r.y+clamp(q.y+q.h*p.paragraph.y-(b.scroll??0),40,r.h-2)};
+  }
   const dy=p.target==="source"&&p.contentY!==undefined ? clamp(p.contentY-(b.scroll??0),40,r.h-2) : r.h*p.y;
   return {x:r.x+r.w*p.x,y:r.y+dy};
 }
@@ -49,7 +76,7 @@ export function erase(b:Board,id:string):Board {
   return {...b,cards:b.cards.filter(c=>c.id!==id),lines:b.lines.filter(l=>l.id!==id &&
     (l.kind!=="arrow" || (l.from.target!==id && l.to.target!==id)))};
 }
-export function frameAll(b:Board, source:boolean, w:number,h:number):Camera {
+export function frameAll(b:Board, source:boolean, w:number,h:number,paragraphs:Paragraph[]=[]):Camera {
   let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
   function add(p:XY){
     left=Math.min(left,p.x);right=Math.max(right,p.x);
@@ -60,7 +87,7 @@ export function frameAll(b:Board, source:boolean, w:number,h:number):Camera {
   }
   for(const l of b.lines){
     if(l.kind==="pen")l.points.forEach(add);
-    else {add(resolveAnchor(l.from,b));add(resolveAnchor(l.to,b))}
+    else {add(resolveAnchor(l.from,b,paragraphs));add(resolveAnchor(l.to,b,paragraphs))}
   }
   if(!Number.isFinite(left))return origin;
   return {x:(left+right)/2,y:(top+bottom)/2,zoom:clamp(Math.min(
@@ -84,7 +111,10 @@ export function readBoard(value:unknown, validateImage:(s:string)=>void):Board {
     ok(typeof id==="string" && /^[\w-]{1,72}$/.test(id) && !ids.has(id));
     ids.add(id);
     ok(colors.includes(c.color as Tone));
-    return {id,color:c.color as Tone};
+    const item:Item={id,color:c.color as Tone};
+    if(c.group!==undefined){ok(typeof c.group==="string"&&/^[\w-]{1,72}$/.test(c.group));item.group=c.group}
+    if(c.locked!==undefined){ok(typeof c.locked==="boolean");item.locked=c.locked}
+    return item;
   }
   const v=obj(value);
   ok(Array.isArray(v.cards)&&v.cards.length<=limits.cards && Array.isArray(v.lines)&&v.lines.length<=limits.lines);
@@ -96,12 +126,20 @@ export function readBoard(value:unknown, validateImage:(s:string)=>void):Board {
     return card;
   });
   const targets=new Set(ids);
-  function endpoint(v:unknown){
+  function endpoint(v:unknown):Anchor{
     const p=obj(v);
-    if(p.target===undefined)return xy(p);
+    if(p.target===undefined){ok(p.paragraph===undefined);return xy(p)}
     ok(typeof p.target==="string"&&targets.has(p.target));
-    return {target:p.target,x:num(p.x,0,1),y:num(p.y,0,1),
+    const result:Anchor={target:p.target,x:num(p.x,0,1),y:num(p.y,0,1),
       ...(p.target==="source"&&p.contentY!==undefined?{contentY:num(p.contentY,0)}:{})};
+    if(p.paragraph!==undefined){
+      const q=obj(p.paragraph);
+      ok(result.contentY!==undefined&&typeof q.key==="string"&&/^[\w-]{1,72}$/.test(q.key));
+      const page=num(q.page,-1,2047),count=num(q.count,1,2000000),at=num(q.at,0,count-1);
+      ok([page,count,at].every(Number.isInteger));
+      result.paragraph={page,count,at,key:q.key,x:num(q.x,0,1),y:num(q.y,0,1)};
+    }
+    return result;
   }
   const lines:Line[]=v.lines.map(value=>{
     const l=obj(value), base=common(l);
@@ -110,6 +148,7 @@ export function readBoard(value:unknown, validateImage:(s:string)=>void):Board {
     return {...base,kind:"pen",points:l.points.map(xy)};
   });
   const b:Board={source:box(v.source),cards,lines};
+  if(v.sourceLocked!==undefined){ok(typeof v.sourceLocked==="boolean");b.sourceLocked=v.sourceLocked}
   if(v.expanded===true)b.expanded=true;
   if(v.scroll!==undefined)b.scroll=num(v.scroll,0);
   if(v.view!==undefined)b.view={...xy(v.view),zoom:num(obj(v.view).zoom,0.1,3)};
