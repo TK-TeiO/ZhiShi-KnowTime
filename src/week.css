@@ -911,7 +911,9 @@
 .wk .wk-card svg.wk-cycle {width:13px;height:13px;margin-right:4px;vertical-align:-2px;color:var(--green)}
 .wk-dialog {max-height:92dvh;overflow:auto}
 .wk-dialog form {gap:12px}
-.wk-scope,.wk-library[open] {display:flex;flex-direction:column;gap:10px}
+.wk-scope summary {color:var(--muted);font-size:13px;cursor:pointer}
+.wk-scope[open] .wk-options {margin:8px 0}
+.wk-library[open] {display:flex;flex-direction:column;gap:10px}
 .wk-options {display:flex;gap:4px;padding:4px;border-radius:11px;background:var(--paper)}
 .wk-options button {flex:1;font-size:13px;padding:8px 4px;justify-content:center}
 .wk .wk-options button[aria-pressed=true] {background:var(--green);color:white}
@@ -928,4 +930,3 @@
 .wk-lines b {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .zs-version .row {flex-wrap:wrap;gap:12px}
 .zs-version .row>svg {color:var(--green)}
-.wk .wk-dropmode {width:100%;font-size:13px;color:var(--green);margin:6px 0 10px;padding:7px 5px;background:var(--mint);cursor:pointer}

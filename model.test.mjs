@@ -3709,17 +3709,17 @@ test("周历跨年、跳周、独立提醒标识和仅本次",()=>{
 test("修改和删除单周例外，再分割后续系列并整组移除",()=>{
   const {revise}=weeklyPlan;
   const before=wkDates([wkBase])[1];
-  let data=revise([wkBase],before,{...before,start:510},"one",false).rows;
+  let data=revise([wkBase],before,{...before,start:510},"one").rows;
   assert.deepEqual(wkDates(data).map(x=>x.start),[540,510,540,540,540]);
-  data=revise(data,wkDates(data)[1],null,"one",false).rows;
+  data=revise(data,wkDates(data)[1],null,"one").rows;
   assert.deepEqual(wkDates(data).map(x=>x.day),["2026-12-28","2027-01-11","2027-01-18","2027-01-25"]);
   const split=wkDates(data)[1];
-  data=revise(data,split,{...split,start:530},"future",false).rows;
+  data=revise(data,split,{...split,start:530},"future").rows;
   assert.deepEqual(wkDates(data).map(x=>x.start),[540,530,530,530]);
-  data=revise(data,wkDates(data)[2],null,"all",false).rows;
+  data=revise(data,wkDates(data)[2],null,"all").rows;
   assert.equal(wkDates(data).length,1);
-  assert.equal(wkDates(revise([wkBase],before,null,"future",false).rows).length,1);
-  const moved=revise([wkBase],before,{...before,day:"2027-01-05"},"all",false).rows;
+  assert.equal(wkDates(revise([wkBase],before,null,"future").rows).length,1);
+  const moved=revise([wkBase],before,{...before,day:"2027-01-05"},"all").rows;
   assert.equal(moved[0].day,"2026-12-29");
 });
 test("周历升级仅沿用近期，避免重复和覆盖手动安排",()=>{
@@ -3744,11 +3744,11 @@ test("周模板保留凌晨时段，重复套用去重，切换阶段不影响�
   assert.equal(entries.length,1);assert.equal(entries[0].offset,7);
   const t={id:"T",name:"模板",entries},tasks=new Set(["a"]);
   const single={...wkBase,id:"s",weekly:false,day:"2027-01-06"};
-  const result=applyWeek([wkBase,single],"2027-01-04",t,true,tasks,true);
+  const result=applyWeek([wkBase,single],"2027-01-04",t,tasks,true);
   assert.equal(result.count,1);assert.equal(result.stopped,1);
   assert.deepEqual(wkDates(result.rows).map(s=>s.day),["2026-12-28","2027-01-06","2027-01-11","2027-01-18","2027-01-25"]);
-  assert.equal(applyWeek(result.rows,"2027-01-04",t,true,tasks,false).count,0);
-  assert.equal(applyWeek([],"2027-01-04",t,false,tasks,false).rows[0].weekly,false);
+  assert.equal(applyWeek(result.rows,"2027-01-04",t,tasks,false).count,0);
+  assert.equal(applyWeek([],"2027-01-04",t,tasks,false).rows[0].weekly,true);
 });
 test("复盘逐周计算，历史实际计时不带入下一周",async()=>{
   const {planReport}=await import("./src/planReport.ts");
@@ -3756,4 +3756,30 @@ test("复盘逐周计算，历史实际计时不带入下一周",async()=>{
     [{task:"a",start:slotTime(wkBase.day,540),end:slotTime(wkBase.day,600)}],
     {from:wkBase.day,to:"2027-01-10"},slotTime("2027-01-12",0));
   assert.equal(data.plannedMs,7200000);assert.equal(data.matchedMs,3600000);assert.equal(data.missedCount,1);
+});
+
+test("拖动与缩放直接保存，跨周保留历史、任务、跳过日和后续单独调整",()=>{
+  const {dragTime}=weeklyPlan;
+  const empty={...wkBase,id:"",weekly:false};
+  const created=dragTime([],undefined,empty).rows;
+  assert.equal(created[0].weekly,true);
+  const source={...wkBase,skips:["2027-01-11","2027-01-18"]};
+  const custom={...wkBase,id:"other",weekly:false,parentId:"w",origin:"2027-01-11",day:"2027-01-11",start:300,end:360,task:"b"};
+  const rows=[source,custom];
+  const before=wkDates(rows)[1];
+  const moved=dragTime(rows,before,{...before,day:"2027-01-05",start:600,end:660,task:"changed"}).rows;
+  assert.deepEqual(wkDates(moved,source.day,"2027-01-26").map(s=>[s.day,s.start,s.task]),[
+    ["2026-12-28",540,"a"],["2027-01-05",600,"a"],["2027-01-11",300,"b"],["2027-01-26",600,"a"]]);
+  const item=wkDates(moved)[1];
+  const resized=dragTime(moved,item,{...item,end:720}).rows;
+  assert.equal(wkDates(resized,"2027-01-26","2027-01-26")[0].end,720);
+  assert.equal(dragTime(moved,item,item).rows,moved);
+});
+test("旧单次拖动不改变类型，未来冲突拒绝整次改动",()=>{
+  const single={...wkBase,weekly:false,id:"old",day:"2027-02-01",start:630,end:700};
+  const rows=[wkBase,single],before=wkDates(rows)[1];
+  const result=weeklyPlan.dragTime(rows,before,{...before,end:660});
+  assert.match(result.error,/2027-02-01/);assert.equal(result.rows,rows);
+  const shifted=weeklyPlan.dragTime(rows,single,{...single,end:740}).rows;
+  assert.deepEqual(shifted,[wkBase,{...single,end:740}]);
 });

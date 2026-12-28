@@ -1,14 +1,14 @@
 import { useState, useRef, useEffect, useMemo } from "react";
-import { CalendarDays, Plus, Trash2, X, Repeat2 } from "lucide-react";
+import { Plus, Trash2, X } from "lucide-react";
 import { uid, type Data } from "./model";
 import { applyWeek, capture, type Scope } from "./weekly";
 import { type Slot } from "./schedule";
 import { ask } from "./PromptHost";
 
-export const scopeText={one:"仅本次",future:"本次及以后",all:"全部安排"};
+export const scopeText={one:"本周",future:"本周及以后",all:"所有周"};
 export function ScopePicker({value,choose}:{value:Scope;choose:(s:Scope)=>void}){
-  return <div className="wk-scope">
-    <small>修改或删除范围</small>
+  return <details className="wk-scope">
+    <summary>修改或删除范围 · {scopeText[value]}</summary>
     <div className="wk-options" role="group" aria-label="修改或删除范围">
       {(["one","future","all"] as const).map(k=><button key={k} type="button" aria-pressed={value===k}
         onClick={()=>choose(k)}>{scopeText[k]}</button>)}
@@ -16,14 +16,7 @@ export function ScopePicker({value,choose}:{value:Scope;choose:(s:Scope)=>void})
     <small>{value==="one"?"只影响这一次，其他周保持原样。":value==="future"?
       "从本次起统一调整，之前的周不变。":"包括此系列过去的安排，不改变实际计时。"}
       {value!=="one"&&" 将覆盖范围内单独改过的时间，已跳过的日期保留。"}</small>
-  </div>
-}
-
-export function RepeatPicker({value,choose}:{value:boolean;choose:(s:boolean)=>void}){
-  return <div className="wk-options" role="group" aria-label="重复方式">
-    <button type="button" aria-pressed={value} onClick={()=>choose(true)}><Repeat2/>每周重复</button>
-    <button type="button" aria-pressed={!value} onClick={()=>choose(false)}><CalendarDays/>仅本次</button>
-  </div>
+  </details>
 }
 
 export function WeekTemplates({d,patch,first,planned,close,done}:{
@@ -34,11 +27,11 @@ export function WeekTemplates({d,patch,first,planned,close,done}:{
   const library=d.weekTemplates??[];
   const [title,name]=useState("");
   const [id,pick]=useState(library[0]?.id??"");
-  const [weekly,repeat]=useState(true),[replace,switchTo]=useState(false);
+  const [replace,switchTo]=useState(false);
   const selected=library.find(t=>t.id===id);
   const entries=capture(first,planned);
-  const preview=useMemo(()=>selected?applyWeek(d.schedule??[],first,selected,weekly,
-    new Set(d.items.map(i=>i.id)),weekly&&replace):undefined,[d.schedule,d.items,first,selected,weekly,replace]);
+  const preview=useMemo(()=>selected?applyWeek(d.schedule??[],first,selected,
+    new Set(d.items.map(i=>i.id)),replace):undefined,[d.schedule,d.items,first,selected,replace]);
   const duplicate=library.some(t=>t.name===title.trim());
   const weekday=(s:typeof entries[number])=>"周"+"一二三四五六日"[(s.offset-(s.start<240?1:0)+7)%7];
   const time=(m:number)=>String(Math.floor(m/60)%24).padStart(2,"0")+":"+String(m%60).padStart(2,"0");
@@ -72,9 +65,8 @@ export function WeekTemplates({d,patch,first,planned,close,done}:{
           <b>{d.items.find(t=>t.id===s.task)?.name||"任务已移除"}</b>
           {!!preview.issues[i]&&<small className="danger">{preview.issues[i]==="任务已移除"?"跳过":preview.issues[i]+" 冲突"}</small>}
         </div>)}</div>
-        <RepeatPicker value={weekly} choose={v=>{repeat(v);switchTo(false)}}/>
-        {weekly&&<label className="wk-next"><input type="checkbox" checked={replace}
-          onChange={e=>switchTo(e.target.checked)}/>从本周起替换原有的每周安排</label>}
+        <label className="wk-next"><input type="checkbox" checked={replace}
+          onChange={e=>switchTo(e.target.checked)}/>从本周起替换原有的每周安排</label>
         <small role="status">可加入 {preview.count} 项 · 跳过 {preview.rejected.length} 项
 
           {preview.stopped>0&&" · 将停止 "+preview.stopped+" 项原有重复安排，保留单次安排。"}</small>

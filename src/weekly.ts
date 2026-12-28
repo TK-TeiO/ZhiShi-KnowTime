@@ -65,7 +65,28 @@ export function upgrade(rows:Slot[],first:string){
   }
   return copy;
 }
-export function revise(rows:Slot[],before:Slot|undefined,next:Slot|null,scope:Scope,weekly:boolean){
+// Drag changes only the time fields. Preserve legacy one-off rows and
+// any explicit exceptions already scheduled for later weeks.
+export function dragTime(rows:Slot[],before:Slot|undefined,drop:Slot){
+  if(!before){
+    if(drop.id)return {rows,error:"原安排已变化，请重新拖动。"};
+    return revise(rows,undefined,drop,"future");
+  }
+  const {day,start,end}=drop;
+  if(before.day===day&&before.start===start&&before.end===end)return {rows,error:""};
+  const old=rows.find(r=>r.id===before.id);
+  if(old){
+    const next={...old,day,start,end};
+    const when=collision(next,rows.filter(r=>r!==old));
+    return when?{rows,error:conflictText(when)}:{rows:rows.map(r=>r===old?next:r),error:""};
+  }
+  if(!before.origin||!rows.some(r=>r.weekly&&r.id===before.parentId))
+    return {rows,error:"原安排已变化，请重新拖动。"};
+  return revise(rows,before,{...before,day,start,end},"future",true);
+}
+
+const conflictText=(when:string)=>when+" 已有安排，原时间保持不变。";
+export function revise(rows:Slot[],before:Slot|undefined,next:Slot|null,scope:Scope,keepExceptions=false){
   const series=before?.parentId?rows.find(s=>s.id===before.parentId&&s.weekly):undefined;
   const original=before?.origin;
   let keep=rows.slice();
@@ -82,19 +103,23 @@ export function revise(rows:Slot[],before:Slot|undefined,next:Slot|null,scope:Sc
       if(split)keep.push({...series,until:plus(cut,-1),skips:series.skips?.filter(d=>d<cut)});
       if(next){
         const delta=ordinal(next.day)-ordinal(original);
-        const removed=new Set(rows.filter(s=>s.parentId===series.id).map(s=>s.origin));
+        const overrides=rows.filter(s=>s.parentId===series.id&&s.origin&&s.origin>=cut);
+        const removed=new Set(keepExceptions?[]:overrides.map(s=>s.origin));
         const skips=series.skips?.filter(d=>d>=cut&&!removed.has(d)).map(d=>plus(d,delta));
         add={...base(next,split?makeId():series.id),weekly:true,day:plus(cut,delta),skips,
           until:series.until?plus(series.until,delta):undefined};
+        if(keepExceptions){
+          for(const item of overrides)keep.push({...item,parentId:add.id,origin:plus(item.origin!,delta)});
+        }
       }
     }
   }else{
     if(before)keep=keep.filter(s=>s.id!==before.id);
-    if(next)add={...base(next,before?.id||makeId()),weekly};
+    if(next)add={...base(next,before?.id||makeId()),weekly:!before};
   }
   if(add){
     const when=collision(add,keep);
-    if(when)return {error:when+" 已有安排，请调整时间或选择仅本次。",rows};
+    if(when)return {error:conflictText(when),rows};
     keep.push(add);
   }
   return {error:"",rows:keep};
@@ -106,7 +131,7 @@ export function capture(first:string,slots:Slot[]):Template["entries"]{
     return offset*1440+start>=240&&offset*1440+start<7*1440+240?[{offset,task,start,end}]:[];
   });
 }
-export function applyWeek(rows:Slot[],first:string,template:Template,weekly:boolean,tasks:Set<string>,replace:boolean){
+export function applyWeek(rows:Slot[],first:string,template:Template,tasks:Set<string>,replace:boolean){
   let result=rows.slice();
   const boundary=(s:Slot)=>plus(first,s.start<240?1:0);
   // Stop active patterns at this week's 04:00 boundary. Preserve past weeks,
@@ -127,7 +152,7 @@ export function applyWeek(rows:Slot[],first:string,template:Template,weekly:bool
   const rejected:string[]=[];
   const issues:string[]=[];
   for(const t of template.entries){
-    const s={id:makeId(),task:t.task,day:plus(first,t.offset),start:t.start,end:t.end,weekly};
+    const s={id:makeId(),task:t.task,day:plus(first,t.offset),start:t.start,end:t.end,weekly:true};
     const problem=tasks.has(s.task)?collision(s,result):"任务已移除";
     issues.push(problem);
     if(problem)rejected.push(problem);

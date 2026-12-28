@@ -28,8 +28,6 @@ export function useScheduleDrag(
   step: Step,
   slots: Slot[],
   save: (s: Slot) => void,
-  edit: (s: Slot) => void,
-  needsTask: boolean,
 ) {
   const viewport = useRef<HTMLElement>(null);
   const tracks = useRef<HTMLDivElement>(null);
@@ -165,8 +163,7 @@ export function useScheduleDrag(
       setMessage("与已有安排重叠，本次拖动未保存。");
       return;
     }
-    if (g.kind === "draw" && needsTask) edit(hit.slot);
-    else save(hit.slot);
+    save(hit.slot);
   }
   return {
     viewport,
