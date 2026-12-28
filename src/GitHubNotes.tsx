@@ -9,6 +9,7 @@ import type { Binding, Collision, Decision } from "./librarySync";
 import { importCode, newCode, unseal } from "./syncVault";
 import { readLibrary } from "./librarySync";
 import { transfer } from "./libraryTransfer";
+import { noteChangeStatus } from "./noteRecovery";
 import "./githubNotes.css";
 
 const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -36,6 +37,14 @@ export function useGitHubNotes(
   const editor=useRef(editing);editor.current=editing;
   const currentTraits=useRef(traits);currentTraits.current=traits;
   const [lastCheck,checked]=useState(0);
+  const [online,setOnline]=useState(navigator.onLine);
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    window.addEventListener("offline",update);
+    window.addEventListener("online",update);
+    return ()=>{window.removeEventListener("offline",update);window.removeEventListener("online",update)};
+  },[]);
+  const noteStatus=noteChangeStatus(vault,online);
   const sync=vault?{...vault,enabled:!!vault.allContent&&vault.enabled}:old?{...old,enabled:false}:undefined;
   useEffect(()=>{
     if(clean.current&&(clean.current.data!==d||clean.current.pet!==pet.book||clean.current.traits!==traits.syncData))clean.current=undefined;
@@ -85,13 +94,14 @@ export function useGitHubNotes(
       const {uploaded:up,downloaded:down,merged,base,sha,generation,legacyCopies}=result;
       const text=result.restored?"已从仓库恢复 "+merged.data.notes.length+" 篇笔记和手记、"+merged.data.logs.length+" 段专注等资料":
         "已同步 · 上传 "+up+" 条，接收 "+down+" 条"+
-        (legacyCopies?"，保留 "+legacyCopies+" 个旧笔记冲突副本":"");
+        (legacyCopies?"，保留 "+legacyCopies+" 个旧笔记冲突副本":"")+
+        (result.copies?"，保留 "+result.copies+" 个笔记冲突副本":"");
       const last=Date.now();
-      if(up||down||sha!==state.sha||!state.last){
+      if(up||down||sha!==state.sha||!state.last||state.notesPending){
         if(different(traitsState,merged.traits))currentTraits.current.applySync(merged.traits);
         if(different(petState.book,merged.pet))changeBook(()=>merged.pet);
-        patch({...merged.data,github:undefined,librarySync:{...state,sha,generation,base,last,result:text}});
-        if(down)update(v=>v+1);
+        patch({...merged.data,github:undefined,librarySync:{...state,sha,generation,base,last,result:text,notesPending:undefined}});
+        if(down||result.copies)update(v=>v+1);
         await ready();
         if(traitWrites.blocked||petWrites.blocked)throw Error("私有记录保存失败。请重新打开知时后核对，两端变更可能未完整保存。");
       }
@@ -148,7 +158,7 @@ export function useGitHubNotes(
     if(!result.ok)showPanel(true);
     return result.text;
   }
-  return {sync,vault,status,command,panel,showPanel,clashes,error,busy,run,configure,lastCheck,old,
+  return {sync,vault,status,noteStatus,command,panel,showPanel,clashes,error,busy,run,configure,lastCheck,old,
     refresh};
 }
 function different(a:unknown,b:unknown){return JSON.stringify(a)!==JSON.stringify(b);}
@@ -157,7 +167,7 @@ type Controls=ReturnType<typeof useGitHubNotes>;
 export function GitHubNotes({controls:c,count}:{controls:Controls;count:number}){
   return <button className="gh-entry" title={count+" 篇可同步笔记 · "+c.status} onClick={()=>c.showPanel(true)}>
     <Github/> GitHub
-    <span data-warn={!!c.error}>{c.busy?"同步中":c.error?"请检查":c.sync?.enabled?"已加密":c.status}</span>
+    <span data-warn={!!c.error||!!c.noteStatus}>{c.busy?"同步中":c.clashes.length?"核对冲突":c.noteStatus|| (c.error?"请检查":c.sync?.enabled?"已加密":c.status)}</span>
   </button>;
 }
 export function LibraryPanel({controls:c}:{controls:Controls}){
@@ -269,6 +279,7 @@ function SyncDialog({c}:{c:Controls}){
             {checking?"正在核对…":v?"重新解锁":preview?.library?"恢复并开启同步":"开启加密同步"}</button></footer>
       </>:<>
         <b role="status" className={c.error||!v.allContent?"gh-warn":""}>{c.error||!v.allContent?<CloudAlert/>:c.busy?<RefreshCw/>:<Check/>}{c.status}</b>
+        {c.noteStatus&&<p>{c.noteStatus}。本机草稿、历史版本和回收站不会上传。</p>}
         {!v.allContent?<div className="gh-warn">
           <b>升级到全部笔记同步</b>
           <p>旧版「仅本机」笔记也会加密上传，包括摘录、图片、已存官网对话和批注。删除也会同步。请先将其他电脑升级到 0.27 或更新版本。确认前不会同步。</p>
@@ -281,7 +292,12 @@ function SyncDialog({c}:{c:Controls}){
         {!!c.clashes.length&&<section className="sync-conflict">
           {question?<>
             <b>{question.label} · 两边都改过</b>
-            <p>选一份保留，另一份会被替换。核对完所有冲突后才会提交。</p>
+            <p>{question.key.startsWith("note/")?"可保留冲突副本，或选择一端覆盖另一端。":"选一份保留，另一份会被替换。"}核对完所有冲突后才会提交。</p>
+            {question.key.startsWith("note/")&&<button disabled={busy}
+              onClick={()=>choose({...choices,[question.key]:{local:question.local,other:question.other,keep:"both"}})}>
+              <strong>两份都保留</strong>
+              <span>{question.local==="-"||question.other==="-"?"原编号保留删除状态，修改稿另存为冲突副本并同步。":"原编号保留仓库稿，另存本机冲突副本并同步。"}</span>
+            </button>}
             {(["local","other"] as const).map(keep=><button key={keep} disabled={busy}
               onClick={()=>choose({...choices,[question.key]:{local:question.local,other:question.other,keep}})}>
               <strong>{keep==="local"?"保留本机":"保留仓库"}</strong>

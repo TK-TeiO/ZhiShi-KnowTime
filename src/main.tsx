@@ -160,11 +160,13 @@ const fullDay = (d: string) =>
     weekday: "long",
   });
 let revision = 0;
+let committedNotes:Entry[]|undefined;
 let discarding = false;
 let updateStatus = (v: string) => {};
 const saves = snapshotQueue<Data>(
   async (body) => {
-    revision = await call<number>("save", { revision, body });
+    revision = await call<number>("save", { revision, body,notesChanged:body.notes!==committedNotes });
+    committedNotes=body.notes;
   },
   () => updateStatus("已保存在本机"),
   (error) => {
@@ -243,6 +245,12 @@ function App({ initial }: { initial: Data }) {
   useEffect(()=>{if(d!==initial)persist(ref.current)},[]);
   function patch(update: Partial<Data>) {
     const next = { ...ref.current, ...update };
+    if(update.notes&&next.librarySync?.allContent&&!("librarySync" in update)){
+      const before=ref.current.notes.filter(n=>n.kind==="知识笔记");
+      const after=update.notes.filter(n=>n.kind==="知识笔记");
+      if(before.length!==after.length||before.some((n,i)=>n!==after[i]))
+        next.librarySync={...next.librarySync,notesPending:true};
+    }
     ref.current = next;
     set(next);
     persist(next);
@@ -373,7 +381,7 @@ function App({ initial }: { initial: Data }) {
   const traits = usePrivateTraits(d.chat, d.logs);
   const chats = useChats(d, ref, patch, key, traits);
   const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
-    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open]"), traits,
+    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open]"), traits,
   );
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
@@ -506,6 +514,17 @@ function App({ initial }: { initial: Data }) {
   function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
+  async function restoreNote(n:Entry,expected?:Entry){
+    await readyForMigration();
+    const before=ref.current.notes;
+    if(before.find(x=>x.id===n.id)!==expected)return false;
+    const notes=expected?before.map(x=>x===expected?n:x):[n,...before];
+    patch({notes});
+    while(saves.pending)await saves.pending;
+    if(!saves.blocked)return true;
+    if(ref.current.notes===notes)patch({notes:before});
+    return false;
+  }
   function saveEntry(n: Entry, stayOpen = false) {
     storeEntry(n);
     if (stayOpen) return;
@@ -527,22 +546,38 @@ function App({ initial }: { initial: Data }) {
     const isNote = n.kind === "知识笔记";
     if (
       await ask({
-        title: isNote ? "删除这篇笔记？" : "删除这篇记录？",
+        title: isNote ? "移到笔记回收站？" : "删除这篇记录？",
         subject: isNote
           ? n.document?.title || n.question || n.text.slice(0, 60)
           : n.kind,
         detail: n.day,
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
-            "这篇笔记中的问答、题图和演示将一起删除，指向它的引用会失效。原对话和专注计时会保留。" +
+            "已保存的问答、题图和演示一起移入本机回收站。还原前，指向它的引用暂时失效。原对话和计时保留。" +
             (d.librarySync ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
-        action: "删除记录",
+        action: isNote?"移到回收站":"删除记录",
         danger: true,
       })
     ) {
       const live = ref.current;
-      patch({ notes: live.notes.filter(y => y.id !== n.id) });
+      const target=live.notes.find(y=>y.id===n.id);
+      if(!target)return false;
+      if(isNote&&saves.blocked){
+        saves.retry(live);
+        while(saves.pending)await saves.pending;
+        if(saves.blocked||ref.current.notes!==live.notes)return false;
+      }
+      const notes=live.notes.filter(y=>y.id!==n.id);
+      patch({notes});
+      if(isNote){
+        while(saves.pending)await saves.pending;
+        if(saves.blocked){
+          if(!ref.current.notes.some(y=>y.id===n.id))
+            patch({notes:ref.current.notes===notes?live.notes:[target,...ref.current.notes]});
+          return false;
+        }
+      }
       show("");
       return true;
     }
@@ -1377,6 +1412,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              restoreNote={restoreNote}
               leave={noteLeave}
               writeNote={writeNote}
               filingService={{service:chats.service,token:key}}
@@ -2019,6 +2055,7 @@ if (isPet) {
       revision = r.revision;
       const { messages, chat, ...saved } = r.body ?? {};
       const config = { ...blank(), ...saved };
+      committedNotes=config.notes;
       const prefs = initChatPreferences(config, loadChats(chat, messages));
       root.render(<App initial={{ ...config, ...prefs }} />);
     })

@@ -268,7 +268,7 @@ export function UndoNote({
   }, [clear]);
   return (
     <div role="status" className="kn-undo">
-      笔记已删除
+      已移到本机回收站
       <button onClick={restore}>
         <Undo2 />
         撤销

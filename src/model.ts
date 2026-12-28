@@ -1,4 +1,5 @@
 import { readBrowserChat } from "./replyStream.ts";
+import { previewArchive, previewRecovery, type RecoveryRequest } from "./noteRecovery.ts";
 import type { ChatSettings, ServiceConfig } from "./serviceConfig";
 import type { StudyPrefs } from "./learning";
 import type { ChatBook } from "./conversations";
@@ -224,12 +225,20 @@ export async function call<T>(
     return JSON.parse(
       localStorage.getItem("zhishi-v1") || '{"revision":0,"body":null}',
     );
-  if (cmd === "save") {
-    const prev = await call<{ revision: number }>("load");
+  if(cmd==="note_recovery"||cmd==="save"){
+    const prev=JSON.parse(localStorage.getItem("zhishi-v1")||'{"revision":0,"body":null}');
+    if(cmd==="note_recovery"){
+      const req=args.req as RecoveryRequest;
+      const result=previewRecovery(prev,req);
+      if(["draft","clear","forget"].includes(req.action))
+        localStorage.setItem("zhishi-v1",JSON.stringify(prev));
+      return result as T;
+    }
     if (prev.revision !== args.revision) throw Error("数据已变更，请刷新");
+    if(args.notesChanged!==false)previewArchive(prev,args.body as Data);
     localStorage.setItem(
       "zhishi-v1",
-      JSON.stringify({ revision: prev.revision + 1, body: args.body }),
+      JSON.stringify({ revision: prev.revision + 1, body: args.body, recovery:prev.recovery }),
     );
     return (prev.revision + 1) as T;
   }

@@ -6,15 +6,16 @@ import { emptyTraits, initialTraits, readTraits, type Traits } from "./traits.ts
 import { decodeSync, encodeSync, type Target } from "./noteSync.ts";
 import type { Slot } from "./schedule";
 import type { FilingRule } from "./noteFiling";
+import { noteCopy } from "./noteRecovery.ts";
 
 export type Local = { data: Data; pet: PetBook; traits: Traits };
 export type Binding = {
   target: Target; enabled: boolean; allContent?: boolean; agent?: boolean; keyId: string;
   sha?: string; generation: number; base: Record<string,string>;
-  last?: number; result?: string;
+  last?: number; result?: string; notesPending?:boolean;
 };
 export type Library = {version: 2; generation: number; rows: Record<string,unknown>};
-export type Decision = {local: string; other: string; keep: "local"|"other"};
+export type Decision = {local: string; other: string; keep: "local"|"other"|"both"};
 export type Collision = {key:string; label:string; here:string; there:string; local:string; other:string};
 const labels = {workspace:"上次使用位置",item:"任务或计划",log:"专注记录",slot:"周历",note:"知识笔记",journal:"手记或总结",
   thread:"问答",folder:"会话目录",pet:"桌宠记忆",pref:"偏好",traits:"学习记忆设置",
@@ -344,11 +345,12 @@ export async function mergeLibrary(local:Local, prior:Record<string,string>, rem
   }
   const next:Library["rows"]={}, base:Record<string,string>={};
   const conflicts:Collision[]=[];
+  const copies=new Map<string,ReturnType<typeof exportNote>>();
   let uploaded=0,downloaded=0;
   const all=[...new Set([...Object.keys(here),...Object.keys(there),...Object.keys(prior)])];
   for(const k of all){
     if(k===workspaceKey)continue;
-    const [group]=keyParts(k);
+    const [group,id]=keyParts(k);
     const before=prior[k];
     if(before!==undefined&&!Object.hasOwn(there,k))throw Error("仓库里缺少已同步的记录。请先核对仓库，未将缺失视为删除。");
     if(blocked.has(k)){
@@ -365,18 +367,37 @@ export async function mergeLibrary(local:Local, prior:Record<string,string>, rem
     let useLocal=l!==r && (init?!Object.hasOwn(there,k):before===r);
     if(!defaultValue && l!==r && (init?a!==null&&Object.hasOwn(there,k):before!==r&&before!==l)){
       const choice=decisions[k];
-      if(!choice||choice.local!==l||choice.other!==r){
+      if(!choice||choice.local!==l||choice.other!==r||choice.keep==="both"&&group!=="note"){
         conflicts.push({key:k,label:labels[group],here:title(a),there:title(b),local:l,other:r});
         continue;
       }
       useLocal=choice.keep==="local";
+      if(choice.keep==="both"){
+        // Retain the remote identity on edit/edit. On delete/edit the
+        // tombstone stays in place and the edited note gets a fresh identity.
+        useLocal=a===null;
+        const raw=a??b;
+        check(record(raw)&&typeof raw.body==="string");
+        const original=importNote(raw as ReturnType<typeof exportNote>,id);
+        // A lost upload acknowledgement must not create more copies on retry.
+        const copyId="copy-"+await digest([k,l,r]);
+        const copy=noteCopy(original,copyId,a===null?"（仓库冲突副本）":"（本机冲突副本）");
+        copies.set("note/"+copyId,exportNote(copy));
+      }
     }
     next[k]=useLocal?a:b;
     base[k]=useLocal?l:r;
     if(l!==r) {if(useLocal)uploaded++;else downloaded++;}
   }
   if(conflicts.length)return {conflicts} as const;
-  const merged=downloaded?materialize(local,next,blocked):local;
+  for(const [k,copy] of copies){
+    if(blocked.has(k)||Object.hasOwn(next,k)&&canonical(next[k])!==canonical(copy))
+      throw Error("冲突副本已变化，未替换现有笔记。请重新核对。");
+    if(!Object.hasOwn(next,k)){
+      next[k]=copy;base[k]=await digest(copy);uploaded++;
+    }
+  }
+  const merged=downloaded||copies.size?materialize(local,next,blocked):local;
   // Keep other active devices in place. Track the local cursor separately to avoid an echo write.
   const position=workspace(merged);
   base[workspaceKey]=await digest(position);
@@ -386,5 +407,5 @@ export async function mergeLibrary(local:Local, prior:Record<string,string>, rem
     if(base[workspaceKey]!==await digest(there[workspaceKey]??null))uploaded++;
   }else if(there[workspaceKey])next[workspaceKey]=there[workspaceKey];
   const library:Library={version:2,generation:(remote?.generation??0)+Number(!remote||uploaded>0),rows:next};
-  return {conflicts,merged,library,base,uploaded,downloaded,restored:false} as const;
+  return {conflicts,merged,library,base,uploaded,downloaded,copies:copies.size,restored:false} as const;
 }

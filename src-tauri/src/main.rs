@@ -9,6 +9,7 @@ mod github;
 mod local_protection;
 mod official;
 mod mcp_setup;
+mod note_recovery;
 mod pet_codex;
 mod private_store;
 mod storage;
@@ -38,11 +39,17 @@ fn data_dir() -> std::io::Result<PathBuf> {
     Ok(exe.with_file_name("知时数据"))
 }
 pub static STORAGE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)]
 fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
+    save_snapshot(c,revision,body,true)
+}
+fn save_snapshot(c:&Connection, revision:i64, body:Value, notes_changed:bool)->R<i64>{
     if !body.is_object() {
         return Err("无效数据".into());
     }
-    let count = c
+    let tx = c.unchecked_transaction().map_err(err)?;
+    if notes_changed { note_recovery::archive(&tx,&body)?; }
+    let count = tx
         .execute(
             "UPDATE journal SET revision=revision+1,body=? WHERE id=1 AND revision=?",
             params![body.to_string(), revision],
@@ -51,13 +58,14 @@ fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
     if count == 0 {
         return Err("另一个窗口已保存更改。请先导出当前记录，再重新打开。".into());
     }
+    tx.commit().map_err(err)?;
     Ok(revision + 1)
 }
 #[tauri::command]
-fn save(revision: i64, body: Value) -> R<i64> {
+fn save(revision: i64, body: Value, notes_changed: Option<bool>) -> R<i64> {
     let _guard = STORAGE_GATE.lock().map_err(err)?;
     let _file = storage::lock()?;
-    save_to(&storage::db()?, revision, body)
+    save_snapshot(&storage::db()?, revision, body,notes_changed.unwrap_or(true))
 }
 #[tauri::command]
 fn load() -> R<Value> {
@@ -543,6 +551,7 @@ fn main() {
             coach::inbox::chat_note_draft,
             mcp_setup::note_mcp_setup,
             save,
+            note_recovery::note_recovery,
             load,
             companion,
             ask,

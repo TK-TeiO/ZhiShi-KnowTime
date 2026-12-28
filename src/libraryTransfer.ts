@@ -50,7 +50,7 @@ export async function transfer(local:Local,state:Binding,key:CryptoKey,api:Libra
   }
   if(!sha) throw Error("未能确认仓库版本，请稍后重试。");
   return {conflicts:[],merged,restored:plan.restored,base,sha,generation:library.generation,uploaded,
-    downloaded:downloaded+imported,legacyCopies};
+    downloaded:downloaded+imported,legacyCopies,copies:"copies" in plan?plan.copies:0};
 }
 
 // Only an explicit request supplied by the person at the composer can start a transfer.

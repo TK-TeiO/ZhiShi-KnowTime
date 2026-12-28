@@ -3,9 +3,13 @@ import { localOnly } from "./excerpts.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
 import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
+import { NoteRecoveryDialog } from "./NoteRecoveryDialog";
+import { inform } from "./PromptHost";
+import { call } from "./model";
 import { notePreview } from "./noteFormat";
 import {
   CirclePlay,
+  ArchiveRestore,
   BookOpen,
   Layers,
   NotebookPen,
@@ -44,6 +48,7 @@ type Props = {
   hideDirectory: boolean;
   leave: LeaveNote;
   writeNote: WriteNote;
+  restoreNote:(n:Entry,expected?:Entry)=>Promise<boolean>;
   unsaved: RefObject<boolean>;
   save: (entry: Entry) => void;
   remove: (entry: Entry, dirty?: boolean) => Promise<boolean>;
@@ -62,7 +67,7 @@ export function KnowledgeNotes({
   notes,
   today,
   hideDirectory,
-  unsaved, leave, writeNote,
+  unsaved, leave, writeNote, restoreNote,
   save,
   remove,
   onSource,
@@ -76,6 +81,8 @@ export function KnowledgeNotes({
   const [term, search] = useState("");
   const [quiz, start] = useState<Entry[] | null>(null);
   const [deleted, setDeleted] = useState<Entry>();
+  const [recover,recovery]=useState(false);
+  const [draftCount,count]=useState(0);
   const list = useRef<HTMLDivElement>(null);
   const needle = term.trim().replace(/\s+/g, " ");
   const entries = useMemo(
@@ -105,14 +112,27 @@ export function KnowledgeNotes({
     entry: entries.find(n => n.id === initialId) ?? entries[0] as Entry | undefined,
     query: "",
     revision: 0,
+    recoveryOf:undefined as string|undefined,
   }));
   const [active, setActive] = useState(reader.entry?.id ?? "");
   const current = useMemo(
     () => reader.entry && readableNote(reader.entry),
     [reader.entry],
   );
-  function open(entry?: Entry, query = "") {
-    setReader((old) => ({ entry, query, revision: old.revision + 1 }));
+  const latest=useRef(entries);
+  latest.current=entries;
+  useLayoutEffect(()=>{
+    if(recover)return;
+    let active=true;
+    call<number>("note_recovery",{req:{action:"count"}}).then(n=>{if(active)count(n||0)}).catch(()=>{});
+    return ()=>{active=false};
+  },[recover,reader.revision]);
+  function open(entry?: Entry, query = "",recoveryOf?:string) {
+    setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf }));
+  }
+  function showRecovered(n:Entry,recoveryOf?:string){
+    recovery(false);search("");setScope(null);showMap(false);open(n,"",recoveryOf);
+    list.current?.scrollTo(0,0);
   }
   const applied = useRef(github.refresh);
   useLayoutEffect(() => {
@@ -164,8 +184,10 @@ export function KnowledgeNotes({
     open(n);
   }
   async function deleteEntry(n: Entry) {
-    if (!(await remove(n, active === n.id && unsaved.current))) return;
-    setDeleted(n);
+    if(active===n.id&&unsaved.current&&!(await leaveCurrent()))return;
+    const saved=latest.current.find(item=>item.id===n.id);
+    if (!saved||!(await remove(saved))) return;
+    setDeleted(saved);
     if (mapping) {if (active===n.id) setActive('');return}
     if (active !== n.id) return;
     const pos = matches.findIndex((item) => item.id === n.id);
@@ -176,14 +198,19 @@ export function KnowledgeNotes({
     }
     open(next ?? entries.find((item) => item.id !== n.id), next ? needle : "");
   }
-  function restore() {
+  async function restore() {
     if (!deleted) return;
-    if (!entries.some((e) => e.id === deleted.id)) save(deleted);
     setDeleted(undefined);
+    if (latest.current.some(n=>n.id===deleted.id)) return;
+    if (!await restoreNote(deleted).catch(()=>false)) {
+      inform("撤销未完成","请检查本机保存状态，再到「恢复 → 回收站」核对这篇笔记。");
+      return;
+    }
     if (!mapping && !unsaved.current && (!current || active)) {
       search("");
       setScope(null);
-      open(deleted);
+      setReader(old=>old.revision===reader.revision
+        ? {entry:deleted,query:"",revision:old.revision+1,recoveryOf:undefined}:old);
     }
   }
   function cancel() {
@@ -215,6 +242,12 @@ export function KnowledgeNotes({
               新建笔记
             </button>
             <ImportNote day={today} preview={importDraft} />
+            <button className="rc-open" aria-label="笔记恢复" title="草稿、历史版本与回收站" onClick={async()=>{
+              if(unsaved.current&&!(await leaveCurrent()))return;
+              setDeleted(undefined);recovery(true);
+            }}>
+              <ArchiveRestore/>恢复{draftCount>0&&<i>{draftCount}</i>}
+            </button>
           </div>
           <button className="sm-toggle" aria-pressed={mapping} onClick={async()=>{
             if(!mapping&&unsaved.current&&!(await leaveCurrent()))return;
@@ -342,6 +375,7 @@ export function KnowledgeNotes({
         change={value=>onMap(key,value)} open={n=>{search("");showMap(false);open(n)}}/> : current ? (
         <StudyReader
           syncEnabled={github.sync?.enabled}
+          noteStatus={github.noteStatus}
           rules={rules}
           onRules={onRules}
           key={reader.revision}
@@ -349,7 +383,7 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
-          inline={{ leave, write:async (n,retry)=>{
+          inline={{ leave,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
             const ok=await writeNote(n,retry);
             if(ok) setReader(old=>!old.entry?.id||old.entry.id===n.id?{...old,entry:n}:old);
             return ok;
@@ -372,6 +406,12 @@ export function KnowledgeNotes({
       {deleted && (
         <UndoNote key={deleted.id} restore={restore} clear={setDeleted} />
       )}
+      {recover&&<NoteRecoveryDialog active={active} entries={entries} close={()=>recovery(false)}
+        draft={n=>showRecovered({...n,id:""},n.id)}
+        restore={async(n,expected)=>{
+          if(!await restoreNote(n,expected))return false;
+          showRecovered(n);return true;
+        }}/>}
       {quiz && <Quiz cards={quiz} close={() => start(null)} />}
     </div>
   );

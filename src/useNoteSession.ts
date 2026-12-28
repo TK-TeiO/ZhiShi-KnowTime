@@ -2,7 +2,8 @@ import {ask} from "./PromptHost";
 import {createContext,useEffect,useLayoutEffect,useRef,useState,type RefObject} from "react";
 import {flushSync} from "react-dom";
 import {noteHistory,sameDraft} from "./noteHistory";
-import type {Entry} from "./model";
+import {call,uid,type Entry} from "./model";
+import {checkpoints} from "./noteRecovery";
 
 export type LeaveNote=RefObject<null|(()=>Promise<boolean>)>;
 export type WriteNote=(entry:Entry,retry:boolean)=>Promise<boolean>;
@@ -10,7 +11,7 @@ export type HistoryActions={epoch:number;canUndo:boolean;canRedo:boolean;step:(f
 export const EditHistory=createContext<HistoryActions|null>(null);
 type Options<T>={
   shell:RefObject<HTMLDivElement|null>;leave?:LeaveNote;write?:WriteNote;
-  draft:T;restore:(s:T)=>void;prepare:()=>Entry;discard:()=>Promise<boolean>;
+  draft:T;restore:(s:T)=>void;prepare:()=>Entry;checkpoint:()=>Entry;discard:()=>Promise<boolean>;
   invalid:string;typing:boolean;loading:boolean;
 };
 
@@ -23,6 +24,9 @@ export function useNoteSession<T extends object>(options:Options<T>){
   const {draft,write,leave,shell,typing,loading,invalid}=options;
   const enabled=!!write;
   const [history]=useState(()=>noteHistory(draft));
+  const [backup]=useState(()=>checkpoints(req=>call("note_recovery",{req}),uid()));
+  const [safety,setSafety]=useState("");
+  const timer=useRef<number|undefined>(undefined);
   const [saved,setSaved]=useState(draft);
   const [saving,busy]=useState(false);
   const [failed,fail]=useState(false);
@@ -44,8 +48,31 @@ export function useNoteSession<T extends object>(options:Options<T>){
   });
   useLayoutEffect(()=>{
     mounted.current=true;
-    return ()=>{mounted.current=false};
+    return ()=>{mounted.current=false;clearTimeout(timer.current);timer.current=undefined};
   },[]);
+  async function stage(state:typeof last.current){
+    const ok=await backup.stage(state.draft,state.options.checkpoint);
+    if(mounted.current&&last.current.draft===state.draft)
+      setSafety(ok?"本机草稿已留存":"草稿留存失败");
+    return ok;
+  }
+  function clearBackup(){
+    clearTimeout(timer.current);timer.current=undefined;
+    setSafety("");
+    void backup.clear().then(ok=>{if(!ok&&mounted.current)setSafety("旧草稿未清理")});
+  }
+  // Throttle instead of waiting for the user to stop typing. Never read an
+  // in-progress composition or use the draft path to write filing preferences.
+  useEffect(()=>{
+    if(!enabled)return;
+    if(!dirty&&!saving&&!failed){clearBackup();return}
+    if(!dirty||timer.current!==undefined)return;
+    timer.current=window.setTimeout(()=>{
+      timer.current=undefined;
+      const state=last.current;
+      if(!composing.current&&!sameDraft(state.draft,state.saved))void stage(state);
+    },220);
+  },[enabled,dirty,draft,failed,revision,saving]);
   function step(forward:boolean){
     if(composing.current||last.current.options.loading)return;
     flushText();
@@ -73,7 +100,11 @@ export function useNoteSession<T extends object>(options:Options<T>){
       return true;
     }
     if(o.invalid){
-      if(reason==="leave")return o.discard();
+      if(reason==="leave"){
+        if(!await stage(state))return o.discard();
+        return ask({title:"保留未完成的笔记？",message:"内容尚未补全。可从「知识笔记 → 恢复 → 草稿」继续编辑。草稿只保存在本机。",
+          action:"保留草稿并离开"});
+      }
       return false;
     }
     history.boundary();
@@ -81,7 +112,12 @@ export function useNoteSession<T extends object>(options:Options<T>){
     const writeNow=o.write;
     const task=(async()=>{
       let ok=false;
-      try{ok=await writeNow(o.prepare(),reason==="key")}catch{ok=false}
+      try{
+        const entry=o.prepare();
+        void stage(state);
+        ok=await writeNow(entry,reason==="key");
+        if(ok&&last.current.draft===state.draft)clearBackup();
+      }catch{ok=false}
       if(mounted.current){
         if(ok){
           last.current.saved=state.draft;
@@ -142,5 +178,5 @@ export function useNoteSession<T extends object>(options:Options<T>){
   },[enabled,leave]);
   const actions={epoch,canUndo:history.canUndo||typing,canRedo:history.canRedo&&!typing,step};
   const status=failed?"保存失败 · Ctrl+S 重试":saving?"保存中…":typing?"编辑中":loading?"处理图片中":dirty?(invalid?"待补全":"待保存"):hint||"自动保存";
-  return {changed,actions,status,failed,exit:()=>persist("leave")};
+  return {changed,actions,status,failed,safety,exit:()=>persist("leave")};
 }

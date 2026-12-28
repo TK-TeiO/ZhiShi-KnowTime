@@ -326,3 +326,113 @@ test("未修改的两端仅检查文件版本，仓库身份变化拒绝继续",
   api.scan=async()=>({target:{...target,repoId:"changed"},library:api.sha,files:{}});
   await assert.rejects(sync(a,api),/仓库/);
 });
+
+import {checkpoints,noteChangeStatus,previewArchive,previewRecovery} from "./src/noteRecovery.ts";
+
+async function collision(localText,otherText){
+  const a=device(),b=device(),api=cloud();
+  const original={...note,document:{...note.document,links:[{from:-1,noteId:note.id,page:0}]}};
+  a.local.data.notes=[original];
+  await sync(a,api);await sync(b,api);
+  a.local.data.notes=otherText?[{...original,text:otherText}]:[];
+  b.local.data.notes=localText?[{...original,text:localText}]:[];
+  await sync(a,api);
+  const question=(await sync(b,api)).conflicts[0];
+  assert.equal(question.key,"note/"+note.id);
+  return {a,b,api,pick:{[question.key]:{...question,keep:"both"}}};
+}
+test("两端修改可保留冲突副本，原编号和同篇链接分别指向正确的稿件",async()=>{
+  const {a,b,api,pick}=await collision("本机稿","仓库稿");
+  const result=await sync(b,api,pick);
+  assert.equal(result.copies,1);
+  await sync(a,api);
+  for(const dev of [a,b]){
+    const notes=dev.local.data.notes;
+    assert.equal(notes.length,2);
+    assert.equal(notes.find(n=>n.id===note.id).text,"仓库稿");
+    const copy=notes.find(n=>n.id!==note.id);
+    assert.equal(copy.text,"本机稿");
+    assert.match(copy.document.title,/本机冲突副本/);
+    assert.equal(copy.document.links[0].noteId,copy.id);
+  }
+  const before=api.writes;
+  await sync(b,api);assert.equal(api.writes,before);
+});
+test("编辑遇到删除，两种方向都能保留删除和独立修改副本",async()=>{
+  for(const texts of [[null,"修改稿"],["修改稿",null]]){
+    const {a,b,api,pick}=await collision(...texts);
+    await sync(b,api,pick);await sync(a,api);
+    for(const dev of [a,b]){
+      assert.equal(dev.local.data.notes.length,1);
+      const copy=dev.local.data.notes[0];
+      assert.notEqual(copy.id,note.id);
+      assert.equal(copy.text,"修改稿");
+      assert.match(copy.document.title,/冲突副本/);
+    }
+  }
+});
+test("上传成功后响应丢失，重试不会反复创建冲突副本",async()=>{
+  const {b,api,pick}=await collision("一","二");
+  const write=api.write;
+  api.write=async(...args)=>{await write.apply(api,args);throw Error("模拟响应丢失")};
+  await assert.rejects(sync(b,api,pick),/响应丢失/);
+  api.write=write;
+  const before=api.writes;
+  await sync(b,api,pick);
+  assert.equal(b.local.data.notes.length,2);
+  assert.equal(api.writes,before);
+});
+test("未确认或两端内容已变时保留原冲突，任务冲突不能误用笔记选项",async()=>{
+  const {b,api,pick}=await collision("一","二");
+  const before=api.writes;
+  b.local.data.notes[0].text="三";
+  assert.equal((await sync(b,api,pick)).conflicts.length,1);
+  assert.equal(api.writes,before);
+  const x=device(),y=device(),cloud2=cloud();
+  x.local.data.items.push(item("test"));
+  await sync(x,cloud2);await sync(y,cloud2);
+  x.local.data.items[1].name="红";y.local.data.items[1].name="蓝";
+  await sync(x,cloud2);
+  const c=(await sync(y,cloud2)).conflicts[0];
+  assert.equal((await sync(y,cloud2,{[c.key]:{...c,keep:"both"}})).conflicts.length,1);
+});
+test("草稿队列顺序清理旧稿，写入失败仍可重试同一个草稿",async()=>{
+  const data={body:null,revision:0};
+  let failed=true;
+  const queue=checkpoints(async req=>{
+    if(failed){failed=false;throw Error("模拟失败")}
+    return previewRecovery(data,req);
+  },"one");
+  assert.equal(await queue.stage(note,()=>note),false);
+  assert.equal(await queue.stage(note,()=>note),true);
+  const old=data.recovery.rows[0].id;
+  const next={...note,text:"新草稿"};
+  const clearing=queue.clear();
+  const writing=queue.stage(next,()=>next);
+  await Promise.all([clearing,writing]);
+  previewRecovery(data,{action:"clear",slot:"one",id:old});
+  assert.equal(data.recovery.rows[0].entry.text,"新草稿");
+  await queue.clear();
+  assert.equal(previewRecovery(data,{action:"count"}),0);
+});
+test("恢复记录与笔记修改提示不投影到同步库，历史版本按笔记分别保留",()=>{
+  const d=device(),data={revision:0,body:d.local.data};
+  data.body.notes=[note];
+  for(let i=0;i<35;i++){
+    const body={...data.body,notes:[{...note,text:"稿"+i}]};
+    previewArchive(data,body);data.body=body;
+  }
+  assert.equal(data.recovery.rows.length,30);
+  previewArchive(data,{...data.body,notes:[]});
+  assert.equal(data.recovery.rows[0].kind,"trash");
+  assert(!JSON.stringify(previewRecovery(data,{action:"list"})).includes("稿34"));
+  d.local.data.recovery=data.recovery;
+  d.local.data.librarySync={notesPending:true};
+  const projection=JSON.stringify(project(d.local).rows);
+  assert(!projection.includes("稿34")&&!projection.includes("notesPending"));
+  const binding={allContent:true,enabled:true,notesPending:true};
+  assert.match(noteChangeStatus(binding,false),/离线/);
+  assert.match(noteChangeStatus(binding,true),/待同步/);
+  assert.match(noteChangeStatus({...binding,enabled:false},true),/暂停/);
+  assert.equal(noteChangeStatus({...binding,notesPending:false},false),"");
+});

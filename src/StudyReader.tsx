@@ -71,6 +71,7 @@ import {
 
 type ReaderProps = {
   syncEnabled?: boolean;
+  noteStatus?:string;
   rules?: FilingRule[];
   onRules?: (rules: FilingRule[]) => void;
   note: Entry;
@@ -81,6 +82,7 @@ type ReaderProps = {
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    recoveryOf?:string;
     leave: LeaveNote;
     write: WriteNote;
     filingService?: FilingService;
@@ -144,7 +146,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
   const visit = trail[trail.length - 1];
   const [draft, choose] = useState<Entry>();
   const duplicates = useMemo(() => {
-    if (props.note.id || !props.note.source || draft) return [];
+    if (props.note.id || !props.note.source || draft || props.inline?.recoveryOf) return [];
     return [...library.books.values()].filter((n) => sameSource(props.note, n));
   }, [props.note, draft, library]);
   if (duplicates.length)
@@ -182,6 +184,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
 
 function ReaderView({
   syncEnabled,
+  noteStatus,
   note,
   unsaved,
   rules: originalRules,
@@ -216,7 +219,7 @@ function ReaderView({
   // 只给来自问答的新草稿预填分区。已保存的笔记和手工选择的路径保持原样。
   const [rules, setRules] = useState(() => originalRules ?? []);
   const [remember, selectRule] = useState<string[]>([]);
-  const [manual, setManual] = useState(!!note.id || !note.source);
+  const [manual, setManual] = useState(!!note.id || !note.source || !!inline?.recoveryOf);
   const [doc, setDoc] = useState(() => {
     const source = note.document!;
     return manual
@@ -258,7 +261,8 @@ function ReaderView({
   const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const [imported]=useState(()=>!!inline&&!visit.id&&!!(note.source||note.text||doc.localOnly||doc.board||doc.pages.length||note.id));
+  const recovering=inline?.recoveryOf&&!visit.id;
+  const [imported]=useState(()=>!!inline&&!visit.id&&!!(recovering||note.source||note.text||doc.localOnly||doc.board||doc.pages.length||note.id));
   const auto=!!inline&&!imported;
   const [permanentId]=useState(()=>note.id||uid());
   const [originalText]=useState(note.text);
@@ -393,7 +397,7 @@ function ReaderView({
   const session=useNoteSession({
     shell,draft,invalid,loading:loadingImage,typing,leave:inline?.leave,write:auto?inline?.write:undefined,
     discard:confirmDiscardNote,
-    prepare:()=>{saveRules();return prepare()},
+    prepare:()=>{saveRules();return prepare()},checkpoint:prepare,
     restore:s=>{
       setDoc(s.doc);setText(s.text);setQuestion(s.question);setLinks(s.links);hide(s.hidden);
       attach(s.assets);setRules(s.rules);selectRule(s.remember);setManual(s.manual);
@@ -552,7 +556,7 @@ function ReaderView({
         assets: usedAssets(text, pages, assets),
         title: doc.title.trim() || "未命名笔记",
         section: sectionPath(doc.section),
-        links: links.length ? links : undefined,
+        links: links.length ? (recovering?links.map(l=>l.noteId===inline?.recoveryOf?{...l,noteId:permanentId}:l):links) : undefined,
         pages,
       },
     };
@@ -644,7 +648,7 @@ function ReaderView({
         {(!inline || !note.id || page || panel) && (
           <b className="ks-caption" title={doc.title}>
             {imported
-              ? "导入预览"
+              ? recovering?"草稿预览":"导入预览"
               : page || panel
                 ? doc.title.trim() || "知时笔记"
                 : inline
@@ -861,7 +865,7 @@ function ReaderView({
           )}
           {imported && (
             <div className="ks-scope">
-              <span>导入预览 · 保存后将新增一篇笔记，不会覆盖已有内容。</span>
+              <span>{recovering?"草稿预览":"导入预览"} · 保存后将新增一篇笔记，不会覆盖已有内容。</span>
             </div>
           )}
           {hits.length > 0 && (
@@ -1109,6 +1113,7 @@ function ReaderView({
               ? "请补全" +
                 (invalidPage ? "第 " + (incomplete + 1) + " 页的" : "") +
                 invalid
+              : noteStatus ? noteStatus+(doc.localOnly?" · 不参与复盘和知识库问答":"")
               : doc.localOnly
                 ? "可加密同步 · 不参与七日复盘和知识库问答"
               : (syncEnabled !== undefined
@@ -1126,6 +1131,7 @@ function ReaderView({
         )}
         <span className="spacer" />
         {auto ? <div className="kn-save-state">
+          {session.safety&&<small className={session.safety.includes("失败")?"error":""}>{session.safety}</small>}
           <small role="status" className={session.failed?"error":""} title="立即保存 Ctrl+S">{session.status}</small>
           {!onBoard&&!editing&&<>
             <button aria-label="撤销" title="撤销 Ctrl+Z" disabled={!session.actions.canUndo} onMouseDown={e=>e.preventDefault()} onClick={()=>session.actions.step(false)}><Undo2/></button>
