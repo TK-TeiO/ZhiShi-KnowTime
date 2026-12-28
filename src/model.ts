@@ -57,6 +57,7 @@ export type Data = ChatSettings & {
   sectionMaps?: import('./sectionMap').MapBook;
   noteShelf?: import('./noteOrganize').Shelf;
   reviewCards?: import("./recall").Card[];
+  reviewScans?: import("./cardScan").ScanMark[];
   filingRules?: import("./noteFiling").FilingRule[];
   chat: ChatBook;
   study?: StudyPrefs;

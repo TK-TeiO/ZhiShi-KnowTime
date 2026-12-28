@@ -4,6 +4,9 @@ import {ArrowLeft,BookOpen,Check,FileText,Layers3,MessageSquare,PenLine,RotateCc
 import type {Entry} from "./model";
 import {ask} from "./PromptHost";
 import {RecallCreate} from "./RecallCreate";
+import {AutoCards} from "./AutoCards";
+import {RecallExamples} from "./CardExamplesView";
+import type {ScanMark} from "./cardScan";
 import {CardFields,CardFilter,CardSource} from "./RecallFields";
 import type {Mode} from "./recallAI";
 import {advance,again,cardIssue,editCard,gradeCard,grades,isDue,reviewList,sessionFor,
@@ -13,14 +16,20 @@ import {imeKey} from "./noteKeys";
 
 type Props={
   create:boolean;noteId:string;cards:Card[];day:string;notes:Entry[];token:string;
-  write:(before:Card[],next:Card[])=>Promise<boolean>;saveNote:(n:Entry)=>Promise<boolean>;
+  marks?:ScanMark[];sample?:boolean;
+  write:(before:Card[],next:Card[],marks?:ScanMark[])=>Promise<boolean>;saveNote:(n:Entry)=>Promise<boolean>;
   close:()=>void;
 };
-const tabs=[["cards","AI 制卡",Sparkles],["outline","整理笔记",FileText],["ask","笔记问答",MessageSquare],["review","我的卡片",Layers3]] as const;
+const tabs=[["auto","自动制卡",Sparkles],["review","复习卡片",Layers3],["tools","更多工具",FileText]] as const;
+const tools=[
+  ["cards","选段或手工制卡","只处理指定文字、附一张原题图，或自己填写问题和答案。",PenLine],
+  ["outline","整理成提纲","从所选内容提炼要点，另存成一篇新笔记。",FileText],
+  ["ask","从笔记找答案","提出一个问题，让 AI 用所选材料回答并标出出处。",MessageSquare],
+] as const;
 export function RecallDialog(props:Props){
   const {noteId,day,cards,notes,close,write}=props;
   const ref=useRef<HTMLDialogElement>(null);
-  const [mode,move]=useState<Mode|"review">(props.create?"cards":"review");
+  const [mode,move]=useState<Mode|"auto"|"review"|"tools"|"examples">(props.sample?"examples":props.create?"auto":"review");
   const [dirty,pending]=useState(false);
   const [busy,wait]=useState(false);
   const [error,warn]=useState("");
@@ -57,19 +66,19 @@ export function RecallDialog(props:Props){
     if(!next){close();return}
     reset();pending(false);move(next);
   }
-  async function persist(next:Card[],after:()=>void){
+  async function persist(next:Card[],after:()=>void,marks?:ScanMark[]){
     if(busy)return false;
     warn("");wait(true);
     try{
-      if(next!==cards&&!await write(cards,next))throw Error();
+      if((next!==cards||marks)&&!await write(cards,next,marks))throw Error();
       after();return true;
     }catch{warn("未能写入卡片，请检查本机保存状态后重试。");return false}
     finally{wait(false)}
   }
-  async function accept(next:Card[],message:string){
+  async function accept(next:Card[],message:string,marks?:ScanMark[]){
     return persist(next,()=>{
       reset();say(message);limit(true);mine(false);filterBy("全部");move("review");pending(false);
-    });
+    },marks);
   }
   function present(next:Session){
     warn("");say("");start(next);change(undefined);flip(false);showPhoto(false);
@@ -115,11 +124,18 @@ export function RecallDialog(props:Props){
       {run||edit?<button className="mr-return" disabled={busy}
         onClick={()=>{if(edit){change(undefined);warn("")}else reset()}}>
         <ArrowLeft/>{edit?"取消编辑":"返回卡片"}</button>:<nav>{tabs.map(([key,label,Icon])=>
-        <button key={key} aria-pressed={mode===key} disabled={busy} onClick={()=>void leave(key)}>
+        <button key={key} aria-pressed={mode===key||key==="tools"&&tools.some(([k])=>k===mode)} disabled={busy} onClick={()=>void leave(key)}>
           <Icon/>{label}</button>)}</nav>}
       <button title="关闭" disabled={busy} aria-label="关闭记忆卡" onClick={()=>void leave()}><X/></button>
     </header>
-    {mode!=="review"?<RecallCreate key={mode} {...props} mode={mode} accept={accept} pending={pending} locking={wait}/>:
+    {mode==="auto"?<AutoCards {...props} accept={accept} pending={pending} busy={busy}/>:
+      mode==="examples"?<RecallExamples back={()=>move("auto")}/>:
+      mode==="tools"?<div className="mr-scroll ac-tools">
+        <h2>更多工具</h2><p>自动制卡会直接读整篇笔记。想指定个别段落，或者另存提纲时，再使用下面的工具。</p>
+        {tools.map(([key,name,desc,Icon])=><button className="ac-demo" key={key} aria-label={name} onClick={()=>move(key)}>
+          <Icon/><span><b>{name}</b><small>{desc}</small></span></button>)}
+      </div>:
+      mode!=="review"?<RecallCreate key={mode} {...props} mode={mode} accept={accept} pending={pending} locking={wait}/>:
       edit?<>
         <div className="mr-scroll mr-manual"><h3>编辑卡片</h3>
           <p>只更新这一张卡，原笔记和当前复习间隔保持不变。</p>
@@ -141,6 +157,7 @@ export function RecallDialog(props:Props){
               {card.why&&<p>{card.why}</p>}
             </div>
             <CardSource notes={notes} source={card.source}/>
+            {card.evidence&&<details><summary>查看当时的错题记录</summary><CardSource notes={notes} source={card.evidence}/></details>}
             {page&&page.picture&&/^data:image\/(?:jpeg|webp|png);base64,/.test(page.picture)&&
               <div className="mr-local-photo"><button onClick={()=>showPhoto(!photo)}><BookOpen/>{photo?"收起原题图":"查看当前原题图"}</button>
                 {photo&&<img alt="笔记中的原题图" src={page.picture}/>}</div>}
@@ -186,9 +203,9 @@ export function RecallDialog(props:Props){
             {actions(c)}
           </div>)}
           {!rows.length&&<div className="mr-empty"><Layers3/>
-            <h3>{!cards.length?"从一篇笔记开始":due?"当前范围没有到期卡片":"没有符合条件的卡片"}</h3>
-            <p>{cards.length?"可以切换范围，或提前练习全部卡片。":"选择材料生成卡片，也能手工填写后离线复习。"}</p>
-            {!cards.length&&<button className="primary" onClick={()=>move("cards")}>去制卡</button>}
+            <h3>{!cards.length?"还没有保存的卡片":due?"当前范围没有到期卡片":"没有符合条件的卡片"}</h3>
+            <p>{cards.length?"可以切换范围，或提前练习全部卡片。":"从以前的笔记自动提取知识点和错题，保存后在这里翻面自测。"}</p>
+            {!cards.length&&<button className="primary" onClick={()=>move("auto")}>去自动制卡</button>}
           </div>}
         </div>
         <footer><button onClick={()=>hide(!plain)}>复习规则</button>

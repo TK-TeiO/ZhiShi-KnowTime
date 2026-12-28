@@ -11,7 +11,8 @@ export type Grade=typeof grades[number];
 export type Content={kind:Kind;question:string;answer:string;why:string};
 export type Citation={ref:Locator;start:number;length:number};
 export type DraftCard=Content&{
-  source:Citation;origin:"手工"|"AI"|"原文自述"|"AI 推测"|"AI 改编";
+  source:Citation;origin:"手工"|"AI"|"原文自述"|"AI 推测"|"AI 改编"|"错题记录";
+  evidence?:Citation;
   initial?:string;edited?:boolean;
 };
 export type Card=DraftCard&{
@@ -54,21 +55,25 @@ export function editCard<T extends Content>(card:T,fields:Content):T{
 }
 const identity=(c:DraftCard)=>revisionOf(JSON.stringify([c.source.ref.noteId,
   c.question.normalize("NFKC").toLowerCase().replace(/\s+/g," ").trim().replace(/[？?。]+$/u,"")]));
+export function newQuestions(cards:Card[],drafts:DraftCard[]){
+  const known=new Set(cards.flatMap(c=>[c.initial,identity(c)]));
+  return drafts.filter(d=>{
+    const key=identity(d),initial=d.initial??key;
+    if(known.has(initial)||known.has(key))return false;
+    known.add(initial);known.add(key);
+    return true;
+  });
+}
 export function reviseSuggestion(draft:DraftCard,fields:Content):DraftCard{
   return {...draft,question:fields.question,answer:fields.answer,why:fields.why,
     initial:draft.initial??identity(draft),edited:true};
 }
 export function appendCards(cards:Card[],drafts:DraftCard[],day:string,uid:()=>string){
-  const known=new Set(cards.flatMap(c=>[c.initial,identity(c)]));
-  const fresh:Card[]=[];
   for(const d of drafts){
     const issue=cardIssue(d);
     if(issue)throw Error(issue);
-    const key=identity(d),initial=d.initial??key;
-    if(known.has(initial)||known.has(key))continue;
-    known.add(initial);known.add(key);
-    fresh.push({...editCard(d,d),initial,id:uid(),due:day,step:0,attempts:0});
   }
+  const fresh:Card[]=newQuestions(cards,drafts).map(d=>({...editCard(d,d),initial:d.initial??identity(d),id:uid(),due:day,step:0,attempts:0}));
   return {fresh,cards:fresh.length?[...fresh,...cards]:cards,skipped:drafts.length-fresh.length};
 }
 
@@ -94,7 +99,7 @@ export function undoGrade(session:Session,cards:Card[]){
 export function again(session:Session){
   return {queue:session.past.filter(p=>p.grade&&p.grade!=="会了").map(p=>p.id),past:[]};
 }
-export function sourceTitle(notes:Entry[],c:Card){
+export function sourceTitle(notes:Entry[],c:DraftCard){
   const source=notes.find(n=>n.kind==="知识笔记"&&n.id===c.source.ref.noteId);
   return source?source.document?.title||"未命名笔记":"来源已删除";
 }

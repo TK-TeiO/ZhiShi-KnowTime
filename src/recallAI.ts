@@ -66,7 +66,7 @@ export function instruction(notes:Entry[],request:Request){
   }catch{throw Error("所选材料或问题可能包含密钥、密码或编码附件，请移除后重试。")}
   const job=mode==="cards"?
     "从材料制作复习卡。本次范围："+filter+"。每张卡只提一个具体问题，正面不给答案，不依赖图片或标题。"+
-    "知识点卡问一个概念。错题卡先定位出错步骤，区分原文自述和 AI 推测，不要虚构用户行为。"+
+    "知识点卡问一个概念。只有原文明确记录做错了，才可出错题卡并定位出错步骤。普通练习、易错提醒不算，禁止推测。"+
     "有足够依据和可复核解法才可在错题后给一道换条件的变式并解释计算，不能将原错误当答案。"+
     "只要求错题时可包含变式。问题最多 600 字，答案最多 800 字，解释最多 1000 字。"+
     '格式 {"items":[{"source":1,"quote":"原文短句","kind":"知识点或错题或变式","question":"独立可答的问题","answer":"短答案","why":"必要的一步解释","basis":"仅当原文明确自述时填写原文自述"}]}':
@@ -80,14 +80,18 @@ export function instruction(notes:Entry[],request:Request){
 }
 
 const field=(v:unknown,max:number)=>typeof v==="string"&&v.length<=max?v.trim():"";
-export function readSuggestions(reply:string,request:Request){
-  const cards:DraftCard[]=[],findings:Finding[]=[];
+export function responseItems(reply:string){
   let rows:unknown;
   try{
     if(reply.length>65000)throw Error();
     rows=JSON.parse(reply.trim().replace(/^\x60{3}(?:json)?\s*/i,"").replace(/\s*\x60{3}$/,"")).items;
   }catch{/* Treat all model output as data. */}
   if(!Array.isArray(rows)||rows.length>12)throw Error("返回格式不符合要求，未写入。请重试或改用手工制卡。");
+  return rows;
+}
+export function readSuggestions(reply:string,request:Request,allowEmpty=false){
+  const cards:DraftCard[]=[],findings:Finding[]=[];
+  const rows=responseItems(reply);
   for(const row of rows){
     if(!Number.isInteger(row?.source))continue;
     const part=request.parts[row.source-1],quote=field(row.quote,180);
@@ -107,7 +111,7 @@ export function readSuggestions(reply:string,request:Request){
       if(text)findings.push({text,source});
     }
   }
-  if(!cards.length&&!findings.length)throw Error("笔记资料不足，或没有能逐字对上原文的结果。未写入，请换一段材料或手工制卡。");
+  if(!allowEmpty&&!cards.length&&!findings.length)throw Error("笔记资料不足，或没有能逐字对上原文的结果。未写入，请换一段材料或手工制卡。");
   return {cards,findings,omitted:rows.length-cards.length-findings.length};
 }
 

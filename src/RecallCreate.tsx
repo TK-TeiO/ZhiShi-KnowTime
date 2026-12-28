@@ -4,6 +4,7 @@ import {FilePlus2, PenLine, Send, X, Check, Image as Picture} from "lucide-react
 import {askNote} from "./CollectionFiling";
 import {destination,NoteServicePicker,useNoteService} from "./NoteServicePicker";
 import {matchesScope,maxSources,pageName} from "./knowledgeBase";
+import {headingOnly} from "./cardScan";
 import {readableNote} from "./noteTree";
 import {uid,type Entry} from "./model";
 import {CardFields,CardFilter,CardSource} from "./RecallFields";
@@ -29,7 +30,7 @@ export function RecallCreate({notes,noteId,day,token,mode,cards,accept,saveNote,
   const [checked,check]=useState<Set<string>>();
   const [photo,include]=useState("");
   const [filter,choose]=useState<Filter>("全部");
-  const rows=useMemo(()=>partsFor(notes,id,term),[notes,id,term]);
+  const rows=useMemo(()=>partsFor(notes,id,term).filter(p=>!headingOnly(p.text)),[notes,id,term]);
   const parts=useMemo(()=>checked?rows.filter(p=>checked.has(partId(p))):rows.slice(0,maxSources),[rows,checked]);
   const images=mode==="cards"?parts.filter(p=>imageFor(notes,p)):[];
   const picture=parts.findIndex(p=>partId(p)===photo);

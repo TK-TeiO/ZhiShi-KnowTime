@@ -585,6 +585,21 @@ fn main() {
         .setup(|app| {
             let dir = data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            // Isolated read-only example window. It never loads the user's library.
+            if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--card-examples")) {
+                WebviewWindowBuilder::new(app, "examples", WebviewUrl::App("index.html".into()))
+                    .initialization_script("location.hash = 'card-examples';")
+                    .data_directory(dir.join("ExampleWebView"))
+                    .title("知时制卡示例")
+                    .inner_size(940.0, 740.0)
+                    .on_document_title_changed(|window, title| {
+                        if title.starts_with("知时制卡示例") {
+                            let _ = window.set_title(&title);
+                        }
+                    })
+                    .build()?;
+                return Ok(());
+            }
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(dir.join("WebView"))
                 .on_page_load(|_, payload| {

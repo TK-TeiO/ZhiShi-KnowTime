@@ -39,6 +39,8 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import {RecallDialog} from "./RecallDialog";
+import {RecallExamples} from "./CardExamplesView";
+import {mergeMarks,type ScanMark} from "./cardScan";
 import {emptyCards,isDue,type Card} from "./recall";
 import {applyBatch,emptyShelf,updateShelf,type NoteChange} from "./noteOrganize";
 import { useGitHubNotes, LibraryPanel } from "./GitHubNotes";
@@ -228,7 +230,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, ...data }: Data) {
+function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, reviewScans:_scans, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -364,7 +366,7 @@ function App({ initial }: { initial: Data }) {
     [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
-    [recall,openRecall]=useState<{noteId:string;create:boolean}>(),
+    [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean}>(),
     [key, secret] = useState(""),
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
@@ -523,14 +525,16 @@ function App({ initial }: { initial: Data }) {
   function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
-  async function writeCards(before:Card[],after:Card[]){
+  async function writeCards(before:Card[],after:Card[],marks?:ScanMark[]){
     while(saves.pending)await saves.pending;
     if((ref.current.reviewCards??emptyCards)!==before)return false;
-    patch({reviewCards:after});
+    const prior=ref.current.reviewScans;
+    const reviewScans=marks?mergeMarks(ref.current.notes,prior??[],marks):prior;
+    patch({reviewCards:after,reviewScans});
     if(saves.blocked)saves.retry(ref.current);
     while(saves.pending)await saves.pending;
     if(!saves.blocked)return true;
-    if(ref.current.reviewCards===after)patch({reviewCards:before});
+    if(ref.current.reviewCards===after&&ref.current.reviewScans===reviewScans)patch({reviewCards:before,reviewScans:prior});
     return false;
   }
   async function restoreNote(n:Entry,expected?:Entry){
@@ -1300,6 +1304,9 @@ function App({ initial }: { initial: Data }) {
                   {!!reviewCards.length&&<button className="mr-today" onClick={()=>openRecall({noteId:"",create:false})}>
                     <BookOpen/>记忆卡复习 <b>{due?"今日到期 "+due+" 张":"今日已完成"}</b>
                   </button>}
+                  <button className="ac-today" aria-label="看制卡示例" onClick={()=>openRecall({noteId:"",create:true,sample:true})}>
+                    <BookOpen/>看制卡示例 <span>2 篇笔记 · 3 张卡</span>
+                  </button>
                   {!!d.study?.minutes && (
                     <TodayGoal
                       minutes={d.study.minutes}
@@ -1710,7 +1717,7 @@ function App({ initial }: { initial: Data }) {
           </form>
         </WindowCard>
       )}
-      {recall&&<RecallDialog {...recall} cards={reviewCards} day={today} notes={d.notes} token={key}
+      {recall&&<RecallDialog {...recall} cards={reviewCards} marks={d.reviewScans} day={today} notes={d.notes} token={key}
         write={writeCards} saveNote={restoreNote} close={()=>openRecall(undefined)}/>}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
@@ -2090,7 +2097,9 @@ function Pet() {
     </div>
   );
 }
-if (isPet) {
+if (location.hash==="#card-examples") {
+  root.render(<main className="shell ac-standalone"><section className="mr-dialog"><RecallExamples/></section></main>);
+} else if (isPet) {
   document.body.className = "petbody";
   root.render(<Pet />);
 } else

@@ -10,6 +10,9 @@ import { emptyTraits,initialTraits } from "./src/traits.ts";
 import { encodeSync } from "./src/noteSync.ts";
 import * as recall from "./src/recall.ts";
 import * as deckAI from "./src/recallAI.ts";
+import * as scan from "./src/cardScan.ts";
+import {examples,exampleCards} from "./src/recallExamples.ts";
+import {encodeNote as packExample,decodeNote as openExample} from "./src/noteFormat.ts";
 
 const day="2026-01-02";
 const target={repo:"example/private",repoId:"560",branch:"main"};
@@ -705,4 +708,112 @@ test("同步不投递本机卡片，接收另一端改动仍保留本机自评",
   await sync(b,api);await sync(a,api);
   assert.equal(a.local.data.notes[0].text,"测量变化");
   assert.deepEqual(a.local.data.reviewCards,expected);
+});
+
+const article=text=>({...examples[1],text});
+const scanBatches=(...entries)=>scan.batchesFor(entries.map(scan.scanNote).filter(Boolean));
+const material=batch=>JSON.parse(scan.scanPrompt(batch).split("\n").at(-1)).materials;
+test("自动制卡按篇保留上下文，几十个标题和段落仍是一篇材料，题目与解答一起发送",()=>{
+  const text=Array.from({length:30},(_,i)=>"## 公式 "+i+"\n\n要点 "+i+" 的推导").join("\n\n");
+  const batches=scanBatches(article(text),note);
+  assert.equal(batches.length,1);
+  const data=material(batches[0]);
+  assert.equal(data.length,2);
+  assert.match(data[0].text,/## 公式 0[\s\S]+要点 29 的推导/);
+  assert.match(data[1].text,/塔的高度[\s\S]+如何测距[\s\S]+三角形/);
+  assert.deepEqual(Object.keys(data[0]),["source","title","text"]);
+  assert(!JSON.stringify(data).includes(note.id));
+});
+test("长文分批保留末尾和完整字符，短篇每批至多四篇",()=>{
+  const text=("学".repeat(2199)+"📖").repeat(14)+"完整结尾";
+  const batches=scanBatches(article(text));
+  assert(batches.length>3);
+  const sent=batches.map(b=>material(b)[0].text);
+  assert(sent.every(t=>t.length<=9000&&t.isWellFormed()));
+  assert.equal(sent.join("").replace(/\n/g,""),text);
+  assert.deepEqual(scanBatches(...Array.from({length:9},(_,i)=>({...note,id:"n"+i}))).map(b=>b.length),[4,4,1]);
+});
+test("自动制卡排除摘录、纯标题、空白、跨分段敏感串以及附件，不携带内嵌题图",()=>{
+  const local={...note,document:{...note.document,localOnly:true}};
+  const key="密"+"码："+"x".repeat(12);
+  assert.equal(scan.scanNote(local),undefined);
+  assert.equal(scanBatches(local,article(""),article(examples[1].document.title),article("## 小结\n\n### 目录"),article("文".repeat(2197)+key),
+    article(key),{...note,document:{...note.document,title:key}}).length,0);
+  const imageNote={...note,document:{...note.document,pages:[{...note.document.pages[0],picture:"data:image/png;base64,AAAA"}]}};
+  assert(!scan.scanPrompt(scanBatches(imageNote)[0]).includes("base64"));
+});
+test("制卡示例可作为独立笔记导入，错题同时能定位当时的错误和订正，摄影没有错题",()=>{
+  const cards=exampleCards();
+  assert.deepEqual(cards.map(c=>c.kind),["知识点","错题","知识点"]);
+  for(const n of examples)assert.equal(openExample(packExample(n),day).text,n.text);
+  const wrong=cards[1];
+  assert.match(deckAI.sourceInfo(examples,wrong.evidence).quote,/算错成了 2500/);
+  assert.match(deckAI.sourceInfo(examples,wrong.source).quote,/5572/);
+  assert.equal(wrong.source.ref.noteId,wrong.evidence.ref.noteId);
+  assert.equal(cards[2].source.ref.noteId,examples[1].id);
+});
+const parseScan=(batch,...items)=>scan.parseBatch(batch,JSON.stringify({items}));
+test("提醒、例题、否定、编造或跨篇引文不构成错题，仅引用错误也不能作为答案依据",()=>{
+  for(const mistake of ["这是易错题，常有人算错。","例如有同学算错了。","我没算错。","我觉得这个例子不错。","你会算错吗？","我不会做错。","有人算错了。"]){
+    const batch=scanBatches(article(mistake+"\n\n塔的高度为十米。"))[0];
+    const result=parseScan(batch,{...suggestion,mistake});
+    assert.equal(result.cards.length,0,mistake);
+    assert.equal(result.omitted,1);
+  }
+  const mistake="我算错了。";
+  const batch=scanBatches(article(mistake),note)[0];
+  assert.equal(parseScan(batch,{...suggestion,mistake,source:2},{...suggestion,mistake,quote:mistake},
+    {...suggestion,source:2,mistake:"我选错了。"},suggestion).cards.length,0);
+});
+test("生成的知识点必须能在对应正文定位，不能引用孤立标题，不能越界或编造原文",()=>{
+  const b=scanBatches(article("## 塔的高度\n\n实测为十米。"))[0];
+  const q={...suggestion,kind:"知识点"};
+  const r=parseScan(b,q,{...q,source:2},{...q,quote:"实测为十一米"},{...q,quote:"实测为十米"});
+  assert.equal(r.omitted,3);
+  assert.equal(r.cards.length,1);
+  assert.deepEqual(r.unverified,[examples[1].id]);
+});
+test("普通短篇的候选卡不超过三张，有订正的选择题可以保留",()=>{
+  const mistake="我当时选了乙，应选甲。";
+  const batch=scanBatches(article(mistake+"\n\n正确答案是甲。"))[0];
+  const q={...suggestion,mistake,quote:"正确答案是甲",question:"应选哪项？",answer:"甲"};
+  const r=parseScan(batch,q,...Array.from({length:6},(_,i)=>({...q,kind:"知识点",question:"练习题"+i})));
+  assert.equal(r.cards.length,3);
+  assert.equal(r.cards[0].kind,"错题");
+  assert.equal(r.omitted,4);
+});
+test("有效空结果可记录，异常返回、被过滤或未全部完成的长篇不标记",()=>{
+  const batches=scanBatches(article("学习".repeat(6000)));
+  const [b]=batches;
+  for(const invalid of ["","无法回答","{}",'{"items":42}',JSON.stringify({items:Array(13).fill({})})])
+    assert.throws(()=>scan.parseBatch(b,invalid));
+  const results=new Map([[0,parseScan(b)]]);
+  assert.equal(scan.completedNotes(batches,results).length,0);
+  results.set(1,parseScan(batches[1],suggestion));
+  assert.equal(scan.completedNotes(batches,results).length,0);
+  results.set(1,parseScan(batches[1]));
+  assert.equal(scan.completedNotes(batches,results).length,1);
+});
+test("扫描标记区分正文和标题的修改，移除失效笔记，仅保存在本机",()=>{
+  const n=scan.scanNote(note);
+  assert.equal(n.version,scan.scanNote(structuredClone(note)).version);
+  assert.notEqual(n.version,scan.scanNote({...note,text:"新内容"}).version);
+  assert.notEqual(n.version,scan.scanNote({...note,document:{...note.document,title:"新题"}}).version);
+  const mark={id:n.id,version:n.version};
+  const marks=scan.mergeMarks([note],[{id:"gone",version:"old"},{...mark,version:"old"}],[mark]);
+  assert.deepEqual(marks,[mark]);
+  const a=device();
+  a.local.data.reviewScans=marks;
+  assert(!JSON.stringify(project(a.local)).includes(mark.version));
+});
+test("自动预览和入库沿用同一去重规则，改题前后都不会覆盖旧卡及进度",()=>{
+  const [first,wrong]=exampleCards();
+  const edited=recall.reviseSuggestion(first,{...first,question:"页号怎么求？"});
+  const old=makeCards(edited);
+  const incoming=[first,edited,{...edited,question:" 页号怎么求? "},wrong,wrong];
+  assert.deepEqual(recall.newQuestions(old,incoming),[wrong]);
+  const next=recall.appendCards(old,incoming,day,()=>"next");
+  assert.equal(next.skipped,4);
+  assert.equal(next.cards[1],old[0]);
+  assert.deepEqual(next.cards[0].evidence,wrong.evidence);
 });

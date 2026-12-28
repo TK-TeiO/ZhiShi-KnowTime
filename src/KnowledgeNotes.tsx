@@ -433,7 +433,7 @@ export function KnowledgeNotes({
           )}
         </div>
         <div className="mr-launch">
-          <button onClick={()=>void practice(true)} title="AI 制卡、整理笔记和笔记问答"><Sparkles/>AI 制卡</button>
+          <button onClick={()=>void practice(true)} title="扫描以前的笔记，提取知识点和错题"><Sparkles/>AI 制卡</button>
           <button aria-label="记忆卡复习" title="到期复习与全部卡片" onClick={()=>void practice(false)}>
             <Layers3/>复习{due>0&&<b>{due}</b>}
           </button>
