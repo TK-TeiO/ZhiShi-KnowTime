@@ -38,11 +38,43 @@ export function LiveText({value,apply,label="直接编辑文字"}:{value:string;
   const edit=useContext(NoteEditing);
   const el=useRef<HTMLSpanElement>(null);
   const dirty=useRef(false);
-  useLayoutEffect(()=>{if(el.current&&!dirty.current)el.current.textContent=value},[value,edit!==null]);
+  const timer=useRef<number|undefined>(undefined);
+  const composing=useRef(false);
+  function flush(){
+    const node=el.current;
+    if(!node||!dirty.current||composing.current)return;
+    clearTimeout(timer.current);
+    dirty.current=false;edit?.pending(false);
+    const next=node.innerText.replace(/\r/g,"").replace(/\n$/,"");
+    if(next!==value)apply(next);
+  }
+  function schedule(){
+    clearTimeout(timer.current);
+    if(!composing.current)timer.current=window.setTimeout(()=>el.current?.dispatchEvent(new Event("zs-flush")),400);
+  }
+  useLayoutEffect(()=>{
+    const node=el.current;
+    if(!node)return;
+    if(!dirty.current&&node.textContent!==value&&node.innerText!==value){
+      const selected=node===document.activeElement?window.getSelection():null;
+      const offset=selected?.focusOffset??0;
+      node.textContent=value;
+      if(selected&&node.firstChild)selected.collapse(node.firstChild,Math.min(offset,value.length));
+    }
+  },[value,!!edit]);
+  useLayoutEffect(()=>{
+    const node=el.current;
+    if(!node)return;
+    node.addEventListener("zs-flush",flush);
+    return ()=>node.removeEventListener("zs-flush",flush);
+  });
+  useLayoutEffect(()=>()=>clearTimeout(timer.current),[]);
   if(!edit)return <>{value}</>;
-  return <span ref={el} className="zs-live" role="textbox" aria-label={label} contentEditable="plaintext-only"
+  return <span ref={el} className="zs-live" role="textbox" aria-label={label} data-placeholder={label==="直接编辑标题"?"未命名笔记":undefined} contentEditable="plaintext-only"
     suppressContentEditableWarning spellCheck={false}
-    onInput={()=>{dirty.current=true;edit.pending(true)}}
+    onInput={()=>{dirty.current=true;edit.pending(true);schedule()}}
+    onCompositionStart={()=>{composing.current=true;clearTimeout(timer.current)}}
+    onCompositionEnd={()=>{composing.current=false;schedule()}}
     onPaste={e=>e.stopPropagation()} onDrop={e=>{e.preventDefault();e.stopPropagation()}}
     onKeyDown={e=>{
       if(e.nativeEvent.isComposing)return;
@@ -52,13 +84,7 @@ export function LiveText({value,apply,label="直接编辑文字"}:{value:string;
       }
       if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.currentTarget.blur()}
     }}
-    onBlur={e=>{
-      if(!dirty.current)return;
-      dirty.current=false;edit.pending(false);
-      const next=e.currentTarget.innerText.replace(/\r/g,"").replace(/\n$/,"");
-      if(next!==value)apply(next);
-      else e.currentTarget.textContent=value;
-    }}/>;
+    onBlur={flush}/>;
 }
 export function QuestionText({index,value}:{index:number;value:string}){
   const edit=useContext(NoteEditing);

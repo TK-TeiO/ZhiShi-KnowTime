@@ -3783,3 +3783,39 @@ test("旧单次拖动不改变类型，未来冲突拒绝整次改动",()=>{
   const shifted=weeklyPlan.dragTime(rows,single,{...single,end:740}).rows;
   assert.deepEqual(shifted,[wkBase,{...single,end:740}]);
 });
+
+import {noteHistory, sameDraft} from "./src/noteHistory.ts";
+
+test("笔记撤销合并连续输入，停笔、换输入框和保存各自分组",()=>{
+  const h=noteHistory({text:""}),field={},other={};
+  h.record({text:"你"},field,100);
+  h.record({text:"你好"},field,400);
+  h.record({text:"你好。"},field,1300);
+  h.record({text:"你好。标题"},other,1301);
+  h.boundary();
+  h.record({text:"你好。标题一"},other,1302);
+  assert.equal(h.step(false).text,"你好。标题");
+  assert.equal(h.step(false).text,"你好。");
+  assert.equal(h.step(false).text,"你好");
+  assert.equal(h.step(false).text,"");
+  assert.equal(h.canUndo,false);
+  assert.equal(h.step(true).text,"你好");
+  assert.equal(h.record({text:"你好"}),false);
+  assert.equal(h.canRedo,true);
+  h.record({text:"新正文"});
+  assert.equal(h.canRedo,false);
+  assert.equal(h.step(true),undefined);
+});
+
+test("笔记历史限制步数，恢复画布和题图引用，回到已保存快照清除修改状态",()=>{
+  const image={},board={},saved={image,board,text:"旧正文"};
+  const history=noteHistory(saved,2);
+  history.record({...saved,board:{}});
+  assert(sameDraft(history.step(false),saved));
+  assert.equal(history.step(true).image,image);
+  history.record({...saved,text:"第二版"});
+  history.record({...saved,text:"第三版"});
+  assert.equal(history.step(false).text,"第二版");
+  assert.notEqual(history.step(false).board,board);
+  assert.equal(history.step(false),undefined);
+});

@@ -1,3 +1,4 @@
+import type {LeaveNote,WriteNote} from "./useNoteSession";
 import { localOnly } from "./excerpts.ts";
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
@@ -41,6 +42,8 @@ type Props = {
   notes: Entry[];
   today: string;
   hideDirectory: boolean;
+  leave: LeaveNote;
+  writeNote: WriteNote;
   unsaved: RefObject<boolean>;
   save: (entry: Entry) => void;
   remove: (entry: Entry, dirty?: boolean) => Promise<boolean>;
@@ -59,7 +62,7 @@ export function KnowledgeNotes({
   notes,
   today,
   hideDirectory,
-  unsaved,
+  unsaved, leave, writeNote,
   save,
   remove,
   onSource,
@@ -123,21 +126,22 @@ export function KnowledgeNotes({
       open(next, reader.query);
     }
   }, [github.refresh]);
+  const leaveCurrent=()=>leave.current?.() ?? confirmDiscardNote();
   async function switchTo(entry: Entry) {
     if (!mapping && entry.id === active && reader.query === needle) return;
-    if (unsaved.current && !(await confirmDiscardNote())) return;
+    if (unsaved.current && !(await leaveCurrent())) return;
     showMap(false);
     open(entry, needle);
   }
   async function create() {
-    if (unsaved.current && !(await confirmDiscardNote())) return;
+    if (unsaved.current && !(await leaveCurrent())) return;
     search("");
     showMap(false);
     open(newKnowledgeNote(today, scope));
   }
   async function selectScope(path: string | null) {
     if (path === scope && !term) return;
-    if (unsaved.current && !(await confirmDiscardNote())) return;
+    if (unsaved.current && !(await leaveCurrent())) return;
     setScope(path);
     list.current?.scrollTo(0, 0);
     const next = entries.find(
@@ -155,7 +159,7 @@ export function KnowledgeNotes({
     if (!navigating) open(n);
   }
   async function importDraft(n: Entry) {
-    if (unsaved.current && !(await confirmDiscardNote())) return;
+    if (unsaved.current && !(await leaveCurrent())) return;
     showMap(false);
     open(n);
   }
@@ -213,7 +217,7 @@ export function KnowledgeNotes({
             <ImportNote day={today} preview={importDraft} />
           </div>
           <button className="sm-toggle" aria-pressed={mapping} onClick={async()=>{
-            if(!mapping&&unsaved.current&&!(await confirmDiscardNote()))return;
+            if(!mapping&&unsaved.current&&!(await leaveCurrent()))return;
             const target=matches.find(n=>n.id===reader.entry?.id)??matches[0]??inScope[0];
             open(target,needle);
             showMap(!mapping);
@@ -345,7 +349,11 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
-          inline={{ filingService, onVisit: setActive, onSource, canOpen, chat }}
+          inline={{ leave, write:async (n,retry)=>{
+            const ok=await writeNote(n,retry);
+            if(ok) setReader(old=>!old.entry?.id||old.entry.id===n.id?{...old,entry:n}:old);
+            return ok;
+          }, filingService, onVisit: setActive, onSource, canOpen, chat }}
           close={cancel}
           save={commit}
           remove={deleteEntry}

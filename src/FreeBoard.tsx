@@ -1,3 +1,5 @@
+import {useContext} from "react";
+import {EditHistory} from "./useNoteSession";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as PE, type RefObject } from "react";
 import { ArrowUpRight, BookOpen, ChevronsDownUp, ChevronsUpDown, Check, Expand, Focus, GripHorizontal, Hand, ImagePlus, Maximize2, Minus, MousePointer2, PenLine, Plus, Redo2, Shrink, StickyNote, Trash2, Undo2 } from "lucide-react";
 import { anchor, clamp, colors, emptyBoard, erase, frameAll, limits, origin, resolveAnchor, world, zoomHere,
@@ -113,6 +115,7 @@ export function FreeBoard(props:Props){
   const stage=useRef<HTMLDivElement>(null);
   const file=useRef<HTMLInputElement>(null);
   const gesture=useRef<Gesture | undefined>(undefined);
+  const unified=useContext(EditHistory);
   const past=useRef<(Board|undefined)[]>([]);
   const future=useRef<(Board|undefined)[]>([]);
   const [tool,setTool]=useState<Tool>("select");
@@ -182,7 +185,7 @@ export function FreeBoard(props:Props){
   function leave(){write("");changedText.current=""}
   function choose(t:Tool){setTool(t);leave();report("");select("");stage.current?.focus({preventScroll:true})}
   function record(next:Board,typing=""){
-    if(!typing||typing!==changedText.current){
+    if(!unified&&(!typing||typing!==changedText.current)){
       past.current=[...past.current.slice(-49),latest.current.board];
       future.current=[];
     }
@@ -190,6 +193,7 @@ export function FreeBoard(props:Props){
     latest.current.change(next);
   }
   function history(back:boolean){
+    if(unified){if(!gesture.current)unified.step(!back);return}
     const a=back?past:future, z=back?future:past;
     if(!a.current.length||gesture.current)return;
     const restored=a.current.pop();
@@ -333,8 +337,8 @@ export function FreeBoard(props:Props){
         {colors.map(color=><button className="fb-swatch" key={color} data-tone={color} title={tones[color]} aria-label={tones[color]}
           aria-pressed={selectedTone===color} onClick={()=>tint(color)}><span>{selectedTone===color&&<Check/>}</span></button>)}
         <i/>
-        <button aria-label="撤销画布操作" title="撤销 Ctrl+Z" disabled={!past.current.length} onClick={()=>history(true)}><Undo2/></button>
-        <button aria-label="重做画布操作" title="重做 Ctrl+Y" disabled={!future.current.length} onClick={()=>history(false)}><Redo2/></button>
+        <button aria-label="撤销画布操作" title="撤销 Ctrl+Z" disabled={unified?!unified.canUndo:!past.current.length} onClick={()=>history(true)}><Undo2/></button>
+        <button aria-label="重做画布操作" title="重做 Ctrl+Y" disabled={unified?!unified.canRedo:!future.current.length} onClick={()=>history(false)}><Redo2/></button>
         <button aria-label="删除选中对象" title="删除选中对象及相连箭头" disabled={!active} onClick={remove}><Trash2/></button>
       </div>
       <button className="fb-wide" title={full?"退出专注画布":"展开画布"} aria-label={full?"退出专注画布":"展开画布"} onClick={()=>expand(!full)}>{full?<Shrink/>:<Expand/>}</button>

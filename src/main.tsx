@@ -169,7 +169,7 @@ const saves = snapshotQueue<Data>(
   () => updateStatus("已保存在本机"),
   (error) => {
     updateStatus(String(error));
-    inform("未能保存修改", "请先在设置里导出备份。\n" + String(error));
+    inform("未能保存修改", "如果正在编辑知识笔记，可按 Ctrl+S 重试，或先点「导出草稿」保存副本。其他资料请在设置里导出备份。\n" + String(error));
   },
 );
 function persist(data: Data) {
@@ -339,6 +339,7 @@ function App({ initial }: { initial: Data }) {
     [parent, under] = useState(""),
     [note, noteEdit] = useState<Entry>(),
     [noteQuery, setNoteQuery] = useState(""),
+    noteLeave = useRef<null|(()=>Promise<boolean>)>(null),
     unsavedNote = useRef(false),
     [pet, setPet] = useState(false),
     [choosing, choosePet] = useState(false),
@@ -397,7 +398,7 @@ function App({ initial }: { initial: Data }) {
     };
     if (page === notesPage && next !== page && unsavedNote.current) {
       if (!document.querySelector(".zs-prompt[open]")) {
-        void confirmDiscardNote().then((ok) => {
+        void (noteLeave.current?.() ?? confirmDiscardNote()).then((ok) => {
           if (ok) enter();
         });
       }
@@ -492,6 +493,16 @@ function App({ initial }: { initial: Data }) {
     view(today);
     journal();
   }
+  async function writeNote(n: Entry, retry: boolean) {
+    const notes = ref.current.notes.slice();
+    const pos = notes.findIndex(item => item.id === n.id);
+    if (pos < 0) notes.unshift(n);
+    else notes[pos] = n;
+    patch({notes});
+    if (retry && saves.blocked) saves.retry(ref.current);
+    while (saves.pending) await saves.pending;
+    return !saves.blocked;
+  }
   function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
@@ -572,15 +583,15 @@ function App({ initial }: { initial: Data }) {
             while (saves.pending || traitWrites.pending || petWrites.pending)
               await Promise.all([saves.pending, traitWrites.pending, petWrites.pending]);
             if (
-              unsavedNote.current &&
-              !(await ask({
+              unsavedNote.current && !saves.blocked &&
+              !(await (noteLeave.current?.() ?? ask({
                 title: "放弃笔记修改并退出知时？",
                 message:
                   "本次编辑尚未保存。取消退出即可回到笔记，继续编辑或保存。",
                 danger: true,
                 action: "放弃并退出",
                 icon: Bell,
-              }))
+              })))
             )
               return;
             if (unfiled.current && !(await ask({
@@ -1366,6 +1377,8 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              leave={noteLeave}
+              writeNote={writeNote}
               filingService={{service:chats.service,token:key}}
               initialId={clipVisit}
               github={github}

@@ -1,3 +1,5 @@
+import {EditHistory,useNoteSession,type WriteNote,type LeaveNote} from "./useNoteSession";
+import {Undo2,Redo2} from "lucide-react";
 import { FreeBoard } from "./FreeBoard";
 import { hasWriting, type Camera } from "./noteBoard";
 import { PanelsTopLeft } from "lucide-react";
@@ -76,6 +78,8 @@ type ReaderProps = {
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    leave: LeaveNote;
+    write: WriteNote;
     filingService?: FilingService;
     chat: import("./conversations").ChatBook;
     onVisit: (id: string) => void;
@@ -244,13 +248,17 @@ function ReaderView({
     }
     setDoc(next);
   }
+  const [writingBody,writeBody]=useState(false);
   const [text, setText] = useState(note.text);
   const [question, setQuestion] = useState(note.question || "");
   // 搜索范围取打开时的快照，避免编辑命中词后定位突然改变。
   const [hits] = useState(() => [...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
-  const imported = !!inline && !note.id && (!!note.text || !!note.document?.localOnly || !!doc.board);
+  const [imported]=useState(()=>!!inline&&!visit.id&&!!(note.source||note.text||doc.localOnly||doc.board||doc.pages.length||note.id));
+  const auto=!!inline&&!imported;
+  const [permanentId]=useState(()=>note.id||uid());
+  const [originalText]=useState(note.text);
   const camera = useRef<Camera | undefined>(undefined);
   const sourceTop = useRef(doc.board?.scroll??0);
   const [canvas, setCanvasView] = useState(!!inline && visit.page === undefined &&
@@ -328,7 +336,7 @@ function ReaderView({
   const invalid =
     !sectionPath(doc.section) && !(inline && !doc.section.trim())
       ? "分区"
-      : !doc.title.trim()
+      : !auto && !doc.title.trim()
         ? "笔记标题"
         : !text.trim() && !doc.pages.some(p => p.excerpt) && !hasWriting(doc.board)
           ? "核心笔记正文"
@@ -352,7 +360,7 @@ function ReaderView({
   const rulesChanged =
     !!remember.length || rules.length !== (originalRules?.length ?? 0);
   const [typing,pending]=useState(false);
-  const changed =
+  const legacyChanged =
     typing || rulesChanged ||
     (!!note.id && !visit.id) ||
     !sameItems(doc.tags, original.tags) ||
@@ -376,6 +384,18 @@ function ReaderView({
           !sameItems(p.tags, before.tags)
         );
       }));
+  const draft=useMemo(()=>({doc,text,question,links,hidden,assets,rules,remember,manual}),
+    [doc,text,question,links,hidden,assets,rules,remember,manual]);
+  const session=useNoteSession({
+    shell,draft,invalid,loading:loadingImage,typing,leave:inline?.leave,write:auto?inline?.write:undefined,
+    discard:confirmDiscardNote,
+    prepare:()=>{saveRules();return prepare()},
+    restore:s=>{
+      setDoc(s.doc);setText(s.text);setQuestion(s.question);setLinks(s.links);hide(s.hidden);
+      attach(s.assets);setRules(s.rules);selectRule(s.remember);setManual(s.manual);
+    },
+  });
+  const changed=auto?session.changed:legacyChanged;
   useLayoutEffect(() => {
     if (!changed) return;
     unsaved.current = true;
@@ -467,7 +487,10 @@ function ReaderView({
       query,
       top: panel ? pageTop.current : body.current?.scrollTop,
     };
-    if (!note.id || changed) {
+    if(auto){
+      if(!await session.exit())return;
+      if(note.id||changed)from.id=permanentId;
+    }else if (!note.id || changed) {
       if (invalid) {
         setPanel(undefined);
         locateMissing();
@@ -499,12 +522,15 @@ function ReaderView({
     if (changed && !(await confirmDiscardNote())) return;
     close();
   }
-  function commit(saved: Entry, stayOpen = false) {
+  function saveRules() {
     if (rulesChanged && onRules) {
       onRules(
         remember.length ? rememberRule(rules, remember, doc.section) : rules,
       );
     }
+  }
+  function commit(saved: Entry, stayOpen = false) {
+    saveRules();
     save(saved, stayOpen);
   }
   function prepare(): Entry {
@@ -513,14 +539,14 @@ function ReaderView({
     );
     return {
       ...note,
-      id: note.id || uid(),
-      text: text.trim(),
+      id: permanentId,
+      text: auto?text:text.trim(),
       question: question.trim() || undefined,
       document: {
         ...doc,
         ...(doc.board ? {board:{...doc.board,view:camera.current??doc.board.view,scroll:sourceTop.current}} : {}),
         assets: usedAssets(text, pages, assets),
-        title: doc.title.trim(),
+        title: doc.title.trim() || "未命名笔记",
         section: sectionPath(doc.section),
         links: links.length ? links : undefined,
         pages,
@@ -589,12 +615,14 @@ function ReaderView({
     put:(page,s,layout)=>{
       if(page===-1){
         setText(s);
-        setDoc(old=>({...old,layout:editedLayout(s,layout,note.text,original.layout)}));
+        setDoc(old=>({...old,layout:editedLayout(s,layout,originalText,original.layout)}));
       }else setDoc(old=>({...old,pages:old.pages.map((p,i)=>i===page?{...p,answer:s,
         layout:editedLayout(s,layout,original.pages[i].answer,original.pages[i].layout)}:p)}));
     }
   };
+  const rescue=session.failed&&!invalid&&!loadingImage&&!typing;
   const content = (
+    <EditHistory.Provider value={auto?session.actions:null}>
     <NoteEditing.Provider value={inline&&!panel&&!editing?direct:null}>
     <div className="ks-shell" ref={shell}>
       <div className="ks-top">
@@ -621,17 +649,17 @@ function ReaderView({
           </b>
         )}
         <span className="ks-day">{note.day}</span>
-        {inline&&!editing&&!panel&&!changed&&<small className="zs-direct-tip">点击文字即可修改</small>}
+        {inline&&!editing&&!panel&&<small className="zs-direct-tip">点击文字即可修改</small>}
         {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
-        {changed && <small>未保存</small>}
+        {!auto && changed && <small>未保存</small>}
         <span className="spacer" />
         {inline && <button className="fb-toggle" aria-label={onBoard?"切换到文档":"切换到画布"}
           title={onBoard?"阅读和编辑原文":"在画布上移动原文、书写便签和连线"}
           onClick={()=>{setPanel(undefined);edit(false);setCanvasView(!onBoard)}}>
           {onBoard?<><BookOpen/>文档</>:<><PanelsTopLeft/>画布</>}
         </button>}
-        {inline?.filingService && doc.localOnly && !!note.id && !editing && !changed &&
-          <RefileExcerpt id={note.id} books={library.books} rules={rules} sections={sections} doc={doc} route={inline.filingService} apply={metadata=>{
+        {inline?.filingService && doc.localOnly && !!note.id && !editing &&
+          <RefileExcerpt disabled={changed} id={note.id} books={library.books} rules={rules} sections={sections} doc={doc} route={inline.filingService} apply={metadata=>{
             setManual(true); selectRule([]); setDoc({...doc,...metadata});
           }}/>}
         {inline &&
@@ -802,7 +830,7 @@ function ReaderView({
           <div className="ks-paper ks-panel">
             <p className="ks-muted">
               仅补回下列 {recovered.length}{" "}
-              个演示，不改动原有正文和问答。保存修改后才会写入笔记。
+              个演示，不改动原有正文和问答。{auto?"恢复后自动保存，可按 Ctrl+Z 撤销。":"保存后写入笔记。"}
             </p>
             <DemoDeck
               demos={recovered}
@@ -1003,7 +1031,7 @@ function ReaderView({
                         layout: editedLayout(
                           s,
                           layout,
-                          note.text,
+                          originalText,
                           original.layout,
                         ),
                       }));
@@ -1020,7 +1048,12 @@ function ReaderView({
                   {!multiColumn && extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
-                  {panel !== "demos" && (
+                  {auto&&!doc.pages.length&&(writingBody||!text.trim()) ? (
+                    <textarea className="kn-blank" aria-label="直接编辑正文" placeholder="点这里开始写笔记…"
+                      value={text} onFocus={()=>writeBody(true)} onBlur={()=>writeBody(false)}
+                      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}
+                      onChange={e=>{setText(e.target.value);setDoc(old=>({...old,layout:undefined}))}}/>
+                  ) : panel !== "demos" && (
                     <NoteFlow part={-1} layout={doc.layout} text={text} assets={assets}
                       excerpt={doc.localOnly ? excerptCitation : undefined} />
                   )}
@@ -1035,19 +1068,19 @@ function ReaderView({
         </div>
       </div>}
       <div className="ks-foot">
-        {note.id && (
+        {(note.id||rescue) && (
           <button
             className="kn-export"
-            title={changed ? "请先保存修改" : "导出为 .zsn 文件"}
-            disabled={changed}
-            onClick={() => void exportNotebookFile(note)}
+            title={rescue?"导出当前未保存的笔记，保留一份本机副本":changed ? (auto?"等待保存完成，或按 Ctrl+S":"请先保存修改") : "导出为 .zsn 文件"}
+            disabled={changed&&!rescue}
+            onClick={() => void exportNotebookFile(rescue?prepare():note)}
           >
             <Download />
-            导出
+            {rescue?"导出草稿":"导出"}
           </button>
         )}
         <small role="status">
-          {onBoard && invalid==="核心笔记正文" ? "双击写便签，或切换到文档编辑正文" : loadingImage
+          {onBoard && invalid==="核心笔记正文" ? "双击写便签，或切换到文档编辑正文" : auto&&!changed&&invalid==="核心笔记正文" ? "写下内容后自动保存" : loadingImage
             ? "正在处理图片…"
             : invalid
               ? "请补全" +
@@ -1063,12 +1096,19 @@ function ReaderView({
                     : "仅在本机保存") +
                 (missing ? " · " + missing + " 张原图不可用" : "")}
         </small>
-        {invalid && (
+        {invalid && (!auto||changed) && (
           <button type="button" onClick={locateMissing}>
             去补全
           </button>
         )}
         <span className="spacer" />
+        {auto ? <div className="kn-save-state">
+          <small role="status" className={session.failed?"error":""} title="立即保存 Ctrl+S">{session.status}</small>
+          {!onBoard&&!editing&&<>
+            <button aria-label="撤销" title="撤销 Ctrl+Z" disabled={!session.actions.canUndo} onMouseDown={e=>e.preventDefault()} onClick={()=>session.actions.step(false)}><Undo2/></button>
+            <button aria-label="重做" title="重做 Ctrl+Y / Ctrl+Shift+Z" disabled={!session.actions.canRedo} onMouseDown={e=>e.preventDefault()} onClick={()=>session.actions.step(true)}><Redo2/></button>
+          </>}
+        </div> : <>
         {inline && (!note.id || changed || editing) && (
           <button onClick={() => void cancel(true)}>取消</button>
         )}
@@ -1083,9 +1123,9 @@ function ReaderView({
         >
           <Check />
           {note.id ? "保存修改" : "保存笔记"}
-        </button>
+        </button></>}
       </div>
-    </div></NoteEditing.Provider>
+    </div></NoteEditing.Provider></EditHistory.Provider>
   );
   if (inline) return <div className="ks-reader kn-reader">{content}</div>;
   return (

@@ -444,3 +444,12 @@ main.kn-main {
   .kn-reader .kn-deck-bar .spacer { display: none; }
   .kn-reader .kn-deck-bar strong { width: 100%; }
 }
+
+.kn-save-state {display:flex;align-items:center;gap:4px;white-space:nowrap}
+.kn-reader .ks-foot .kn-save-state small {max-width:none;margin-right:6px;font-size:12px}
+.kn-save-state button {padding:6px}
+.kn-save-state .error {color:var(--danger,#bd3838)}
+
+.kn-reader .kn-blank {display:block;box-sizing:border-box;width:100%;min-height:12em;field-sizing:content;resize:vertical;background:transparent;color:inherit;font:inherit;line-height:1.8;border:0;padding:8px 0}
+
+.kn-reader .zs-live[data-placeholder]:empty::after {content:attr(data-placeholder)}

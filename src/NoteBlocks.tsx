@@ -1,3 +1,5 @@
+import {useContext} from "react";
+import {EditHistory} from "./useNoteSession";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   Columns2,
@@ -220,6 +222,21 @@ export function NoteEditor({
       .join("\n\n");
   const [rawText, setRawText] = useState("");
   const [raw, showRaw] = useState(false);
+  const unified=useContext(EditHistory);
+  // Refresh content on undo without remounting the editor or closing source mode.
+  const restored=useRef(unified?.epoch);
+  useLayoutEffect(()=>{
+    if(unified?.epoch===restored.current)return;
+    restored.current=unified?.epoch;
+    const updated=parts(value,layout);
+    const keys=new Map(pieces.map(p=>[p.id,p.key]));
+    const sizes=unpackLayout(value,layout)?layout!.widths:[1];
+    setPieces(updated.map(p=>({...p,key:keys.get(p.id)??p.key})));
+    setWidths(sizes);
+    if(raw)setRawText(sizes.length===1?value:updated.filter(p=>p.lane===Math.min(lane,sizes.length-1)).map(p=>p.source).join("\n\n"));
+    lastEdited.current=undefined;
+    cursor.current=undefined;
+  },[unified?.epoch]);
   const [past, undo] = useState<Snapshot[]>([]);
   const [future, redo] = useState<Snapshot[]>([]);
   const area = useRef<HTMLDivElement>(null);
@@ -238,7 +255,7 @@ export function NoteEditor({
   }
   function commit(blocks: Piece[], typing?: number, nextWidths = widths) {
     if (!blocks.length) blocks = [piece(md(""))];
-    if (typing === undefined || lastEdited.current !== typing)
+    if (!unified && (typing === undefined || lastEdited.current !== typing))
       undo((old) => [...old.slice(-19), snapshot()]);
     lastEdited.current = typing;
     redo([]);
@@ -249,6 +266,7 @@ export function NoteEditor({
     change(data.text, data.layout);
   }
   function history(forward: boolean) {
+    if(unified){unified.step(forward);return}
     const stack = forward ? future : past;
     if (!stack.length) return;
     (forward ? undo : redo)((old) => [...old, snapshot()]);
@@ -835,7 +853,7 @@ export function NoteEditor({
             <button
               aria-label="撤销内容修改"
               title="撤销"
-              disabled={!past.length}
+              disabled={unified?!unified.canUndo:!past.length}
               onClick={() => history(false)}
             >
               <Undo2 />
@@ -843,7 +861,7 @@ export function NoteEditor({
             <button
               aria-label="重做内容修改"
               title="重做"
-              disabled={!future.length}
+              disabled={unified?!unified.canRedo:!future.length}
               onClick={() => history(true)}
             >
               <Redo2 />

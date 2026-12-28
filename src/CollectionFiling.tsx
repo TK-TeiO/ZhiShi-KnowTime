@@ -100,7 +100,8 @@ export function FilingSettings(){
 }
 
 export type FilingService = {service:ServiceConfig; token:string};
-export function RefileExcerpt({route,doc,apply,id,books,rules,sections}:{
+export function RefileExcerpt({route,doc,apply,id,books,rules,sections,disabled}:{
+  disabled:boolean;
   id:string; books:ReadonlyMap<string,Entry>; rules:FilingRule[]; sections:string[];
   route:FilingService; doc:StudyDocument; apply:(metadata:Pick<StudyDocument,"title"|"section"|"tags">)=>void;
 }){
@@ -143,7 +144,7 @@ export function RefileExcerpt({route,doc,apply,id,books,rules,sections}:{
     }
   }
   return <>
-    <button onClick={()=>{provider.select(pinnedProvider());box.current?.showModal();}}><Sparkles/>AI 重新归档</button>
+    <button disabled={disabled} onClick={()=>{provider.select(pinnedProvider());box.current?.showModal();}}><Sparkles/>AI 重新归档</button>
     {createPortal(<dialog className="zs-inbox zs-filing" aria-label="AI 重新归档" ref={box} onClose={reset}>
       <header><Sparkles/><strong>AI 重新归档</strong><button aria-label="关闭重新归档" onClick={()=>box.current?.close()}><X/></button></header>
       <div className="zs-inbox-body">
@@ -158,7 +159,7 @@ export function RefileExcerpt({route,doc,apply,id,books,rules,sections}:{
             </select>
           </label><small>{match}</small></div>
           <p>新标签　{suggestion.tags.map(t=>"#"+t).join("　")}</p>
-          <p>应用会替换标题、分区和笔记标签。核对后点「保存修改」才会写入。</p>
+          <p>应用会替换标题、分区和笔记标签。点「应用建议」后自动保存，可按 Ctrl+Z 撤销。</p>
         </> : <>
           <NoteServicePicker route={provider} label="本次归档服务" disabled={busy}/>
           <p>只发送这篇笔记各页的问答文字，长文抽取首、中、尾。目录仅在本机匹配，优先沿用已有分区。</p>
