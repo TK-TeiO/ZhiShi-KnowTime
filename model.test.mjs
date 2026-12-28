@@ -3819,3 +3819,101 @@ test("笔记历史限制步数，恢复画布和题图引用，回到已保存�
   assert.notEqual(history.step(false).board,board);
   assert.equal(history.step(false),undefined);
 });
+
+import {changeProse, newNoteSelection, noteStyles, webAddress} from "./src/noteProse.ts";
+import {cleanPaste,replaceRun} from "./src/replaceRun.ts";
+
+function selectionOf(text,word){
+  const at=text.indexOf(word);
+  assert(at>=0);
+  return newNoteSelection(text,at,at+word.length);
+}
+
+test("跨段排版跳过代码、公式和交互演示，保留原来的 Markdown",()=>{
+  const code="~~~js\n强调\n~~~",demo=stepDiagram("强调");
+  const raw=["段首强调","`强调`",code,demo,"$x^2$ 强调"].join("\n\n");
+  const picks=newNoteSelection(raw,0,raw.length);
+  assert.equal(picks.length,2);
+  const marked=changeProse(raw,undefined,picks,"mark").text;
+  assert(marked.startsWith("<mark>段首强调</mark>"));
+  assert(marked.includes(code)&&marked.includes(demo)&&marked.includes("`强调`"));
+  assert(marked.endsWith("$x^2$<mark> 强调</mark>"));
+  assert.equal(parseBody(marked).clips.length,1);
+});
+
+test("中文粗体叠加高亮、改字号、移除一部分时不露出星号",()=>{
+  const raw="先**理解含义**再记忆";
+  const act=(text,word,action)=>changeProse(text,undefined,selectionOf(text,word),action).text;
+  const marked=act(raw,"理解含义","mark");
+  assert.equal(marked,"先<strong><mark>理解含义</mark></strong>再记忆");
+  const big=act(marked,"理解含义","big");
+  const small=act(big,"理解含义","small");
+  assert.equal(act(small,"理解含义","normal"),marked);
+  assert.equal(act(raw,"解含","unstrong"),"先<strong>理</strong>解含<strong>义</strong>再记忆");
+  assert.equal(act(marked,"理解含义",{replace:""}),"先再记忆");
+  assert.equal(act(marked,"解含","unstrong"),
+    "先<strong><mark>理</mark></strong><mark>解含</mark><strong><mark>义</mark></strong>再记忆");
+});
+
+test("只解释成对、无属性的行内排版标记，预览、目录检索与便携文件兼容",()=>{
+  const tree=richTree("左<mark>词</mark>右 <mark id=x>原文</mark> `<big>原样</big>`");
+  noteStyles()(tree);
+  const children=tree.children[0].children;
+  assert.equal(children.filter(c=>c.data?.hName==="mark").length,1);
+  assert(children.some(c=>c.type==="html"&&c.value==="<mark id=x>"));
+  assert(children.some(c=>c.type==="inlineCode"&&c.value==="<big>原样</big>"));
+  const entry={id:"n",kind:"知识笔记",day:"2026-01-02",text:"左<mark>词</mark>右",
+    document:{version:1,title:"新笔记",section:"示例",pages:[]}};
+  assert.equal(notePreview(entry).excerpt,"左词右");
+  assert.deepEqual([...matchingNotePages(entry,"左词右")],[-1]);
+  assert.equal(decodeNote(encodeNote(entry),entry.day).text,entry.text);
+});
+
+test("多次出现同一词，前面有反斜线公式和代码时仍精确写回原稿",()=>{
+  const raw="重复\\(a+b\\)重复 `代码` \\(c\\)重复";
+  const rendered=mathText(raw),from=rendered.lastIndexOf("重复");
+  const run={from,to:from+2,value:"重复"};
+  assert.equal(replaceRun(raw,rendered,run,"末尾"),raw.slice(0,-2)+"末尾");
+  assert.equal(changeProse(raw,undefined,[{...run,start:0,end:2}],"mark").text,
+    raw.slice(0,-2)+"<mark>重复</mark>");
+});
+
+test("安全链接、修改和取消，只处理显示文字，替换保留链接目标",()=>{
+  for(const bad of ["javascript:void(0)","file:///test","data:,xx","https://","//example.org","https://x@y/"])
+    assert.equal(webAddress(bad),undefined);
+  const url=webAddress("https://example.org/a(b)?x=4&y=5");
+  assert.equal(url,"https://example.org/a%28b%29?x=4&amp;y=5");
+  const raw="参考材料",linked=changeProse(raw,undefined,selectionOf(raw,"材料"),{url}).text;
+  assert.equal(linked,"参考[材料]("+url+")");
+  const apply=action=>changeProse(linked,undefined,selectionOf(linked,"材料"),action).text;
+  assert.equal(apply({replace:"示例"}),"参考[示例]("+url+")");
+  assert.equal(apply({url:"https://example.org/"}),"参考[材料](https://example.org/)");
+  assert.equal(apply("unlink"),raw);
+});
+
+test("分栏替换不改变编号、宽度和未命中内容，拒绝失效选区",()=>{
+  const cells=[{lane:0,id:"left",source:"甲乙"},{lane:1,id:"right",source:"乙丙"}];
+  const {text,layout}=packLayout(cells,[0.7,1.3]);
+  const picks=cells.flatMap(c=>selectionOf(c.source,"乙").map(p=>({...p,cell:c.id})));
+  const next=changeProse(text,layout,picks,{replace:"目标"});
+  assert.deepEqual(next.layout.widths,layout.widths);
+  assert.deepEqual(unpackLayout(next.text,next.layout),cells.map(c=>({...c,source:c.source.replace("乙","目标")})));
+  assert.throws(()=>changeProse(text,layout,[{...picks[0],cell:"deleted"}],"strong"));
+});
+
+test("列表按选中行切换，粘贴清理保留中文、空行、缩进和组合表情",()=>{
+  const raw="第一条\n\n第二条";
+  const apply=(s,action)=>changeProse(s,undefined,newNoteSelection(s,0,s.length),action).text;
+  const list=apply(raw,"numbers");
+  assert.equal(list,"1. 第一条\n\n2. 第二条");
+  assert.equal(apply(list,"bullets"),"- 第一条\n\n- 第二条");
+  assert.equal(apply(list,"numbers"),raw);
+  assert.equal(cleanPaste("\ufeff文字\u200b\u00a0A\r\n\r\n\t👩‍💻"),"文字 A\n\n\t👩‍💻");
+});
+
+test("选中转义字符和实体后只改命中处，替换内容按纯文本处理",()=>{
+  const raw="前\\*部&amp;后";
+  const pick={from:0,to:raw.length,value:"前*部&后",start:1,end:4};
+  assert.equal(changeProse(raw,undefined,[pick],{replace:"[词]|$"}).text,"前\\[词\\]\\|\\$后");
+  assert.equal(changeProse(raw,undefined,[pick],"mark").text,"前<mark>\\*部&amp;</mark>后");
+});

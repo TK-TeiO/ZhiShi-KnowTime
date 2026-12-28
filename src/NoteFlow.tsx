@@ -158,16 +158,18 @@ export function NoteFlow({
   const write=edit&&part!==undefined?edit.put:undefined;
   const stored=unpackLayout(text,layout);
   const widths=stored?layout!.widths:[1];
-  if (widths.length === 1 && !mark)
+  if ((!stored || (!write && widths.length===1)) && !mark)
     return <TextChange.Provider value={write?s=>write(part!,s):undefined}>
-      <StudyContent excerpt={excerpt} text={text} assets={assets} />
+      <div data-prose-page={write?part:undefined}>
+        <StudyContent excerpt={excerpt} text={text} assets={assets} />
+      </div>
     </TextChange.Provider>;
   const cells = pageCells(text, layout);
   const multi = widths.length > 1;
   return (
     <>
       {multi && <LaneJump row={row} widths={widths} />}
-      <div ref={row} className={multi ? "zl-scroll zl-view" : ""}>
+      <div ref={row} className={multi ? "zl-scroll zl-view" : ""} data-prose-page={write?part:undefined}>
         <div
           className={multi ? "zl-grid" : ""}
           style={multi ? laneStyle(widths) : undefined}
@@ -180,6 +182,7 @@ export function NoteFlow({
                   <div
                     className="zl-cell"
                     key={c.id}
+                    data-prose-cell={c.id}
                     data-evidence={mark === c.id || undefined}
                   >
                     <TextChange.Provider value={write?s=>{

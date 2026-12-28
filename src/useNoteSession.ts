@@ -14,7 +14,7 @@ type Options<T>={
   invalid:string;typing:boolean;loading:boolean;
 };
 
-function flushText(){
+export function flushText(){
   const el=document.activeElement;
   if(el?.matches(".zs-live"))flushSync(()=>el.dispatchEvent(new Event("zs-flush")));
 }
@@ -121,7 +121,7 @@ export function useNoteSession<T extends object>(options:Options<T>){
       const target=e.target as HTMLElement;
       if(k!=="s"&&k!=="z"&&k!=="y")return;
       if(k!=="s"&&target!==document.body&&!host.contains(target))return;
-      if(k!=="s"&&target.matches?.('input[type=search],.ks-filter input,.kf-row input:not([type=checkbox])'))return;
+      if(k!=="s"&&target.matches?.('input[type=search],.ks-filter input,.kf-row input:not([type=checkbox]),.np-tools input'))return;
       e.preventDefault();e.stopPropagation();
       if(k==="s")void persist("key");
       else step(k==="y"||e.shiftKey);

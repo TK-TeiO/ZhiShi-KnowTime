@@ -1,0 +1,86 @@
+.kn-reader .ks-top .np-tools, .np-float form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.kn-reader .ks-top .np-float {
+  position: fixed;
+  z-index: 520;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  box-shadow: 0 6px 22px #132b4021, 0 1px 4px #132b4012;
+  border-radius: 13px;
+  user-select: none;
+}
+.kn-reader .ks-top .np-tools button {
+  justify-content: center;
+  padding: 5px 7px;
+  min-width: 31px;
+  min-height: 30px;
+  color: var(--ink);
+  background: transparent;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.kn-reader .ks-top .np-tools button:hover:not(:disabled),
+.kn-reader .ks-top .np-tools button[aria-pressed=true] {
+  color: var(--green);
+  background: var(--mint);
+}
+.kn-reader .ks-top .np-tools svg {width: 17px; height: 17px}
+.np-tools button:disabled {opacity: .4}
+.kn-reader .ks-top .np-tools button[aria-label="小号"] {font-size: 12px}
+.kn-reader .ks-top .np-tools button[aria-label="大号"] {font-size: 16px}
+.np-float button[aria-label="高亮"] svg {border-bottom: 3px solid #f3c253}
+.np-tools .np-rule {height: 16px; width: 1px; background: var(--edge)}
+.np-tools input {
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+}
+.np-float input {width: min(270px, 52vw)}
+.np-tools [role=alert] {flex-basis: 100%; color: var(--warn); padding: 3px 7px}
+.np-find {
+  flex: 1 0 100%;
+  order: 1;
+  min-width: 0;
+  padding: 5px;
+  background: var(--soft);
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+.np-find input {flex: 1 1 132px}
+.np-find small {font-variant-numeric: tabular-nums}
+.np-find [aria-expanded=false] svg {transform: rotate(-90deg)}
+.nb-markdown mark, .fb-copy mark {
+  background: #ffe89c;
+  color: #453719;
+  border-radius: 3px;
+  box-decoration-break: clone;
+}
+.shell[data-scheme=night] :is(.nb-markdown,.fb-copy) mark {background: #725725; color: #fff7d4}
+.nb-markdown big, .fb-copy big {font-size: 1.28em}
+.nb-markdown small:has(.zs-live) {font-size: .84em; color: inherit}
+.nb-markdown .np-link {color: var(--green); text-decoration: underline; text-underline-offset: 3px}
+.nb-markdown .np-link button {
+  vertical-align: middle;
+  display: inline-flex;
+  padding: 3px;
+  margin-inline: 2px;
+  min-height: 0;
+  background: transparent;
+  color: inherit;
+}
+.nb-markdown .np-link button svg {width: 13px; height: 13px}
+.nb-markdown .np-link button:hover {background: var(--mint)}
+::highlight(np-selection) {background-color: #78b1ed70}
+::highlight(np-hit) {background-color: #facc677a}
+::highlight(np-current) {background-color: #ffb44a; color: #231708}

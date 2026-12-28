@@ -1,17 +1,18 @@
-// Source offsets refer to the Markdown reading copy. Preserve the original
-// math delimiters if the unchanged text can be aligned unambiguously.
-export function replaceRun(raw:string,rendered:string,run:{from:number;to:number;value:string},next:string){
-  const {from,to,value}=run;
-  const original=rendered.slice(from,to);
-  let start=from,source=raw;
-  if(raw!==rendered){
-    const first=raw.indexOf(original);
-    if(first>=0&&first===raw.lastIndexOf(original))start=first;
-    else source=rendered;
-  }
-  const escaped=next.replace(/([\\`*_{}[\]<>|~$])/g,"\\$1")
+import {readingCopy} from "./richBlocks.ts";
+
+export function cleanPaste(text:string){
+  return text.replace(/\r\n?/g,"\n").replace(/[\u0000\u200b\ufeff]/g,"").replace(/[\u00a0\u202f]/g," ");
+}
+
+export function literalText(next:string){
+  return next.replace(/([\\`*_{}[\]<>|~$&])/g,"\\$1")
     .replace(/(^|\n)(\s*)([#>+-]|\d+[.)])(?=\s)/g,"$1$2\\$3")
     .replace(/\n/g,"  \n");
+}
+
+export function replaceRun(raw:string,rendered:string,run:{from:number;to:number;value:string},next:string){
+  const {from,to,value}=run;
   if(value===next)return raw;
-  return source.slice(0,start)+escaped+source.slice(start+original.length);
+  const offset=raw===rendered?(at:number)=>at:readingCopy(raw).offset;
+  return raw.slice(0,offset(from))+literalText(next)+raw.slice(offset(to));
 }

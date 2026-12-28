@@ -1,6 +1,8 @@
 import { EditableSpan, SegmentChange, TextChange, writableRuns } from "./LiveText";
 import { replaceRun } from "./replaceRun";
-import { createContext, useContext, memo, type ReactNode } from "react";
+import { createContext, useContext, memo, useState, type ReactNode } from "react";
+import { Copy, Check } from "lucide-react";
+import { noteStyles, webAddress } from "./noteProse";
 import { markCitations, markExcerpts } from "./knowledgeBase";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -79,7 +81,17 @@ export const sampleSequence = [
 
 // 仅将通过结构校验的数据交给本机组件，其他代码块保持原文。
 const ReadTable=({children}:{children?:ReactNode})=><div className="nr-table"><table>{children}</table></div>;
-const ReadLink=({children}:{children?:ReactNode})=><span>{children}</span>;
+function ReadLink({href,children}:{href?:string;children?:ReactNode}){
+  const editing=useContext(TextChange);
+  const [state,set]=useState("");
+  if(!editing || !href || !webAddress(href))return <span>{children}</span>;
+  return <span className="np-link" data-address={href} title={href}>{children}
+    <button type="button" aria-label="复制链接地址" title={state||"复制链接地址 · "+href}
+      onClick={()=>navigator.clipboard.writeText(href).then(()=>set("已复制")).catch(()=>set("请在链接工具中手动复制"))}
+      onBlur={()=>set("")}>{state==="已复制"?<Check/>:<Copy/>}</button>
+    {state && <small role="status">{state}</small>}
+  </span>;
+}
 const Pictures=createContext<Assets|undefined>(undefined);
 function StablePre({node,children}:import("react-markdown").ExtraProps & {children?:ReactNode}){
   const assets=useContext(Pictures);
@@ -135,7 +147,7 @@ export const StudyContent = memo(function StudyContent({
     <Pictures.Provider value={assets}><SegmentChange.Provider value={save?(run,next)=>save(replaceRun(text,rendered,run,next)):undefined}>
     <Markdown
       rehypePlugins={save?[writableRuns]:[]}
-      remarkPlugins={excerpt ? [gfm, math, markExcerpts] : cite ? [gfm, math, markCitations] : [gfm, math]}
+      remarkPlugins={excerpt ? [gfm, math, markExcerpts, noteStyles] : cite ? [gfm, math, markCitations] : [gfm, math, noteStyles]}
       components={{
         span: EditableSpan,
         img: () => null,

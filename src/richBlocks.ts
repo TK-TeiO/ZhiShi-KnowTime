@@ -7,7 +7,8 @@ const parser = unified().use(remarkParse).use(gfm).use(math).freeze();
 export const richTree = (s: string) => parser.parse(s);
 
 // 兼容模型常用的反斜线定界符。只转换阅读副本，跳过源码和智能 UI 的 JSON。
-export function mathText(s: string) {
+type Origin = (offset:number)=>number;
+export function mathText(s: string, track?: (start:number, end:number, origin:Origin)=>void) {
   if (!/\\[([]|\$\$|\$\d/.test(s)) return s;
   const skip: { start: number; end: number }[] = [];
   const visit = (
@@ -27,29 +28,71 @@ export function mathText(s: string) {
     } else if ("children" in n) for (const c of n.children) visit(c);
   };
   visit(richTree(s));
-  const convert = (part: string) =>
-    part
-      .replace(
+  let result = "", start = 0;
+  const convert = (part: string) => {
+    const input = start, output = result.length;
+    let origin:Origin = at => at + input;
+    // A reading-only conversion can change lengths before an editable run.
+    // Keep the inverse mapping per pass, without indexing every character.
+    function sub(pattern:RegExp, replacement:(...args:string[])=>string) {
+      const prior=origin;
+      const shifts:{end:number; delta:number}[]=[];
+      let delta=0;
+      part=part.replace(pattern,(match,...args)=>{
+        const value=replacement(match,...args);
+        if(track){
+          delta+=value.length-match.length;
+          shifts.push({end:args[args.length-2]+match.length+delta,delta});
+        }
+        return value;
+      });
+      if(shifts.length)origin=at=>{
+        let lo=0,hi=shifts.length;
+        while(lo<hi){
+          const mid=(lo+hi)>>>1;
+          if(shifts[mid].end<=at)lo=mid+1;else hi=mid;
+        }
+        return prior(at-(shifts[lo-1]?.delta??0));
+      };
+    }
+    sub(
         /(^|[^\\])\\\[([\s\S]+?)\\\]/g,
         (_, lead, tex) => lead + "\n\n$$\n" + tex.trim() + "\n$$\n\n",
-      )
-      .replace(
+      );
+    sub(
         /(^|[^\\])\\\((.+?)\\\)/g,
         (_, lead, tex) => lead + "$" + tex + "$",
-      )
-      .replace(
+      );
+    sub(
         /^[ \t]{0,3}\$\$([^\n$]+)\$\$[ \t]*$/gm,
         (_, tex) => "$$\n" + tex.trim() + "\n$$",
-      )
-      .replace(/\$(?=\d+(?:[,.]\d+)*\s+[^\n$]*\$\d)/g, "\\$");
-  let result = "",
-    start = 0;
+      );
+    sub(/\$(?=\d+(?:[,.]\d+)*\s+[^\n$]*\$\d)/g, () => "\\$");
+    track?.(output,output+part.length,at=>origin(at-output));
+    return part;
+  };
   for (const span of skip) {
-    result +=
-      convert(s.slice(start, span.start)) + s.slice(span.start, span.end);
+    result += convert(s.slice(start, span.start));
+    const shift=span.start-result.length;
+    track?.(result.length,span.end-shift,at=>at+shift);
+    result += s.slice(span.start, span.end);
     start = span.end;
   }
   return result + convert(s.slice(start));
+}
+
+export function readingCopy(raw:string){
+  const parts:{end:number; origin:Origin}[]=[];
+  const text=mathText(raw,(_,end,origin)=>parts.push({end,origin}));
+  return {text, offset(at:number){
+    if(text===raw)return at;
+    let lo=0,hi=parts.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(parts[mid].end<at)lo=mid+1;else hi=mid;
+    }
+    return parts[lo]?.origin(at)??at;
+  }};
 }
 
 export function displayTex(source: string) {

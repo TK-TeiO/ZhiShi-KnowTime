@@ -35,6 +35,8 @@ import { usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
 import { exportNotebookFile } from "./NoteFiles";
 import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
+import { NoteTextTools } from "./NoteTextTools";
+import { cleanPaste } from "./replaceRun";
 import { NoteFlow } from "./NoteFlow";
 import { packLayout, type Layout } from "./noteLayout";
 import { pageCells } from "./noteFormat";
@@ -649,10 +651,12 @@ function ReaderView({
           </b>
         )}
         <span className="ks-day">{note.day}</span>
-        {inline&&!editing&&!panel&&<small className="zs-direct-tip">点击文字即可修改</small>}
+        {inline&&!editing&&!panel&&<small className="zs-direct-tip">点文字修改，选中排版</small>}
         {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
         {!auto && changed && <small>未保存</small>}
         <span className="spacer" />
+        {inline&&!editing&&!panel&&<NoteTextTools key={String(onBoard)+index}
+          shell={shell} text={text} layout={doc.layout} pages={doc.pages} put={direct.put}/>}
         {inline && <button className="fb-toggle" aria-label={onBoard?"切换到文档":"切换到画布"}
           title={onBoard?"阅读和编辑原文":"在画布上移动原文、书写便签和连线"}
           onClick={()=>{setPanel(undefined);edit(false);setCanvasView(!onBoard)}}>
@@ -1051,6 +1055,10 @@ function ReaderView({
                   {auto&&!doc.pages.length&&(writingBody||!text.trim()) ? (
                     <textarea className="kn-blank" aria-label="直接编辑正文" placeholder="点这里开始写笔记…"
                       value={text} onFocus={()=>writeBody(true)} onBlur={()=>writeBody(false)}
+                      onPaste={e=>{
+                        const plain=e.clipboardData.getData("text/plain");
+                        if(plain){e.preventDefault();document.execCommand("insertText",false,cleanPaste(plain))}
+                      }}
                       onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}
                       onChange={e=>{setText(e.target.value);setDoc(old=>({...old,layout:undefined}))}}/>
                   ) : panel !== "demos" && (

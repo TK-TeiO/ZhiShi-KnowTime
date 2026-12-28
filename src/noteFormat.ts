@@ -1,4 +1,5 @@
 import { readBoard, hasWriting, contentPreview } from "./noteBoard.ts";
+import { plainProse } from "./noteProse.ts";
 import { localOnly, readExcerpt } from "./excerpts.ts";
 import { revisionOf, unpackLayout, type Layout } from "./noteLayout.ts";
 import {
@@ -221,7 +222,7 @@ export function notePreview(n: Entry) {
     : n.text || n.document?.pages.find(p => p.excerpt)?.answer || contentPreview(n.document?.board);
   const result = {
     count: demos.length,
-    excerpt: photoSummary(excerpt)
+    excerpt: plainProse(photoSummary(excerpt))
       .slice(0, 1200)
       .replace(
         /(^|\n)\s*(?:\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])(?=\s*(?:\n|$))/g,

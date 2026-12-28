@@ -292,7 +292,7 @@ export function KnowledgeNotes({
                     <Snippet
                       text={preview.excerpt}
                       needle={
-                        n.text.toLowerCase().includes(query.text.toLowerCase())
+                        preview.excerpt.toLowerCase().includes(query.text.toLowerCase())
                           ? query.text.toLowerCase()
                           : ""
                       }

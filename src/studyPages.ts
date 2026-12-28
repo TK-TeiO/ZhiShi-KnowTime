@@ -1,4 +1,5 @@
 import { retainDemos } from "./noteFormat.ts";
+import { plainProse } from "./noteProse.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
 import { suggestFiling } from "./noteFiling.ts";
 import type { Entry } from "./model";
@@ -241,7 +242,7 @@ export function* matchingNotePages(
   const needle = term.trim().replace(/\s+/g, " ").toLowerCase();
   if (!needle) return;
   const match = (value?: string) =>
-    value?.replace(/\s+/g, " ").toLowerCase().includes(needle);
+    !!value && plainProse(value).replace(/\s+/g, " ").toLowerCase().includes(needle);
   const doc = note.document;
   if (
     [note.day, note.question, note.text, doc?.title, doc?.section].some(match) || doc?.board?.cards.some(c => match(c.text))

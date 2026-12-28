@@ -1,6 +1,7 @@
 import {createContext, useContext, useLayoutEffect, useRef, type ReactNode} from "react";
 import type {Root, Element, Text} from "hast";
 import type {Layout} from "./noteLayout";
+import {cleanPaste} from "./replaceRun";
 
 export type DirectEdit={pending:(b:boolean)=>void; put:(page:number,text:string,layout?:Layout)=>void;
   question:(page:number,value:string)=>void};
@@ -20,6 +21,9 @@ export function writableRuns(){
         if(child.type!=="text"||!child.value.trim())return;
         const from=child.position?.start.offset,to=child.position?.end.offset;
         if(from===undefined||to===undefined||from>=to)return;
+        // A bare URL is its own target, unlike a separate Markdown label.
+        if(parent.type==="element" && parent.tagName==="a" &&
+          (from===parent.position?.start.offset || to+1===parent.position?.end.offset))return;
         parent.children[i]={type:"element",tagName:"span",properties:{editFrom:from,editTo:to},children:[child]};
       });
     }
@@ -32,9 +36,9 @@ export function EditableSpan({node,children}:{node?:Element;children?:ReactNode}
   const from=node?.properties.editFrom,to=node?.properties.editTo;
   if(!change||typeof from!=="number"||typeof to!=="number")return <span>{children}</span>;
   const value=(node!.children[0] as Text).value;
-  return <LiveText value={value} apply={next=>change({from,to,value},next)}/>;
+  return <LiveText value={value} run={{from,to,value}} apply={next=>change({from,to,value},next)}/>;
 }
-export function LiveText({value,apply,label="直接编辑文字"}:{value:string;apply:(v:string)=>void;label?:string}){
+export function LiveText({value,apply,run,label="直接编辑文字"}:{value:string;apply:(v:string)=>void;run?:Run;label?:string}){
   const edit=useContext(NoteEditing);
   const el=useRef<HTMLSpanElement>(null);
   const dirty=useRef(false);
@@ -71,11 +75,18 @@ export function LiveText({value,apply,label="直接编辑文字"}:{value:string;
   useLayoutEffect(()=>()=>clearTimeout(timer.current),[]);
   if(!edit)return <>{value}</>;
   return <span ref={el} className="zs-live" role="textbox" aria-label={label} data-placeholder={label==="直接编辑标题"?"未命名笔记":undefined} contentEditable="plaintext-only"
-    suppressContentEditableWarning spellCheck={false}
+    data-from={run?.from} data-to={run?.to} suppressContentEditableWarning spellCheck={false}
     onInput={()=>{dirty.current=true;edit.pending(true);schedule()}}
     onCompositionStart={()=>{composing.current=true;clearTimeout(timer.current)}}
     onCompositionEnd={()=>{composing.current=false;schedule()}}
-    onPaste={e=>e.stopPropagation()} onDrop={e=>{e.preventDefault();e.stopPropagation()}}
+    onPaste={e=>{
+      e.stopPropagation();
+      const plain=e.clipboardData.getData("text/plain");
+      if(!plain)return;
+      e.preventDefault();
+      const text=cleanPaste(plain);
+      if(text)document.execCommand("insertText",false,text);
+    }} onDrop={e=>{e.preventDefault();e.stopPropagation()}}
     onKeyDown={e=>{
       if(e.nativeEvent.isComposing)return;
       if(e.key==="Escape"){
