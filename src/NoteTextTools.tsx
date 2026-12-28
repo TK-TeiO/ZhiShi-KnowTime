@@ -6,6 +6,7 @@ import type { Layout } from "./noteLayout";
 import type { DirectEdit } from "./LiveText";
 import type { StudyPage } from "./studyPages";
 import "./noteTextTools.css";
+import {imeKey} from "./noteKeys";
 
 type Props = {
   shell:RefObject<HTMLDivElement|null>;
@@ -188,7 +189,7 @@ export function NoteTextTools({shell,text,layout,pages,put}:Props){
       find(undefined);select(info);
     }
     function key(e:KeyboardEvent){
-      if(e.isComposing||e.altKey||document.querySelector("dialog[open]"))return;
+      if(imeKey(e)||e.altKey||document.querySelector("dialog[open]"))return;
       const target=e.target as HTMLElement;
       if(target!==document.body&&!host.contains(target)&&!target.closest(".kn-row"))return;
       if(e.key==="Escape" && (selection || mode)){
@@ -279,7 +280,7 @@ export function NoteTextTools({shell,text,layout,pages,put}:Props){
       aria-pressed={!!mode} onClick={()=>mode?find(undefined):openSearch(false)}><Search/></button>
     {mode && <div className="np-tools np-find" role="search" aria-label="在当前正文中查找"
       onKeyDown={e=>{
-        if(e.nativeEvent.isComposing || e.key!=="Enter")return;
+        if(imeKey(e.nativeEvent) || e.key!=="Enter")return;
         if(!(e.target instanceof HTMLInputElement))return;
         e.preventDefault();
         if(e.target===field.current)move(e.shiftKey?-1:1);

@@ -1,4 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {imeKey} from "./noteKeys";
 import { NoteFlow } from "./NoteFlow";
 import {
   buildNoteTree,
@@ -252,7 +253,7 @@ export function Quiz({ cards, close }: { cards: Entry[]; close: () => void }) {
         if (e.key === "Escape") e.stopPropagation();
         if (
           e.defaultPrevented ||
-          e.nativeEvent.isComposing ||
+          imeKey(e.nativeEvent) ||
           e.altKey ||
           e.shiftKey
         )
@@ -532,7 +533,7 @@ export function Notebook({
             value={term}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") search("");
+              if (!imeKey(e.nativeEvent) && e.key === "Escape") search("");
             }}
           />
         </div>

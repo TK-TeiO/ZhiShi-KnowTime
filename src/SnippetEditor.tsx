@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import { useRef, useState } from "react";
 import { IndentDecrease, IndentIncrease, WrapText } from "lucide-react";
 import { indentSnippet, type Snippet } from "./noteSnippets";
@@ -34,7 +35,7 @@ export function SnippetEditor({code,change,blur}:{
       placeholder="粘贴或输入代码，无需填写 Markdown 围栏" value={code.body}
       onBlur={blur} onChange={e=>change({...code,body:e.target.value},true)}
       onKeyDown={e=>{
-        if(e.nativeEvent.isComposing||e.altKey)return;
+        if(imeKey(e.nativeEvent)||e.altKey)return;
         if((e.ctrlKey||e.metaKey)&&(e.key==="["||e.key==="]")){
           e.preventDefault();indent(e.key==="[");
         }

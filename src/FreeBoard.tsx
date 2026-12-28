@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import {useContext} from "react";
 import {EditHistory} from "./useNoteSession";
 import { memo, useLayoutEffect, useRef, useState, type PointerEvent as PE, type RefObject } from "react";
@@ -433,7 +434,7 @@ export function FreeBoard(props:Props){
   return <section className="fb-root" data-full={full} aria-label="自由画布"
     onKeyDown={e=>{
       const node=e.target as HTMLElement;
-      if(e.nativeEvent.isComposing)return;
+      if(imeKey(e.nativeEvent))return;
       if(e.key==="Escape"){
         e.preventDefault();
         if(!writing&&!ids.size&&!pin&&full&&tool==="select")expand(false);

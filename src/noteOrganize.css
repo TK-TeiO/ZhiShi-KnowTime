@@ -8,7 +8,6 @@
 .no-actions kbd { font:11px system-ui;color:var(--muted);margin-left:4px; }
 .no-actions svg,.no-star svg,.organize-dialog svg { width:16px;height:16px;flex:none; }
 .kn-entry .no-star { position:absolute;right:37px;top:8px; }
-.kn-entry .kn-row > b { padding-right:54px; }
 button.no-star { padding:6px;border-radius:8px;color:var(--muted); }
 button.no-star[aria-pressed=true] { color:#d49721; }
 .organize-dialog {
@@ -75,3 +74,11 @@ button.no-star[aria-pressed=true] { color:#d49721; }
   .no-source {min-height:200px}
   .no-options {padding:0;border:0;min-height:220px}
 }
+
+/* Heights include the gap between rows. Spacers live inside the scrolling element. */
+.kn-entries,.no-quick .no-results {overflow-anchor:none}
+.kn-results[data-windowed=true] .kn-entry,
+.no-results [data-windowed=true] .no-choice {height:var(--row-height);display:flex}
+.kn-results[data-windowed=true] .kn-row {min-width:0;align-content:center;gap:4px;padding:8px 12px}
+.kn-results[data-windowed=true] .kn-row>small {line-height:1.5}
+.no-quick .no-choice .no-item {min-width:0}

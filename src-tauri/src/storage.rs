@@ -403,6 +403,49 @@ mod tests {
     }
 
     #[test]
+    fn moving_library_keeps_note_versions_trash_and_local_reviews() {
+        let base = tempfile::tempdir().unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let source = connect(base.path()).unwrap();
+        let initial = json!({"notes":[
+            {"kind":"知识笔记","id":"a","text":"问答初稿"},
+            {"kind":"知识笔记","id":"b","text":"草图"}
+        ]});
+        let current = json!({
+            "notes":[{"kind":"知识笔记","id":"a","text":"问答修订稿"}],
+            "reviewCards":[{"id":"card","due":"2027-01-02","step":2,"attempts":3}],
+            "noteShelf":{"stars":["a"],"recent":["a"]}
+        });
+        save_to(&source, 0, initial).unwrap();
+        save_to(&source, 1, current.clone()).unwrap();
+        let target = dest.path().to_str().unwrap();
+        assert!(migrate(base.path(), target, 1).is_err());
+        migrate(base.path(), target, 2).unwrap();
+        let copy = connect(base.path()).unwrap();
+        for db in [&copy, &source] {
+            check_revision(db, 2).unwrap();
+            let saved: String = db
+                .query_row("SELECT body FROM journal WHERE id=1", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&saved).unwrap(), current);
+            for (kind, expected) in [("version", "问答初稿"), ("trash", "草图")] {
+                let raw: String = db
+                    .query_row(
+                        "SELECT content FROM note_recovery WHERE kind=?",
+                        [kind],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                let note: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(note["text"], expected);
+            }
+        }
+        save_to(&copy, 2, json!({"notes":[]})).unwrap();
+        check_revision(&source, 2).unwrap();
+        check_revision(&connect(base.path()).unwrap(), 3).unwrap();
+    }
+
+    #[test]
     fn copies_wal_and_switches_without_overwriting_old_records() {
         let base = tempfile::tempdir().unwrap();
         let dest = tempfile::tempdir().unwrap();

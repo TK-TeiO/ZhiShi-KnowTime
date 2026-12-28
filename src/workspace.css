@@ -37,6 +37,7 @@
   white-space: nowrap;
 }
 .topbar nav button {
+  flex:none;
   font-size: 15px;
   padding: 11px clamp(10px, 1.4vw, 22px);
   gap: 9px;
@@ -283,7 +284,7 @@ main > .review {
   margin: 0 0 10px;
   font-size: 13px;
 }
-@media (min-width: 1071px) and (max-width: 1240px) {
+@media (min-width: 1071px) and (max-width: 1349px) {
   .topbar nav button {
     padding-inline: 11px;
   }
@@ -317,14 +318,31 @@ main > .review {
     padding-inline: 8px;
   }
 }
+@media (max-width: 835px) {
+  .topbar .brand {display:none}
+  .topbar nav button {padding-inline:7px;gap:4px}
+}
+@media (max-width: 720px) {
+  .topbar nav button svg {display:none}
+  .topbar nav button {padding-inline:6px}
+}
 @media (min-width: 861px) and (max-width: 960px) {
+  .topbar {gap:4px;padding-inline:9px}
+  .topbar .brand {margin-right:0;gap:7px}
   .topbar nav button {
-    gap: 4px;
-    padding-inline: 6px;
+    gap: 3px;
+    padding-inline: 4px;
+  }
+  .topbar nav {
+    gap: 2px;
   }
   .todayStamp {
     min-width: 95px;
   }
+}
+@media (min-width: 1071px) and (max-width: 1210px) {
+  .topbar {gap:8px;padding-inline:12px}
+  .topbar nav button {padding-inline:8px;gap:6px}
 }
 @container (max-width:970px) {
   .columns {

@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import {useContext} from "react";
 import {EditHistory} from "./useNoteSession";
 import { useLayoutEffect, useRef, useState } from "react";
@@ -732,7 +733,7 @@ export function NoteEditor({
           setDrop(null);
       }}
       onKeyDown={(e) => {
-        if (raw || e.nativeEvent.isComposing) return;
+        if (raw || imeKey(e.nativeEvent)) return;
         if (
           (e.ctrlKey || e.metaKey) &&
           !e.altKey &&

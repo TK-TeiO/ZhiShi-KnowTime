@@ -305,7 +305,7 @@ main.kn-main {
 }
 .kn-create input[hidden], .ks-paper[hidden] { display: none; }
 .kn-entry { position: relative; }
-.kn-entry .kn-row > b { padding-right: 30px; }
+.kn-list .kn-entry .kn-row > b { padding-right:0; margin-right:54px; }
 .kn-entry .kn-more {
   position: absolute;
   top: 8px;
@@ -453,3 +453,36 @@ main.kn-main {
 .kn-reader .kn-blank {display:block;box-sizing:border-box;width:100%;min-height:12em;field-sizing:content;resize:vertical;background:transparent;color:inherit;font:inherit;line-height:1.8;border:0;padding:8px 0}
 
 .kn-reader .zs-live[data-placeholder]:empty::after {content:attr(data-placeholder)}
+
+/* Leave space for the list even with tags expanded and self-test available. */
+.kn-list .kn-entries {min-height:108px}
+.kn-workspace .kn-list .kn-list-head {
+  flex:0 1 auto;min-height:0;overflow:auto;scrollbar-width:thin;align-content:start;
+}
+@media (max-height:740px) {
+  .kn-workspace .kn-list .kn-list-head {
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px 10px 6px;
+  }
+  .kn-list .kn-list-head>:not(.sm-toggle,.gh-entry) {grid-column:1/-1}
+  .kn-list .kn-list-head :is(.sm-toggle,.gh-entry) {
+    padding:6px 3px;gap:4px;justify-content:center;font-size:13px;white-space:nowrap;margin:0;
+  }
+  .kn-list .kn-list-head :is(.sm-toggle,.gh-entry) svg {width:16px;height:16px}
+  .kn-list .kn-list-head .sm-toggle span,.kn-list .kn-list-head .gh-entry span {display:none}
+  .kn-list .kn-list-head .gh-entry:has([data-warn=true]) {border-color:var(--danger,#bb5346)}
+  .kn-workspace .kn-list .mr-launch {margin:6px 10px}
+  .kn-workspace .kn-list .mr-launch button {padding-block:6px}
+  .kn-workspace .kn-list .nb-start {margin:0 10px 9px}
+}
+@container (max-width:800px) {
+  .kn-workspace .kn-list {height:460px}
+  .kn-workspace .kn-list .kn-entries {min-height:140px}
+}
+@container (min-width:560px) and (max-width:800px) {
+  .kn-workspace .kn-list .kn-list-head {
+    grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;padding:10px;
+  }
+  .kn-workspace .kn-list .kn-list-head :is(.kn-create,.no-actions,.nb-search) {grid-column:span 2}
+  .kn-workspace .kn-list .kn-list-head :is(.nt-filter,.kn-summary) {grid-column:1/-1}
+  .kn-workspace .kn-list .kn-list-head .gh-entry {margin:0}
+}

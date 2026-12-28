@@ -3785,6 +3785,85 @@ test("旧单次拖动不改变类型，未来冲突拒绝整次改动",()=>{
 });
 
 import {noteHistory, sameDraft} from "./src/noteHistory.ts";
+import {imeKey} from "./src/noteKeys.ts";
+import {visibleRows} from "./src/noteWindow.ts";
+
+test("输入法组合中或确认键仍由输入法处理时，不执行笔记快捷键",()=>{
+  assert(imeKey({isComposing:true,keyCode:13}));
+  assert(imeKey({isComposing:false,keyCode:229}));
+  assert(!imeKey({isComposing:false,keyCode:13}));
+});
+
+test("长列表保留视口和相邻行，跳转到末条后缩小搜索结果不留空白",()=>{
+  assert.deepEqual(visibleRows(0,300,6),{windowed:false,start:0,end:0});
+  assert.deepEqual(visibleRows(80,300,6),{windowed:false,start:0,end:80});
+  for(const count of [81,260,10000]){
+    for(const first of [0,1,12,49,count-2,count,20000]){
+      const {start,end,windowed}=visibleRows(count,first,6);
+      assert(windowed&&start>=0&&end<=count&&end-start<=30);
+      assert(start<=Math.min(first,count-6));
+      assert(end>=Math.min(first+6,count));
+    }
+  }
+});
+
+test("撤销按变更文字计量，不重复计入共享的题图和未改动的页",()=>{
+  const image="图".repeat(10000);
+  const page={answer:"长".repeat(10000)};
+  const row=text=>({text,pages:[page,{picture:image,answer:"内容"}]});
+  const h=noteHistory(row("初稿"),50,6);
+  for(const value of ["修改","修订","成稿","终稿"])h.record(row(value));
+  for(const expected of ["成稿","修订","修改"])assert.equal(h.step(false).text,expected);
+  assert.equal(h.step(false),undefined);
+  for(const expected of ["修订","成稿","终稿"])assert.equal(h.step(true).text,expected);
+});
+
+test("大段粘贴和整页删除超出撤销预算时，仍可撤回最近一步",()=>{
+  const page={answer:"内容".repeat(50000)};
+  const h=noteHistory({text:"原稿",pages:[]},50,100);
+  h.record({text:"修改",pages:[]});
+  h.record({text:"修改",pages:[page]});
+  assert.equal(h.step(false).text,"修改");
+  assert(!h.canUndo);
+  assert.equal(h.step(true).pages[0],page);
+  h.record({text:"新稿",pages:[]});
+  assert.equal(h.step(false).pages[0],page);
+  assert(!h.canUndo);
+  h.record({text:"另存",pages:[page]});
+  assert(!h.canRedo);
+  assert(!sameDraft({text:"修改"},{text:"修改",pages:[page]}));
+});
+
+test("连续输入合并时重新计算容量，撤回后另写不保留旧分支",()=>{
+  const h=noteHistory({text:"甲"},50,6);
+  const el={};
+  h.record({text:"乙"});
+  h.record({text:"丙"},el,10);
+  h.record({text:"长段文字超过预算"},el,300);
+  assert.equal(h.step(false).text,"乙");
+  assert(!h.canUndo);
+  h.record({text:"丁"});
+  h.record({text:"戊"});
+  assert.equal(h.step(false).text,"丁");
+  assert.equal(h.step(false).text,"乙");
+});
+
+test("旧笔记和含复杂长正文的便携文件往返不引入库内编号和复习数据",()=>{
+  const day="2026-02-02";
+  const legacy={id:"oldEntry",kind:"知识笔记",day,text:"第一行标题\n\n旧文",question:"复习什么？"};
+  const modern=decodeNote(encodeNote(legacy),day);
+  assert.equal(modern.document.title,legacy.question);
+  assert.equal(modern.text,legacy.text);
+  const text=Array.from({length:240},(_,i)=>"### 题目 "+i+"\n\n"+"验证公式 $x^2 + y^2$。".repeat(14)).join("\n\n");
+  const n={...modern,id:"internalId",text,reviewCards:[{id:"privateCard"}]};
+  const raw=encodeNote(n);
+  assert(!/internalId|reviewCards|privateCard/.test(raw));
+  const copy=decodeNote("\uFEFF"+raw,day);
+  assert.equal(copy.id,"");
+  assert.equal(copy.text,text);
+  assert.equal(encodeNote(copy),raw);
+  assert.throws(()=>decodeNote(raw.slice(0,-1),day));
+});
 
 test("笔记撤销合并连续输入，停笔、换输入框和保存各自分组",()=>{
   const h=noteHistory({text:""}),field={},other={};

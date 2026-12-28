@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import { MapAnalysis } from "./MapAnalysis";
 import { Sparkles,ArrowDown,ArrowRight } from "lucide-react";
 import {rotateMap} from "./sectionMap";
@@ -229,6 +230,7 @@ export function SectionMap({token,entries,scope,saved=empty,change,open,remember
   };
   return <div className="fb-root sm-root" data-full={full} aria-label="分区思维导图"
     onKeyDown={e=>{
+      if(imeKey(e.nativeEvent))return;
       if((e.target as Element).closest("input,textarea,[contenteditable],.sm-detail"))return;
       if(e.key==="Escape"){if(!linking&&!picked&&full)expand(false);clear()}
       if(e.key==="Delete"||e.key==="Backspace"){e.preventDefault();remove()}

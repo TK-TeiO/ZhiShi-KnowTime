@@ -6,6 +6,8 @@ import {tagKey, normalizeTags} from "./answerKnowledge";
 import {mergeLabels,planBatch,quickResults,type NoteChange,type Shelf,type ShelfAction,type ShelfView} from "./noteOrganize";
 import {readableNote,sectionPath} from "./noteTree";
 import "./noteOrganize.css";
+import {imeKey} from "./noteKeys";
+import {useNoteWindow} from "./useNoteWindow";
 
 const title=(n:Entry)=>readableNote(n).document.title;
 const folder=(n:Entry)=>sectionPath(n.document?.section)||"未分类";
@@ -36,12 +38,12 @@ export function QuickSwitch({entries,shelf,open,close,change}:QuickProps){
   const [term,search]=useState("");
   const [at,pick]=useState(0);
   const [busy,wait]=useState(false);
-  const list=useRef<HTMLDivElement>(null);
   const rows=useMemo(()=>quickResults(entries,shelf,view,term),[entries,shelf,view,term]);
+  const {list,start,end,style,reveal}=useNoteWindow(rows.length,72);
   const index=Math.min(at,rows.length-1);
   useLayoutEffect(()=>{
-    list.current?.querySelector('[aria-current=true]')?.scrollIntoView({block:"nearest"});
-  },[index,view,term]);
+    reveal(index);
+  },[index,view,term,rows.length]);
   async function go(n:Entry){
     if(busy)return;
     wait(true);
@@ -52,7 +54,7 @@ export function QuickSwitch({entries,shelf,open,close,change}:QuickProps){
     <header><label><Search/><input type="search" placeholder="在全部分区中搜索标题、正文或 #标签" aria-label="快速查找笔记"
       value={term} onChange={e=>{search(e.target.value);pick(0)}}
       onKeyDown={e=>{
-        if(e.nativeEvent.isComposing||busy)return;
+        if(imeKey(e.nativeEvent)||busy)return;
         if(e.key==="Escape"){e.preventDefault();close();return}
         if(!rows.length)return;
         if(e.key==="Enter"){e.preventDefault();void go(rows[index])}
@@ -68,11 +70,13 @@ export function QuickSwitch({entries,shelf,open,close,change}:QuickProps){
       {view==="recent"&&!!shelf.recent.length&&<button className="no-clear" onClick={()=>change("clear","")}>清空最近</button>}
     </nav>
     <div className="no-results" ref={list}>
-      {rows.map((n,i)=><div className="no-choice" key={n.id} aria-current={i===index}>
+      <div style={style} data-windowed={!!style}>
+      {rows.slice(start,end).map((n,i)=><div className="no-choice" key={n.id} aria-current={start+i===index}>
         <button className="no-item" onClick={()=>void go(n)} disabled={busy}><b>{title(n)}</b>
           <small>{folder(n)} · {n.day}</small></button>
         <Favorite note={n} on={shelf.stars.includes(n.id)} toggle={()=>change("star",n.id)}/>
       </div>)}
+      </div>
       {!rows.length&&<p>{term.trim()?"没有找到匹配的笔记":view==="star"?"点笔记旁的星标，收藏常用笔记。":view==="recent"?"最近打开的 30 篇笔记会显示在这里。":"还没有笔记"}</p>}
     </div>
     <footer><small>{rows.length} 篇 · 仅当前学习库</small><small>↑ ↓ 选择　Enter 打开　Esc 关闭</small></footer>

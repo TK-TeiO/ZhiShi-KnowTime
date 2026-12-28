@@ -2,6 +2,7 @@ import {createContext, useContext, useLayoutEffect, useRef, type ReactNode} from
 import type {Root, Element, Text} from "hast";
 import type {Layout} from "./noteLayout";
 import {cleanPaste} from "./replaceRun";
+import {imeKey} from "./noteKeys";
 
 export type DirectEdit={pending:(b:boolean)=>void; put:(page:number,text:string,layout?:Layout)=>void;
   question:(page:number,value:string)=>void};
@@ -88,7 +89,7 @@ export function LiveText({value,apply,run,label="直接编辑文字"}:{value:str
       if(text)document.execCommand("insertText",false,text);
     }} onDrop={e=>{e.preventDefault();e.stopPropagation()}}
     onKeyDown={e=>{
-      if(e.nativeEvent.isComposing)return;
+      if(imeKey(e.nativeEvent)||composing.current)return;
       if(e.key==="Escape"){
         e.stopPropagation();e.preventDefault();dirty.current=false;edit.pending(false);
         e.currentTarget.textContent=value;e.currentTarget.blur();

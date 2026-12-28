@@ -9,6 +9,7 @@ import type {Mode} from "./recallAI";
 import {advance,again,cardIssue,editCard,gradeCard,grades,isDue,reviewList,sessionFor,
   sourceTitle,undoGrade,type Card,type Content,type Filter,type Grade,type Session} from "./recall";
 import "./recall.css";
+import {imeKey} from "./noteKeys";
 
 type Props={
   create:boolean;noteId:string;cards:Card[];day:string;notes:Entry[];token:string;
@@ -96,7 +97,7 @@ export function RecallDialog(props:Props){
     void persist(cards.map(c=>c===edit.card?updated:c),()=>{change(undefined);flip(false);showPhoto(false)});
   }
   function keyboard(e:KeyboardEvent){
-    if(e.nativeEvent.isComposing||busy||e.repeat||!card||edit||document.querySelector(".zs-prompt[open],.zb-source[open]"))return;
+    if(imeKey(e.nativeEvent)||busy||e.repeat||!card||edit||document.querySelector(".zs-prompt[open],.zb-source[open]"))return;
     if(e.ctrlKey||e.metaKey||e.altKey)return;
     if(e.key===" "&&!back){e.preventDefault();flip(true)}
     if(back&&/^[123]$/.test(e.key)){e.preventDefault();score(grades[Number(e.key)-1])}

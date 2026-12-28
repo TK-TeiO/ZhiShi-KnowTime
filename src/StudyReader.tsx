@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import {EditHistory,useNoteSession,type WriteNote,type LeaveNote} from "./useNoteSession";
 import {Undo2,Redo2} from "lucide-react";
 import { FreeBoard } from "./FreeBoard";
@@ -1101,7 +1102,7 @@ function ReaderView({
                         }
                         if(plain){e.preventDefault();document.execCommand("insertText",false,cleanPaste(plain))}
                       }}
-                      onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}
+                      onKeyDown={e=>{if(!imeKey(e.nativeEvent)&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}
                       onChange={e=>{setText(e.target.value);setDoc(old=>({...old,layout:undefined}))}}/>
                   ) : panel !== "demos" && (
                     <NoteFlow part={-1} layout={doc.layout} text={text} assets={assets}

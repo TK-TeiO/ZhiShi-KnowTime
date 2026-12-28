@@ -2,6 +2,7 @@ import {ask} from "./PromptHost";
 import {createContext,useEffect,useLayoutEffect,useRef,useState,type RefObject} from "react";
 import {flushSync} from "react-dom";
 import {noteHistory,sameDraft} from "./noteHistory";
+import {imeKey} from "./noteKeys";
 import {call,uid,type Entry} from "./model";
 import {checkpoints} from "./noteRecovery";
 
@@ -41,7 +42,9 @@ export function useNoteSession<T extends object>(options:Options<T>){
   const changed=dirty||typing||saving||loading||failed;
   useLayoutEffect(()=>{
     last.current={draft,saved,failed,options};
-    if(!enabled)return;
+    // A long conversion can outlive the typing coalescing window. Publish only
+    // the final value to history, even when a render occurs between candidates.
+    if(!enabled||composing.current)return;
     const el=document.activeElement;
     const typingField=el?.matches('input:not([type=checkbox]):not([type=file]),textarea')&&shell.current?.contains(el);
     if(history.record(draft,typingField?el:null))update(n=>n+1);
@@ -147,12 +150,12 @@ export function useNoteSession<T extends object>(options:Options<T>){
     const host=shell.current!;
     const exit=()=>persist("leave");
     if(leave)leave.current=exit;
-    const begin=()=>{composing.current=true};
+    const begin=()=>{history.boundary();composing.current=true};
     const end=()=>{composing.current=false;update(n=>n+1)};
     const finish=()=>history.boundary();
     const blur=()=>{if(!composing.current&&!document.querySelector("dialog[open]"))void persist("idle")};
     function key(e:KeyboardEvent){
-      if(!(e.ctrlKey||e.metaKey)||e.altKey||e.isComposing||composing.current||document.querySelector("dialog[open]"))return;
+      if(!(e.ctrlKey||e.metaKey)||e.altKey||imeKey(e)||composing.current||document.querySelector("dialog[open]"))return;
       const k=e.key.toLowerCase();
       const target=e.target as HTMLElement;
       if(k!=="s"&&k!=="z"&&k!=="y")return;

@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import { useRef, useState } from "react";
 import {
   AlignLeft,
@@ -152,7 +153,7 @@ export function TableEditor({ grid, update, blur }: EditProps) {
             go(range.top,range.left);
           }}
           onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey)
+            if (imeKey(e.nativeEvent) || e.altKey || e.metaKey || e.ctrlKey)
               return;
             const key = e.key;
             if(e.shiftKey&&key.startsWith("Arrow")){

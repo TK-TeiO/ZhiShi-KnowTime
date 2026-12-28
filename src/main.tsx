@@ -1,3 +1,4 @@
+import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
 import { collectExcerpts, localOnly } from "./excerpts.ts";
 import { encodeNote } from "./noteFormat";
@@ -614,7 +615,7 @@ function App({ initial }: { initial: Data }) {
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 500);
     const keydown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
+      if (!imeKey(e) && e.key === "Escape" && !document.querySelector("dialog[open]")) {
         show("");
         expand(false);
       }

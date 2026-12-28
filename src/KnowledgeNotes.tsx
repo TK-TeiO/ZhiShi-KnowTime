@@ -1,6 +1,8 @@
 import type {LeaveNote,WriteNote} from "./useNoteSession";
+import {imeKey} from "./noteKeys";
+import {useNoteWindow} from "./useNoteWindow";
 import { localOnly } from "./excerpts.ts";
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
 import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
 import { NoteRecoveryDialog } from "./NoteRecoveryDialog";
@@ -37,6 +39,7 @@ import "./knowledgeNotes.css";
 import { SectionMap } from "./NoteMap";
 import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
+const PreviewTags=memo(ListPreview);
 type Props = {
   due:number;
   recall:(id:string,create:boolean)=>void;
@@ -96,7 +99,7 @@ export function KnowledgeNotes({
   const stars=useMemo(()=>new Set(shelf.stars),[shelf.stars]);
   useLayoutEffect(()=>{
     function key(e:KeyboardEvent){
-      if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=="p"||e.isComposing||
+      if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=="p"||imeKey(e)||
         document.querySelector("dialog[open],.shade"))return;
       e.preventDefault();showTool("quick");
     }
@@ -104,7 +107,6 @@ export function KnowledgeNotes({
     return ()=>window.removeEventListener("keydown",key,true);
   },[]);
   const [draftCount,count]=useState(0);
-  const list = useRef<HTMLDivElement>(null);
   const needle = term.trim().replace(/\s+/g, " ");
   const entries = useMemo(
     () => notes.filter((n) => n.kind === "知识笔记"),
@@ -123,6 +125,12 @@ export function KnowledgeNotes({
         : inScope.filter((n) => !noteMatches(n, query).next().done),
     [inScope, needle, query],
   );
+  const {list,reveal,start:firstRow,end,style}=useNoteWindow(matches.length,140);
+  const previews=useMemo(()=>matches.slice(firstRow,end).map(n=>{
+    const preview=notePreview(n);
+    const snippet=query.text?searchPreview(n,query)??preview.excerpt:preview.excerpt;
+    return {n,preview,snippet};
+  }),[matches,query,firstRow,end]);
   const cards = useMemo(
     () => matches.filter((n) => n.question?.trim() && n.text.trim()),
     [matches],
@@ -136,6 +144,12 @@ export function KnowledgeNotes({
     recoveryOf:undefined as string|undefined,
   }));
   const [active, setActive] = useState(reader.entry?.id ?? "");
+  useLayoutEffect(()=>{
+    if(active)reveal(matches.findIndex(n=>n.id===active));
+  },[active]);
+  useLayoutEffect(()=>{
+    if(reader.entry?.id)reveal(matches.findIndex(n=>n.id===reader.entry?.id));
+  },[reader.revision]);
   const current = useMemo(
     () => reader.entry && readableNote(reader.entry),
     [reader.entry],
@@ -163,7 +177,6 @@ export function KnowledgeNotes({
     changeShelf("visit",n.id);
     showTool(undefined);showMap(false);setScope(null);search("");
     open(next,query);
-    requestAnimationFrame(()=>list.current?.querySelector("[aria-current=true]")?.scrollIntoView({block:"nearest"}));
   }
   async function applyChanges(changes:NoteChange[]){
     if(unsaved.current&&!leave.current&&changes.some(c=>c.before.id===active)&&!(await leaveCurrent()))return false;
@@ -329,7 +342,7 @@ export function KnowledgeNotes({
                 list.current?.scrollTo(0, 0);
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
+                if (imeKey(e.nativeEvent)) return;
                 if (e.key === "Escape") search("");
                 if (e.key === "Enter" && matches.length)
                   void switchTo(matches[0]);
@@ -361,9 +374,8 @@ export function KnowledgeNotes({
           </div>
         </div>
         <div className="kn-entries" ref={list} aria-label="笔记列表">
-          {matches.map((n) => {
-            const preview = notePreview(n);
-            const snippet=query.text?searchPreview(n,query)??preview.excerpt:preview.excerpt;
+          <div className="kn-results" style={style} data-windowed={!!style}>
+          {previews.map(({n,preview,snippet}) => {
             return (
               <NoteItem
                 key={n.id}
@@ -380,7 +392,7 @@ export function KnowledgeNotes({
                   onClick={() => switchTo(n)}
                 >
                   <b>{n.document?.title || readableNote(n).document.title}</b>
-                  <ListPreview note={n} term={needle} />
+                  <PreviewTags note={n} term={needle} />
                   <span className="kn-abstract">
                     <Snippet
                       text={snippet}
@@ -406,6 +418,7 @@ export function KnowledgeNotes({
               </NoteItem>
             );
           })}
+          </div>
           {!matches.length && (
             <div className="nb-empty">
               {needle ? (
