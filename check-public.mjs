@@ -34,18 +34,6 @@ const approved = new Set([
 ]);
 const images = new Map([
   [
-    "界面预览.png",
-    "f71b34dd2b052889fc4b8c178f40b4cea55d2aa1d7dc801c48df6ec2a9677348",
-  ],
-  [
-    "桌宠互动.png",
-    "5c55166298e1a771cbc496008656f929da5b15435e3bba8b1cea10dba4235afd",
-  ],
-  [
-    "桌宠预览.png",
-    "793f0803c71d4c47f2a4aa1f73f93eced6728e014c7e9f4ad903bcef2ec6090c",
-  ],
-  [
     "src-tauri/icons/icon.ico",
     "2a1fcab2c76c05b5d77729b3baab51bdf7ed9ea177d7798dd0c774c8f59c27ed",
   ],
