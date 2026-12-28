@@ -33,6 +33,35 @@ const approved = new Set([
   "src-tauri/tauri.conf.json",
 ]);
 const images = new Map([
+  // Only the reviewed, fictional examples in the README can be published.
+  [
+    "docs/images/sorting-note.png",
+    "493349e4c12f9e2dd3c0b93e075a05d2a629e80e9edede5abf94165c4b583124",
+  ],
+  [
+    "docs/images/tcp-answer.png",
+    "02e5bc13c6bf779f0f84e1b65420930c1a5f60a01affe768e28480aec4723355",
+  ],
+  [
+    "docs/images/note-map.png",
+    "760cad99c77316523bf12f6b8e51817f4a88f51415d639efcaebcc15d39343e8",
+  ],
+  [
+    "docs/images/review-cards.png",
+    "58ef46795062cfc55a4a883313143914a28ff850934ccf25815b82a46f6060c7",
+  ],
+  [
+    "docs/images/study-timer.png",
+    "9aab4a67845120a007735abda9635f5fbea3ccb16a5118088209104b57dc8443",
+  ],
+  [
+    "docs/images/weekly-plan.png",
+    "83c97990129e856e15a4ebbe904c4031e5a1efdeebd18055e075e4978260992c",
+  ],
+  [
+    "docs/images/weekly-review.png",
+    "7afc5ff832c624ff15dda045b38b9de08d62f7cc75c94eb1906071d4170047e3",
+  ],
   [
     "src-tauri/icons/icon.ico",
     "2a1fcab2c76c05b5d77729b3baab51bdf7ed9ea177d7798dd0c774c8f59c27ed",
