@@ -4,7 +4,7 @@
 
 [下载 Windows 便携版](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/latest) · [马上试用](#马上试用) · [功能指南](#功能指南) · [从源码构建](#从源码构建) · [Apache 2.0](./LICENSE)
 
-> **先看版本**　下文介绍的是当前 `main` 源码 **0.45.0**。已发布的 [v0.3.0 便携包](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/tag/v0.3.0) 较早，缺少新版交互笔记、官网收藏和制卡等功能。要体验这里的完整流程，请[构建当前源码](#从源码构建)。下载前以发布页标注的版本为准。
+> **Windows x64 · v0.45.0**　桌宠和问答都在「知时.exe」里。试试把官网回答收藏为交互笔记，再从笔记生成复习卡。桌宠可在「设置 → 桌宠与语音」里关闭自动唤醒，语音模型按需另装。
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,9 @@ flowchart LR
 
 ## 马上试用
 
-Windows x64 需要 WebView2 运行时。使用便携版时，从 **Releases → Assets** 下载 `ZhiShi-Windows-x64.zip`，解压到可写目录，双击 **知时.exe**。程序尚未签名。首次运行会创建空白学习库，计时和本地笔记无需配置模型。
+Windows x64 需要 WebView2 运行时。从 **Releases → Assets** 下载 `ZhiShi-Windows-x64.zip`，可用同页的 `SHA256SUMS` 核对下载文件。解压到可写目录，双击 **知时.exe**。程序尚未签名。新目录首次运行会创建空白学习库，计时和本地笔记无需配置模型。
+
+**从旧版升级**　先在「设置 → 本地记录」确认存储位置，退出知时，备份整个数据目录并保留旧程序。解压后只替换原目录的 `知时.exe`。若需回退，请使用[旧版程序](https://github.com/TK-TeiO/ZhiShi-KnowTime/releases/tag/v0.3.0)和升级前的备份，避免旧版直接写入新版学习库。
 
 ### 在笔记里做一次排序实验
 

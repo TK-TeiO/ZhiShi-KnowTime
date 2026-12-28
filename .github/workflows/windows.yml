@@ -20,6 +20,10 @@ jobs:
         run: |
           $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Version mismatch" }
+          foreach ($path in "src/pet-pack", "知时数据", "语音模型", ".tools", "public", "dist") {
+            if (Test-Path -LiteralPath $path) { throw "Unexpected local build input" }
+          }
+          if (Get-ChildItem -Force -Filter ".env*") { throw "Local configuration detected" }
           node check-public.mjs
       - name: Install locked dependencies
         run: npm ci
@@ -30,6 +34,12 @@ jobs:
           if ($LASTEXITCODE) { throw "Model tests failed" }
           npm run build
           if ($LASTEXITCODE) { throw "Frontend build failed" }
+          foreach ($file in Get-ChildItem -LiteralPath dist -File -Recurse -Force) {
+            $name = [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $file.FullName).Replace('\', '/')
+            if ($name -cnotmatch '^(index\.html|assets/[^/]+\.(css|js|woff2?|ttf))$') {
+              throw "Unexpected embedded resource"
+            }
+          }
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - name: Assemble portable application
         shell: pwsh
@@ -40,7 +50,26 @@ jobs:
           if ($LASTEXITCODE) { throw "Native build failed" }
           Copy-Item -LiteralPath src-tauri\target\release\zhishi.exe -Destination (Join-Path $out.FullName "知时.exe")
           Copy-Item -LiteralPath LICENSE,README.md -Destination $out.FullName
+          $exe = Get-Item -LiteralPath portable\知时.exe
+          if ("v$($exe.VersionInfo.ProductVersion)" -ne $env:GITHUB_REF_NAME) { throw "Binary version mismatch" }
+          $probe = Start-Process -FilePath $exe.FullName -WorkingDirectory $out.FullName -ArgumentList "--study-json", "help" -WindowStyle Hidden -PassThru
+          if (-not $probe.WaitForExit(30000) -or $probe.ExitCode -ne 0) { throw "Portable startup failed" }
           Compress-Archive -LiteralPath portable\知时.exe,portable\LICENSE,portable\README.md -DestinationPath ZhiShi-Windows-x64.zip
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path ZhiShi-Windows-x64.zip).Path)
+          try {
+            $expected = @("知时.exe", "LICENSE", "README.md")
+            if ($zip.Entries.Count -ne $expected.Count) { throw "Unexpected archive size" }
+            foreach ($name in $expected) {
+              $entry = $zip.GetEntry($name)
+              if (!$entry) { throw "Missing archive entry" }
+              $stream = $entry.Open()
+              try { $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+              finally { $stream.Dispose() }
+              $source = if ($name -eq "知时.exe") { "src-tauri/target/release/zhishi.exe" } else { $name }
+              if ($hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw "Archive content mismatch" }
+              Write-Host "$name SHA256 $hash"
+            }
+          } finally { $zip.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
           name: portable-windows
@@ -62,4 +91,4 @@ jobs:
         run: |
           set -eu
           sha256sum ZhiShi-Windows-x64.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。解压后打开知时.exe。需要 WebView2。首次使用为空白记录，问答服务需自行配置。程序尚未签名。" ZhiShi-Windows-x64.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版，支持周历复盘、官网回答收藏、交互笔记和记忆卡复习。请下载 ZhiShi-Windows-x64.zip，解压后打开知时.exe。桌宠已整合进主程序。需要 WebView2，程序尚未签名。问答服务由使用者自行配置，语音模型可另装。升级前请退出程序并备份整个学习库。可用 SHA256SUMS 核对下载文件。" ZhiShi-Windows-x64.zip SHA256SUMS
