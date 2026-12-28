@@ -1,14 +1,16 @@
+import { MapAnalysis } from "./MapAnalysis";
+import { Sparkles } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE } from "react";
 import { BookOpen, ChevronsDownUp, ChevronsUpDown, Expand, FolderOpen, GitFork, Link2, Maximize2, Minus, Network, Plus, Redo2, Shrink, Trash2, Undo2, X } from "lucide-react";
 import type { Entry } from "./model";
 import { BoardContent, CardText } from "./FreeBoard";
 import { clamp, origin, world, zoomHere, type Camera, type XY } from "./noteBoard";
 import { notePreview } from "./noteFormat";
-import { arrangeMap, mapLinks, pairKey, sectionGraph, toggleLink, type Link, type MapNode, type SectionLayout } from "./sectionMap";
+import { labelPositions, arrangeMap, mapLinks, pairKey, sectionGraph, toggleLink, type Link, type MapNode, type SectionLayout } from "./sectionMap";
 import "./sectionMap.css";
 
 type Props={
-  scope:string|null; entries:Entry[]; saved?:SectionLayout; camera?:Camera;
+  token:string;scope:string|null; entries:Entry[]; saved?:SectionLayout; camera?:Camera;
   remember:(v:Camera)=>void; change:(value:SectionLayout)=>void; open:(n:Entry)=>void;
 };
 const empty:SectionLayout={};
@@ -50,7 +52,7 @@ function curve(a:MapNode,b:MapNode,kind:Link["kind"]){
 }
 type Action={type:"move"|"pan"|"connect";pointer:number;start:XY;camera:Camera;id:string;box?:MapNode};
 
-export function SectionMap({entries,scope,saved=empty,change,open,remember,camera}:Props){
+export function SectionMap({token,entries,scope,saved=empty,change,open,remember,camera}:Props){
   const g=useMemo(()=>sectionGraph(entries,scope),[entries,scope]);
   const [heights,measure]=useState<Record<string,number>>({});
   const positions=useMemo(()=>arrangeMap(g,saved,heights),[g,saved,heights]);
@@ -60,6 +62,7 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
   const stage=useRef<HTMLDivElement>(null);
   const [view,setView]=useState(camera??origin);
   const live=useRef(view);
+  const [analyzing,analyze]=useState(false);
   const [full,expand]=useState(false);
   const [linking,connect]=useState(false);
   const [start,source]=useState("");
@@ -75,6 +78,8 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
   const boxes=new Map(positions);
   if(drag)boxes.set(drag.id,drag);
   const nodes=[...boxes.values()];
+  const ai=links.filter(l=>l.kind==="ai");
+  const labels=labelPositions(ai,boxes);
   const automatic=links.filter(l=>l.kind==="tag"||l.kind==="reference").length;
 
   function look(v:Camera){live.current=v;setView(v);remember(v)}
@@ -84,10 +89,12 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
     for(const b of boxes.values()){
       left=Math.min(left,b.x);top=Math.min(top,b.y);right=Math.max(right,b.x+b.w);bottom=Math.max(bottom,b.y+b.h);
     }
+    for(const p of labels.values()){top=Math.min(top,p.y-39);bottom=Math.max(bottom,p.y+39)}
     const w=el.clientWidth-70,h=el.clientHeight-104;
-    const scale=Math.min(w/(right-left+90),h/(bottom-top),1.08);
+    const margin=ai.length?293:90;
+    const scale=Math.min(w/(right-left+margin),h/(bottom-top),1.08);
     const zoom=Math.max(initial ? .53 : .005,scale);
-    look({x:Math.min((left+right+70)/2,left+w/(2*zoom)),y:Math.min((top+bottom)/2,top+h/(2*zoom))+18/zoom,zoom});
+    look({x:Math.min((left+right+margin-20)/2,left+w/(2*zoom)),y:Math.min((top+bottom)/2,top+h/(2*zoom))+18/zoom,zoom});
   }
   const fitLatest=useRef(overview);fitLatest.current=overview;
   function focus(node:MapNode){
@@ -224,10 +231,17 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
         e.preventDefault();undo(e.key.toLowerCase()==="z"&&!e.shiftKey)
       }
     }}>
+    {analyzing&&<MapAnalysis g={g} token={token} close={()=>analyze(false)} apply={rows=>{
+      const updates=new Set(rows.map(l=>pairKey(l.a,l.b)));
+      const ai=[...(saved.ai??[]).filter(l=>!updates.has(pairKey(l.a,l.b))),...rows];
+      clear();analyze(false);pending.current="fit";
+      record({...saved,ai,hidden:saved.hidden?.filter(id=>!updates.has(id))});
+    }}/>}
     <div className="fb-bar sm-top">
       <div className="sm-heading"><strong title={scope??"全部笔记"}>{g.root.title}</strong>
-        <small>{g.root.count} 篇笔记 · {automatic} 条自动关联</small></div>
+        <small>{g.root.count} 篇笔记 · {automatic} 条自动关联{ai.length>0&&" · "+ai.length+" 条 AI 关联"}</small></div>
       <div className="fb-tools">
+        <button className="sm-generate" onClick={()=>analyze(true)}><Sparkles/>AI 生成导图</button>
         <button aria-pressed={linking} onClick={()=>{clear();connect(!linking)}} title="依次点击两张卡片，或从卡片右侧圆点拖线"><Link2/>连线</button>
         <button disabled={!g.leaves.length} onClick={toggleAll}>{all?<ChevronsDownUp/>:<ChevronsUpDown/>}{all?"全部收起":"全部展开"}</button>
         <button onClick={()=>{clear();overviewAfter();record({...saved,moved:{}})}} title="重新摆放节点，保留自定义连线"><GitFork/>自动布局</button>
@@ -245,15 +259,28 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
       <div className="fb-world" style={{transform:"scale("+view.zoom+") translate("+(-view.x)+"px,"+(-view.y)+"px)"}}>
         <svg className="fb-wires sm-wires" width="1" height="1" aria-label="笔记连线">
           {links.map(l=>{
-            const first=boxes.get(l.a)!,last=boxes.get(l.b)!,path=curve(first,last,l.kind);
+            const first=boxes.get(l.a)!,last=boxes.get(l.b)!;
+            const y=first.y+Math.min(73,first.h/2),v=last.y+Math.min(73,last.h/2);
+            const x=first.x+first.w,u=last.x+last.w;
+            const {x:cx,y:cy}=labels.get(l.id)??origin;
+            const path=l.kind==="ai"?"M"+x+" "+y+" C"+cx+" "+y+" "+cx+" "+y+" "+cx+" "+cy+
+              " S"+cx+" "+v+" "+u+" "+v:curve(first,last,l.kind);
             return <g key={l.id} data-edge={l.id} data-kind={l.kind} data-active={picked===l.id}
               style={{color:l.kind==="tree"?palette[last.tone]:""}}><title>{first.title} · {l.label} · {last.title}</title>
               <path d={path} fill="none" className="sm-path" stroke="currentColor"/>
+              {l.kind==="ai"&&<path fill="currentColor" d={"M"+u+" "+v+" l13 -6 v12 Z"}/>}
               <path d={path} fill="none" className="sm-hit" stroke="transparent" strokeWidth={Math.max(14,12/view.zoom)}/>
             </g>
           })}
           {a&&end&&<path d={"M"+(a.x+a.w)+" "+(a.y+Math.min(73,a.h/2))+" L"+end.x+" "+end.y} fill="none" stroke="var(--green)" strokeDasharray="6 5" strokeWidth="3"/>}
         </svg>
+        {ai.map(l=>{
+          const f=boxes.get(l.a)!,t=boxes.get(l.b)!;
+          const {x,y}=labels.get(l.id)!;
+          return <button key={l.id} className="sm-relation" aria-pressed={picked===l.id}
+            style={{left:x,top:y}} title={f.title+" → "+t.title+" · "+l.reason}
+            onClick={()=>{clear();pick(l.id)}}>{f.y<t.y?"↓ ":"↑ "}{l.label}</button>
+        })}
         {nodes.map(n=>{
           const item=n.note,isOpen=item&&expanded.has(n.id);
           const port=<button className="sm-port" title="拖到另一张卡片创建关联" aria-label={"从「"+n.title+"」连线"}
@@ -282,7 +309,8 @@ export function SectionMap({entries,scope,saved=empty,change,open,remember,camer
         })}
       </div>
       {line&&<div className="sm-linebar" onPointerDown={e=>e.stopPropagation()}>
-        <span>{boxes.get(line.a)?.title}</span><b>{line.label}</b><span>{boxes.get(line.b)?.title}</span>
+        <span>{boxes.get(line.a)?.title}</span><b>{line.label} →</b><span>{boxes.get(line.b)?.title}</span>
+        {line.reason&&<div className="sm-reason">{line.reason}</div>}
         <button onClick={remove} title="只移除导图中的线"><Trash2/>移除连线</button>
         <button onClick={()=>pick("")} aria-label="取消选线"><X/></button>
       </div>}

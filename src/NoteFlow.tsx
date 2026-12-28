@@ -1,4 +1,6 @@
-import { useRef, useState, useEffect, type RefObject } from "react";
+import { NoteEditing, TextChange } from "./LiveText";
+import { packLayout } from "./noteLayout";
+import { useContext, useRef, useState, useEffect, type RefObject } from "react";
 import { resizePair, unpackLayout, type Layout } from "./noteLayout";
 import type { Assets } from "./richBlocks";
 import { StudyContent } from "./StudyContent";
@@ -137,12 +139,14 @@ export function Divider({
 }
 
 export function NoteFlow({
+  part,
   text,
   layout,
   assets,
   excerpt,
   mark,
 }: {
+  part?:number;
   text: string;
   layout?: Layout;
   assets?: Assets;
@@ -150,9 +154,14 @@ export function NoteFlow({
   excerpt?: (n: number) => React.ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  const widths = unpackLayout(text, layout) ? layout!.widths : [1];
+  const edit=useContext(NoteEditing);
+  const write=edit&&part!==undefined?edit.put:undefined;
+  const stored=unpackLayout(text,layout);
+  const widths=stored?layout!.widths:[1];
   if (widths.length === 1 && !mark)
-    return <StudyContent excerpt={excerpt} text={text} assets={assets} />;
+    return <TextChange.Provider value={write?s=>write(part!,s):undefined}>
+      <StudyContent excerpt={excerpt} text={text} assets={assets} />
+    </TextChange.Provider>;
   const cells = pageCells(text, layout);
   const multi = widths.length > 1;
   return (
@@ -173,7 +182,12 @@ export function NoteFlow({
                     key={c.id}
                     data-evidence={mark === c.id || undefined}
                   >
-                    <StudyContent excerpt={excerpt} text={c.source} assets={assets} />
+                    <TextChange.Provider value={write?s=>{
+                      const next=packLayout(cells.map(cell=>cell.id===c.id?{...cell,source:s}:cell),widths);
+                      write(part!,next.text,next.layout);
+                    }:undefined}>
+                      <StudyContent excerpt={excerpt} text={c.source} assets={assets} />
+                    </TextChange.Provider>
                   </div>
                 ))}
             </div>

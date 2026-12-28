@@ -3638,3 +3638,59 @@ test("展开状态进入知时笔记文件，原文卡保持小卡片尺寸和�
   const p=anchor({x:0,y:0},board,true);
   assert.equal(resolveAnchor(p,{...board,scroll:0,source:{...board.source,h:5600}}).y,3400);
 });
+
+test("AI 导图按分区提取正文、原题和便签，默认跳过本机摘录、程序和图像",async()=>{
+  const {mapSources,relationPlan}=await import("./src/mapAI.ts");
+  const {sectionGraph}=await import("./src/sectionMap.ts");
+  const notes=["a","b","c","d"].map(id=>mapEntry(id,id==="d"?"地理":"物理/光学"));
+  notes[0].text="光的折射\n\n~~~zhishi-app\nNO_PROGRAM\n~~~";
+  notes[0].document.pages=[{question:"入射角",answer:"折射率",picture:"NO_PICTURE"}];
+  notes[1].document.board={cards:[{text:"透镜成像",image:"NO_IMAGE"}]};
+  notes[2].document.localOnly=true;
+  notes[2].text="不发送的摘录";
+  const sources=mapSources(sectionGraph(notes,"物理"));
+  assert.equal(relationPlan(sources,true).sources.length,3);
+  const plan=relationPlan(sources,false);
+  assert.equal(plan.sources.length,2);
+  const result=await plan.generate(async prompt=>{
+    for(const term of ["折射率","入射角","透镜成像","光的折射"])assert(prompt.includes(term));
+    assert(!/NO_|不发送的摘录|示例d/.test(prompt));
+    return JSON.stringify({links:[{from:2,to:1,label:"基于折射规律",reason:"光经过透镜时发生折射。"}]});
+  });
+  assert.equal(result[0].a,"n:b");
+  assert.equal(result[0].b,"n:a");
+  await assert.rejects(plan.generate(async()=>'{ "links":[{"from": 1,"to": 3}]}'),/编号/);
+  await assert.rejects(plan.generate(async()=>"不完整"),/JSON/);
+});
+test("长正文全部分批处理，末段进入分析，遇到疑似密钥先整体停止",async()=>{
+  const {relationPlan}=await import("./src/mapAI.ts");
+  const input=["开头"+"示例".repeat(10600)+"最后的知识点","另一篇笔记"].map((body,i)=>({title:"测试",id:String(i),body,restricted:false}));
+  let calls=0,tail=false;
+  const plan=relationPlan(input,false);
+  await plan.generate(async prompt=>{
+    calls++;
+    if(prompt.includes("最后的知识点"))tail=true;
+    return prompt.includes('"summary"')?'{"summary":"模拟要点"}':'{"links":[]}';
+  });
+  assert(tail);assert.equal(calls,plan.count);assert(calls>=4);
+  input[1].body="password="+"x".repeat(12);
+  await assert.rejects(relationPlan(input,false).generate(async()=>{calls++}),/停止发送/);
+  assert.equal(calls,plan.count);
+});
+test("AI 导图标签可撤销隐藏，重叠的关系文字分开放置",async()=>{
+  const {sectionGraph,arrangeMap,mapLinks,labelPositions,toggleLink}=await import("./src/sectionMap.ts");
+  const g=sectionGraph(["a","b","c","d"].map(id=>mapEntry(id,"示例")),"示例");
+  const layout={ai:[{a:"n:a",b:"n:d",label:"依赖"},{a:"n:b",b:"n:c",label:"补充"}]};
+  const visible=s=>mapLinks(g,s).filter(e=>e.kind==="ai");
+  const points=[...labelPositions(visible(layout),arrangeMap(g,layout,{})).values()];
+  assert(Math.abs(points[0].y-points[1].y)>=78);
+  const hidden=toggleLink(g,layout,"n:a","n:d");
+  assert.equal(visible(hidden).length,1);
+  assert.equal(visible(toggleLink(g,hidden,"n:d","n:a")).length,2);
+});
+test("原位改字保留格式、公式与表格转义",async()=>{
+  const {replaceRun}=await import("./src/replaceRun.ts");
+  const raw="**原文** 与 $x^2$";
+  assert.equal(replaceRun(raw,raw,{from:2,to:4,value:"原文"},"新词"),"**新词** 与 $x^2$");
+  assert.equal(replaceRun("|甲|","|甲|",{from:1,to:2,value:"甲"},"甲|乙"),"|甲\\|乙|");
+});

@@ -8,6 +8,7 @@ import type { Box, XY } from "./noteBoard";
 // Store only adjustments in the local library. A map never owns a copy of a note.
 export type SectionLayout = {
   moved?: Record<string, XY>;
+  ai?: import("./mapAI").Relation[];
   expanded?: string[];
   added?: [string,string][];
   hidden?: string[];
@@ -17,7 +18,7 @@ export type Branch = {
   id:string; title:string; depth:number; tone:number; count:number;
   children:Branch[]; note?:Entry; tags:string[];
 };
-export type Link = {id:string; a:string; b:string; kind:"tree"|"tag"|"reference"|"manual"; label:string};
+export type Link = {id:string; a:string; b:string; kind:"tree"|"tag"|"reference"|"manual"|"ai"; label:string; reason?:string};
 export type MapNode = Branch & Box;
 export const mapKey=(path:string|null)=>path===null?"all":"section:"+path;
 export const pairKey=(a:string,b:string)=>JSON.stringify(a<b?[a,b]:[b,a]);
@@ -97,12 +98,17 @@ export function mapLinks(g:Graph,layout:SectionLayout){
     if(a!==b&&g.nodes.has(a)&&g.nodes.has(b)&&!hidden.has(id)&&!out.has(id))
       out.set(id,{id,a,b,kind:"manual",label:"手动关联"});
   }
+  for(const r of layout.ai??[]){
+    const id=pairKey(r.a,r.b);
+    if(g.nodes.get(r.a)?.note&&g.nodes.get(r.b)?.note&&!hidden.has(id))
+      out.set(id,{...r,id,kind:"ai"});
+  }
   return [...out.values()];
 }
 export function toggleLink(g:Graph,s:SectionLayout,a:string,b:string):SectionLayout{
   if(a===b||!g.nodes.has(a)||!g.nodes.has(b))return s;
   const id=pairKey(a,b), hidden=new Set(s.hidden);
-  if(g.edges.has(id)){
+  if(g.edges.has(id)||s.ai?.some(l=>pairKey(l.a,l.b)===id)){
     if(hidden.has(id))hidden.delete(id);else hidden.add(id);
     return {...s,hidden:[...hidden]};
   }
@@ -159,4 +165,23 @@ export function arrangeMap(g:Graph,layout:SectionLayout,heights:Record<string,nu
     }
   }
   return boxes;
+}
+
+// Put short relationship labels beside the curves and separate coincident
+// midpoints (for example two pairs that span the same group of notes).
+export function labelPositions(ai:Link[],boxes:Map<string,MapNode>){
+  const slots=new Map<string,XY>();
+  const taken:number[]=[];
+  const side=Math.max(0,...ai.flatMap(l=>[l.a,l.b].map(id=>{const n=boxes.get(id)!;return n.x+n.w})));
+  ai.forEach((l,i)=>{
+    const a=boxes.get(l.a)!,b=boxes.get(l.b)!;
+    const middle=(a.y+Math.min(73,a.h/2)+b.y+Math.min(73,b.h/2))/2;
+    let y=middle;
+    for(let k=1;taken.some(v=>Math.abs(y-v)<78);k++){
+      y=middle+Math.ceil(k/2)*78*(k%2?1:-1);
+    }
+    taken.push(y);
+    slots.set(l.id,{x:side+44+(i%4)*16,y});
+  });
+  return slots;
 }

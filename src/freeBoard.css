@@ -69,7 +69,7 @@
 .fb-sticky .fb-copy,.fb-root .fb-sticky textarea {min-height:0;flex:1;overflow:auto;resize:none;
   width:100%;font:inherit;line-height:1.65;font-size:16px;white-space:pre-wrap;overflow-wrap:anywhere;
   padding:2px 16px 15px;background:transparent;color:inherit;border:0;box-shadow:none;outline:none;scrollbar-width:thin}
-.fb-copy {cursor:move}
+.fb-copy {cursor:text}
 .fb-rich {white-space:normal}
 .fb-rich :is(p,li){white-space:pre-wrap;margin:0 0 .32em}
 .fb-rich :is(h1,h2,h3,h4,h5,h6){display:block;margin:0 0 .45em;font-size:1.16em;color:var(--ink)}
@@ -94,3 +94,9 @@
   .fb-root .fb-tools button{min-width:26px;padding:4px}.fb-root .fb-tools i{margin:0}
   .fb-guide{display:none}
 }
+.zs-live {cursor:text;border-radius:3px;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere}
+.zs-live:hover {background:color-mix(in srgb,var(--mint) 52%,transparent)}
+.zs-live:focus {outline:none;background:color-mix(in srgb,var(--mint) 52%,transparent);box-shadow:0 1px var(--green);caret-color:var(--green)}
+.zs-live:empty::after {content:"点击输入文字";color:var(--muted)}
+.ks-top .zs-direct-tip {color:var(--muted);font-size:12px}
+@container reader (max-width:800px){.zs-direct-tip{display:none}}

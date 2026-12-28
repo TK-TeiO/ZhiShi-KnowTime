@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { BookOpen, ChevronRight, Clipboard, Eye, X } from "lucide-react";
 import { FrameReplay } from "./FrameReplay";
+import { QuestionText } from "./LiveText";
 import { NoteFlow } from "./NoteFlow";
 import type { StudyDocument, StudyPage } from "./studyPages";
 
@@ -36,10 +37,10 @@ export function ExcerptDeck({doc, jump, question, children, active}: {
   const picture = (p: StudyPage) => p.picture
     ? <img loading="lazy" src={p.picture} alt="摘录图片"/>
     : p.missing ? <small>待补图</small> : null;
-  const content = (p: StudyPage, i: number) => <div key={i} className="ex-material">
-    {(p.excerpt!.source === "内置问答" || p.excerpt!.role === "问答") && <h3>{p.question}</h3>}
+  const content = (p: StudyPage, i: number, direct=false) => <div key={i} className="ex-material">
+    {(p.excerpt!.source === "内置问答" || p.excerpt!.role === "问答") && <h3>{direct?<QuestionText index={i} value={p.question}/>:p.question}</h3>}
     {!p.excerpt?.imageAfter && picture(p)}
-    {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow layout={p.layout} text={p.answer} assets={doc.assets}/>}
+    {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow part={direct?i:undefined} layout={p.layout} text={p.answer} assets={doc.assets}/>}
     {p.excerpt?.imageAfter && picture(p)}
   </div>;
   const groupAt = new Map<number, typeof rows>();
@@ -81,7 +82,7 @@ export function ExcerptDeck({doc, jump, question, children, active}: {
         {!p.excerpt?.imageAfter && picture(p)}
         <pre>{p.answer}</pre>
         {p.excerpt?.imageAfter && picture(p)}
-      </> : content(p,i)}
+      </> : content(p,i,true)}
       <ExcerptInfo page={p}/>
     </section>;})}
     <dialog ref={dialog} className="ex-quiz" aria-label="摘录自测" onClose={()=>{reveal(false);test(false);}}>

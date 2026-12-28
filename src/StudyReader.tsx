@@ -32,6 +32,7 @@ import { DemoDeck, NoteEditor } from "./NoteBlocks";
 import { usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
 import { exportNotebookFile } from "./NoteFiles";
+import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
 import { NoteFlow } from "./NoteFlow";
 import { packLayout, type Layout } from "./noteLayout";
 import { pageCells } from "./noteFormat";
@@ -350,8 +351,9 @@ function ReaderView({
   }
   const rulesChanged =
     !!remember.length || rules.length !== (originalRules?.length ?? 0);
+  const [typing,pending]=useState(false);
   const changed =
-    rulesChanged ||
+    typing || rulesChanged ||
     (!!note.id && !visit.id) ||
     !sameItems(doc.tags, original.tags) ||
     !sameItems(doc.points, original.points) ||
@@ -581,7 +583,19 @@ function ReaderView({
       </span>
     </label>
   );
+  const direct:DirectEdit={
+    pending,
+    question:(page,value)=>setDoc(old=>({...old,pages:old.pages.map((p,i)=>i===page?{...p,question:value}:p)})),
+    put:(page,s,layout)=>{
+      if(page===-1){
+        setText(s);
+        setDoc(old=>({...old,layout:editedLayout(s,layout,note.text,original.layout)}));
+      }else setDoc(old=>({...old,pages:old.pages.map((p,i)=>i===page?{...p,answer:s,
+        layout:editedLayout(s,layout,original.pages[i].answer,original.pages[i].layout)}:p)}));
+    }
+  };
   const content = (
+    <NoteEditing.Provider value={inline&&!panel&&!editing?direct:null}>
     <div className="ks-shell" ref={shell}>
       <div className="ks-top">
         {canGoBack && (
@@ -607,6 +621,7 @@ function ReaderView({
           </b>
         )}
         <span className="ks-day">{note.day}</span>
+        {inline&&!editing&&!panel&&!changed&&<small className="zs-direct-tip">点击文字即可修改</small>}
         {doc.localOnly && <small title="可加密同步，不参加七日复盘和知识库问答">摘录笔记</small>}
         {changed && <small>未保存</small>}
         <span className="spacer" />
@@ -672,13 +687,15 @@ function ReaderView({
         <button
           onClick={() => {
             if (panel) showPanel();
+            if(onBoard&&!text.trim()&&doc.pages.length)select(0);
             setCanvasView(false);
             edit(!editing);
           }}
+          title="正文可直接点击修改。高级编辑可调整分栏、公式、图片和源码。"
           aria-pressed={editing}
         >
           {editing ? <BookOpen /> : <PenLine />}
-          {editing ? "阅读" : "编辑"}
+          {editing ? "返回阅读" : inline?"高级编辑":"编辑"}
         </button>
         {note.id && (
           <button
@@ -869,7 +886,7 @@ function ReaderView({
                   onChange={(e) => update(e.target.value, "question")}
                 />
               ) : (
-                <h2>{page.question}</h2>
+                <h2><QuestionText index={index} value={page.question}/></h2>
               )}
               {metadata}
               {page.excerpt && <ExcerptInfo key={index} page={page}/>}
@@ -909,7 +926,7 @@ function ReaderView({
               ) : (
                 <div className="nb-markdown">
                   {panel !== "demos" && (
-                    <NoteFlow
+                    <NoteFlow part={index}
                       layout={page.layout}
                       key={index}
                       text={page.answer}
@@ -922,7 +939,7 @@ function ReaderView({
           ) : (
             <>
               {inline && !editing ? (
-                <h2 className="kn-title">{doc.title || "未命名笔记"}</h2>
+                <h2 className="kn-title"><LiveText value={doc.title} label="直接编辑标题" apply={title=>setDoc(old=>({...old,title:title.slice(0,120)}))}/></h2>
               ) : (
                 <input
                   className="ks-title"
@@ -1004,7 +1021,7 @@ function ReaderView({
                     <DemoDeck demos={extra} jump={jump} />
                   )}
                   {panel !== "demos" && (
-                    <NoteFlow layout={doc.layout} text={text} assets={assets}
+                    <NoteFlow part={-1} layout={doc.layout} text={text} assets={assets}
                       excerpt={doc.localOnly ? excerptCitation : undefined} />
                   )}
                   {multiColumn && extra.length > 0 && panel !== "demos" && (
@@ -1068,7 +1085,7 @@ function ReaderView({
           {note.id ? "保存修改" : "保存笔记"}
         </button>
       </div>
-    </div>
+    </div></NoteEditing.Provider>
   );
   if (inline) return <div className="ks-reader kn-reader">{content}</div>;
   return (

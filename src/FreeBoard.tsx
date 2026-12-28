@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, useState, type PointerEvent as PE, type 
 import { ArrowUpRight, BookOpen, ChevronsDownUp, ChevronsUpDown, Check, Expand, Focus, GripHorizontal, Hand, ImagePlus, Maximize2, Minus, MousePointer2, PenLine, Plus, Redo2, Shrink, StickyNote, Trash2, Undo2 } from "lucide-react";
 import { anchor, clamp, colors, emptyBoard, erase, frameAll, limits, origin, resolveAnchor, world, zoomHere,
   type Board, type Box, type Camera, type Card, type Line, type Tone, type XY } from "./noteBoard";
+import { QuestionText } from "./LiveText";
 import { StudyContent } from "./StudyContent";
 import { NoteFlow } from "./NoteFlow";
 import { localImage } from "./NoteImage";
@@ -43,11 +44,11 @@ const simplify=(s:string)=>s.trim().replace(/\s+/g," ").toLowerCase();
 
 export const BoardContent=memo(function BoardContent({text,layout,pages,assets,hidden=[]}:Pick<Props,"text"|"layout"|"pages"|"assets"> & {hidden?:number[]}) {
   return <>
-    {text && <NoteFlow text={text} layout={layout} assets={assets}/>}
+    {text && <NoteFlow part={-1} text={text} layout={layout} assets={assets}/>}
     {pages.map((p,i)=><section key={i}>
-      {!p.answer.replace(/^#+\s*/,"").startsWith(p.question) && <strong className="fb-question">{p.question}</strong>}
+      {!p.answer.replace(/^#+\s*/,"").startsWith(p.question) && <strong className="fb-question"><QuestionText index={i} value={p.question}/></strong>}
       {p.picture && !p.excerpt?.imageAfter && !hidden.includes(i) && <img src={p.picture} alt="原题"/>}
-      <NoteFlow text={p.answer} layout={p.layout} assets={assets}/>
+      <NoteFlow part={i} text={p.answer} layout={p.layout} assets={assets}/>
       {p.picture && p.excerpt?.imageAfter && !hidden.includes(i) && <img src={p.picture} alt="摘录"/>}
       {p.excerpt?.comment && <blockquote>{p.excerpt.comment}</blockquote>}
     </section>)}
@@ -65,7 +66,7 @@ const Source=memo(function Source({expanded,sourceTop,track,...content}:Pick<Pro
 
 export const CardText=memo(function CardText({text}:{text:string}) {
   // A sticky note never opts a pasted program into execution.
-  if(!text)return <small>双击写字</small>;
+  if(!text)return <small>点击写字</small>;
   if(/zhishi|!\[|\x60{3}|~{3}/i.test(text) || !/\$|\*\*|^\s*(?:[-*+] |\d+[.] |#{1,6} )/m.test(text))return <>{text}</>;
   return <div className="fb-rich"><StudyContent text={text}/></div>;
 });
@@ -256,6 +257,7 @@ export function FreeBoard(props:Props){
     }else{
       const card=el.closest<HTMLElement>("[data-card]")?.dataset.card;
       const line=el.closest<SVGGElement>("[data-line]")?.dataset.line;
+      if(card&&el.closest(".fb-copy")){select(card);write(card);return}
       if(card && el.closest("button,textarea,.fb-source")){
         if(el.closest(".fb-source"))leave();
         select(card);return;

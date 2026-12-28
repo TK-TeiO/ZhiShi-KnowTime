@@ -1,4 +1,6 @@
-import { memo, type ReactNode } from "react";
+import { EditableSpan, SegmentChange, TextChange, writableRuns } from "./LiveText";
+import { replaceRun } from "./replaceRun";
+import { createContext, useContext, memo, type ReactNode } from "react";
 import { markCitations, markExcerpts } from "./knowledgeBase";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -76,6 +78,47 @@ export const sampleSequence = [
 ].join("\n");
 
 // 仅将通过结构校验的数据交给本机组件，其他代码块保持原文。
+const ReadTable=({children}:{children?:ReactNode})=><div className="nr-table"><table>{children}</table></div>;
+const ReadLink=({children}:{children?:ReactNode})=><span>{children}</span>;
+const Pictures=createContext<Assets|undefined>(undefined);
+function StablePre({node,children}:import("react-markdown").ExtraProps & {children?:ReactNode}){
+  const assets=useContext(Pictures);
+  const code = node?.children[0];
+  if (code?.type !== "element" || code.tagName !== "code")
+    return <pre>{children}</pre>;
+  const raw = code.children[0];
+  if (raw?.type !== "text") return <pre>{children}</pre>;
+  const classes = code.properties.className;
+  const language = Array.isArray(classes)
+    ? classes.find((name) => String(name).startsWith("language-"))
+    : undefined;
+  if (language === "language-math")
+    return <Equation block tex={raw.value.trim()} />;
+  if (language === "language-zhishi-image" && assets) {
+    const photo = photoData(raw.value);
+    if (photo)
+      return (
+        <NoteImage
+          key={photo.id}
+          photo={photo}
+          src={assets[photo.id]}
+        />
+      );
+  }
+  const spec = readDiagram(
+    String(language ?? "").slice("language-".length),
+    raw.value,
+  );
+  if (spec) return <SmartUI key={raw.value} spec={spec} />;
+  // mdast-util-to-hast 为非空代码补了一个换行，只去掉这一个。
+  return (
+    <StudyCode
+      language={String(language ?? "").slice("language-".length)}
+      source={raw.value.replace(/\n$/, "")}
+    />
+  );
+}
+
 export const StudyContent = memo(function StudyContent({
   text,
   assets,
@@ -87,64 +130,29 @@ export const StudyContent = memo(function StudyContent({
   text: string;
   assets?: Assets;
 }) {
+  const save=useContext(TextChange), rendered=mathText(text);
   return (
+    <Pictures.Provider value={assets}><SegmentChange.Provider value={save?(run,next)=>save(replaceRun(text,rendered,run,next)):undefined}>
     <Markdown
+      rehypePlugins={save?[writableRuns]:[]}
       remarkPlugins={excerpt ? [gfm, math, markExcerpts] : cite ? [gfm, math, markCitations] : [gfm, math]}
       components={{
+        span: EditableSpan,
         img: () => null,
         sup: ({ children }) =>
           excerpt ? excerpt(Number(children)) : cite ? cite(Number(children)) : <sup>{children}</sup>,
-        table: ({ children }) => (
-          <div className="nr-table">
-            <table>{children}</table>
-          </div>
-        ),
+        table: ReadTable,
         code: ({ className, children }) =>
           className?.split(" ").includes("math-inline") ? (
             <Equation tex={String(children)} />
           ) : (
             <code className={className}>{children}</code>
           ),
-        a: ({ children }) => <span>{children}</span>,
-        pre: ({ node, children }) => {
-          const code = node?.children[0];
-          if (code?.type !== "element" || code.tagName !== "code")
-            return <pre>{children}</pre>;
-          const raw = code.children[0];
-          if (raw?.type !== "text") return <pre>{children}</pre>;
-          const classes = code.properties.className;
-          const language = Array.isArray(classes)
-            ? classes.find((name) => String(name).startsWith("language-"))
-            : undefined;
-          if (language === "language-math")
-            return <Equation block tex={raw.value.trim()} />;
-          if (language === "language-zhishi-image" && assets) {
-            const photo = photoData(raw.value);
-            if (photo)
-              return (
-                <NoteImage
-                  key={photo.id}
-                  photo={photo}
-                  src={assets[photo.id]}
-                />
-              );
-          }
-          const spec = readDiagram(
-            String(language ?? "").slice("language-".length),
-            raw.value,
-          );
-          if (spec) return <SmartUI key={raw.value} spec={spec} />;
-          // mdast-util-to-hast 为非空代码补了一个换行，只去掉这一个。
-          return (
-            <StudyCode
-              language={String(language ?? "").slice("language-".length)}
-              source={raw.value.replace(/\n$/, "")}
-            />
-          );
-        },
+        a: ReadLink,
+        pre: StablePre,
       }}
     >
-      {mathText(text)}
-    </Markdown>
+      {rendered}
+    </Markdown></SegmentChange.Provider></Pictures.Provider>
   );
 });

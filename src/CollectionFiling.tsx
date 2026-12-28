@@ -18,6 +18,11 @@ import type { Entry } from "./model";
 export async function classify(input:Intake,service:ServiceConfig,token:string,controller:AbortController) {
   const sample=collectionSample(input);
   if(!/[\p{L}\p{N}]/u.test(sample) || !destination(service)) throw Error("无法归档");
+  const reply=await askNote(filingPrompt(sample),service,token,controller);
+  return withFiling(input,reply);
+}
+
+export async function askNote(prompt:string,service:ServiceConfig,token:string,controller:AbortController){
   const progress=native ? new Channel<unknown>() : undefined;
   if(progress) progress.onmessage=()=>{};
   const {signal}=controller;
@@ -25,17 +30,21 @@ export async function classify(input:Intake,service:ServiceConfig,token:string,c
     if(progress) void call("stop_codex",{requestId:progress.id}).catch(()=>{});
   };
   signal.addEventListener("abort",stop,{once:true});
+  let cancel:()=>void;
+  const stopped=new Promise<never>((_,reject)=>{cancel=()=>reject(Error("已停止"))});
+  signal.addEventListener("abort",cancel!,{once:true});
   const timer=window.setTimeout(()=>controller.abort(),90000);
   try {
     const reply=await Promise.race([
-      call<string>("ask",{...serviceArgs("chat",service,token),prompt:filingPrompt(sample),image:"",
+      call<string>("ask",{...serviceArgs("chat",service,token),prompt,image:"",
         ...(progress ? {progress} : {signal,receive:()=>{}})}),
-      new Promise<never>((_,reject)=>signal.addEventListener("abort",()=>reject(Error("已停止")),{once:true})),
+      stopped,
     ]);
-    return withFiling(input,reply);
+    return reply;
   } finally {
     window.clearTimeout(timer);
     signal.removeEventListener("abort",stop);
+    signal.removeEventListener("abort",cancel!);
   }
 }
 

@@ -268,6 +268,14 @@ export function citations(
       parts.push(c);
       continue;
     }
+    function portion(text:typeof c,from:number,to:number):Node{
+      if(text.type!=="text")return text;
+      const value=text.value.slice(from,to), pos=text.position;
+      if(!pos||pos.start.offset===undefined||pos.end.offset!==pos.start.offset+text.value.length||
+        pos.start.line!==pos.end.line)return {type:"text",value};
+      const point=(n:number)=>({line:pos.start.line,column:pos.start.column+n,offset:pos.start.offset!+n});
+      return {type:"text",value,position:{start:point(from),end:point(to)}};
+    }
     let start = 0;
     for (const match of c.value.matchAll(
       excerpts ? /【摘录(\d{1,5})】/g : /【\s*(?:来源|笔记)?\s*(\d{1,5})\s*】|\[(\d{1,5})\]/g,
@@ -276,7 +284,7 @@ export function citations(
       callback(n);
       if (!render) continue;
       if (match.index > start)
-        parts.push({ type: "text", value: c.value.slice(start, match.index) });
+        parts.push(portion(c,start,match.index));
       parts.push({
         type: "text",
         value: String(n),
@@ -285,7 +293,7 @@ export function citations(
       start = match.index + match[0].length;
     }
     if (start < c.value.length)
-      parts.push(start ? { type: "text", value: c.value.slice(start) } : c);
+      parts.push(start ? portion(c,start,c.value.length) : c);
   }
   if (render) node.children = parts;
 }
