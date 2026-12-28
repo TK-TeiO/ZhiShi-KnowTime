@@ -54,6 +54,8 @@ function branch(tags: string[]) {
   if (!subject) return tags[0];
   if (subject === "计算机网络" && tags.some((t) => transport.test(t)))
     return subject + "/传输层";
+  if (subject === "操作系统" && tags.some(t=>/^(虚拟内存|页面置换|页表)$/.test(t)))
+    return subject + "/内存管理";
   const detail = tags.find((t) => !subjects.has(t));
   return detail ? subject + "/" + detail : subject;
 }

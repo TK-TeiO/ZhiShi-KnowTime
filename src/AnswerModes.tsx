@@ -11,6 +11,12 @@ import "./official.css";
 const site = siteQueue((site, action, frame, zoom) =>
   call<string>("official", { site, action, frame, zoom }),
 );
+// Closing the filing dialog restores the native child via a MutationObserver.
+// The capture command requires that child to be visible again.
+export async function afterSiteDialog(){
+  await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
+  await site.settled();
+}
 const zoomBySite = new Map<Website, number>();
 const blocked: Record<string, string> = {
   link: "此链接不在官网范围内，请在系统浏览器访问。",

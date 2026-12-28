@@ -11,7 +11,8 @@ import { readHistoryFiles } from "./historyFiles";
 import { readableNote } from "./noteTree";
 import { listen } from "@tauri-apps/api/event";
 import type { Website } from "./officialLayout";
-import { webAnswer, type Snapshot } from "./webAnswer";
+import { afterSiteDialog } from "./AnswerModes";
+import { codeCount, webAnswer, type Snapshot } from "./webAnswer";
 import { collectionSample } from "./collectionAI";
 import { quickIntake } from "./quickIntake";
 import "./intake.css";
@@ -40,6 +41,7 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 type Receipt = { entry:Entry; text:string } | { entry?:undefined; text:string; paste?:boolean };
 type Summary = {count:number; latest:string|null};
 type Seed = {draft?:Intake; paste?:boolean};
+type Offer = {owner:Props;local:boolean;snapshot:Snapshot;count:number};
 
 async function copiedAnswer() {
   if (navigator.clipboard?.read) {
@@ -66,7 +68,8 @@ export function IntakeButton(props:Props) {
   const [summary,seen]=useState<Summary>();
   const [saving,spin]=useState(false);
   const [progress,describe]=useState("");
-  const [partial,review]=useState<{input:Intake;owner:Props}>();
+  const [partial,review]=useState<{input:Intake;owner:Props;local:boolean}>();
+  const [offer,showOffer]=useState<Offer>();
   const active=useRef(false), working=useRef(false);
   const routes=useContext(NoteRoutes);
   const latest=useRef({open,props,routes});
@@ -122,7 +125,9 @@ export function IntakeButton(props:Props) {
     }
     const {entry}=await owner.save([draft],"",true);
     const capture=input.capture;
-    const summary=capture ? [capture.demos && capture.demos+" 个演示",capture.images && capture.images+" 张图片",capture.missing.length && capture.missing.length+" 项未保存"].filter(Boolean).join(" · ") : "";
+    const summary=capture ? [capture.demos && capture.demos+" 个演示",capture.images && capture.images+" 张图片",
+      capture.practices && "自测可选，不判分",capture.notices?.some(n=>n.includes("文件卡片"))&&"附件仅文字",
+      capture.missing.length && capture.missing.length+" 项未保存"].filter(Boolean).join(" · ") : "";
     if(active.current) tell({entry,text:prefix+entry.document?.section+" · "+entry.document?.title+(summary?" · "+summary:"")});
   }
   async function choose(choice:FilingChoice, selected:NoteProvider, service:ServiceConfig){
@@ -146,23 +151,32 @@ export function IntakeButton(props:Props) {
       return file(input,owner,choice,service);
     if(active.current)selectFiling({owner,input,choice});
   }
-  async function capture(confirmed?:{owner:Props;input:Intake}){
+  async function capture(confirmed?:{owner:Props;input:Intake;local:boolean}|Offer,local=confirmed?.local??false,withCode=false){
     if(working.current)return;
     const owner=confirmed?.owner??latest.current.props;
-    working.current=true;spin(true);tell(undefined);review(undefined);
+    working.current=true;spin(true);tell(undefined);review(undefined);showOffer(undefined);
     try{
-      let input=confirmed?.input;
+      let input=confirmed&&"input" in confirmed?confirmed.input:undefined;
       if(!input){
-        describe("正在读取窗口中间的回答…");
-        const raw=await call<string>("official",{site:owner.website,action:"capture-answer"});
-        if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
+        let snapshot=confirmed&&"snapshot" in confirmed?confirmed.snapshot:undefined;
+        if(!snapshot){
+          describe("正在读取窗口中间的回答…");
+          if(local)await afterSiteDialog();
+          if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
+          const raw=await call<string>("official",{site:owner.website,action:"capture-answer"});
+          if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
+          snapshot=JSON.parse(raw) as Snapshot;
+          const count=codeCount(snapshot);
+          if(count){showOffer({owner,local,snapshot,count});return}
+        }
         describe("正在检查图片和演示能否离线打开…");
-        input=await webAnswer(JSON.parse(raw) as Snapshot,owner.website);
+        input=await webAnswer(snapshot,owner.website,undefined,withCode);
         if(!active.current||!latest.current.props.web||latest.current.props.website!==owner.website)return;
-        if(input.capture?.missing.length){review({owner,input});return}
+        if(input.capture?.missing.length){review({owner,input,local});return}
       }
       describe("");
-      await selectMode(owner,input);
+      if(local)await file(input,owner,"local");
+      else await selectMode(owner,input);
     }catch(e){
       if(active.current)tell({text:errorText(e),paste:true});
     }finally{working.current=false;if(active.current){spin(false);describe("")}}
@@ -211,8 +225,8 @@ export function IntakeButton(props:Props) {
   }
   return <>
     <div className="zs-collect">
-      {showWeb && <button disabled={saving} title="收藏窗口中间的完整回答和演示。含附件时会临时保存网页，处理后清除。" aria-label="收藏回答"
-        onClick={()=>void capture()}><BookmarkPlus/><span>{job?"归档中":saving?"收藏中":"收藏回答"}</span></button>}
+      {showWeb && <button disabled={saving} title="收藏窗口中间的回答、对应提问和演示。按住 Shift 点击仅在本机分类。含附件时会临时保存网页，处理后清除。" aria-label="收藏回答"
+        onClick={e=>void capture(undefined,e.shiftKey)}><BookmarkPlus/><span>{job?"归档中":saving?"收藏中":"收藏回答"}</span></button>}
       {showWeb && <button className="zs-options" title="收藏归档方式" aria-label="收藏归档方式" disabled={saving}
         onClick={()=>void selectMode(props).catch(()=>tell({text:"无法读取归档设置"}))}><ChevronDown/></button>}
       {showWeb && <button type="button" disabled={saving} aria-label="收藏已复制的回答" title="收藏复制内容 · Ctrl+Shift+V" onClick={()=>void collect("copy")}><ClipboardPaste/></button>}
@@ -221,9 +235,12 @@ export function IntakeButton(props:Props) {
       </button>
     </div>
     {progress && surface && !partial && createPortal(<div className="qa-hint zs-feedback" role="status">{progress}</div>,surface)}
+    {offer && createPortal(<CodeOffer count={offer.count} close={()=>showOffer(undefined)}
+      save={withCode=>void capture(offer,offer.local,withCode)}/>,document.querySelector(".shell")||document.body)}
     {partial && createPortal(<PartialAnswer input={partial.input} close={()=>review(undefined)}
       accept={()=>void capture(partial)}/>,document.querySelector(".shell")||document.body)}
     {filing && createPortal(<FilingDialog
+      localOnce={!filing.input?()=>{selectFiling(undefined);void capture(undefined,true);}:undefined}
       choice={filing.choice} preview={filing.input ? collectionSample(filing.input).slice(0,160) : undefined} choose={choose}
       close={()=>selectFiling(undefined)}/>,document.querySelector(".shell") || document.body)}
     {job && surface && createPortal(<div className="qa-hint zs-feedback" role="status">
@@ -242,6 +259,20 @@ export function IntakeButton(props:Props) {
   </>;
 }
 
+function CodeOffer({count,save,close}:{count:number;save:(withCode:boolean)=>void;close:()=>void}){
+  const ref=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const el=ref.current!;el.showModal();return ()=>el.close()},[]);
+  return <dialog ref={ref} className="zs-inbox zs-filing" onCancel={close} aria-label="收藏 HTML 演示">
+    <header><BookmarkPlus/><strong>发现可交互的 HTML 代码</strong><button aria-label="取消收藏" onClick={close}><X/></button></header>
+    <div className="zs-inbox-body">
+      <p>回答里有 {count} 份完整网页代码。可以在本机隔离试运行，直接放到笔记的原位置。</p>
+      <small>无需下载。演示不能联网，试运行失败时可保留原代码。</small>
+    </div>
+    <footer><button onClick={()=>save(false)}>仅保留原文</button>
+      <button className="primary" onClick={()=>save(true)}>连同演示收藏</button></footer>
+  </dialog>
+}
+
 function PartialAnswer({input,close,accept}:{input:Intake;close:()=>void;accept:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{const el=dialog.current!;el.showModal();return ()=>el.close()},[]);
@@ -251,6 +282,7 @@ function PartialAnswer({input,close,accept}:{input:Intake;close:()=>void;accept:
     <div className="zs-inbox-body">
       <strong>{input.title}</strong>
       <p>可保留正文、{demos} 个演示和 {images} 张图片。</p>
+      {input.capture?.notices?.map(note=><p key={note}>{note}。</p>)}
       <p>有 {missing.length} 项尚未加载、依赖网络或格式暂不支持。可以先在官网展开再试，或在笔记原位置留下提示。</p>
       {input.capture?.reasons?.map(reason=><p key={reason}>{reason}。</p>)}
       <div className="zs-sample">{missing.slice(0,5).join("、")}{missing.length>5?"…":""}</div>

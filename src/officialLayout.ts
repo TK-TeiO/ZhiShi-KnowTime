@@ -49,6 +49,7 @@ export function siteQueue(send: PresentSite) {
     return result;
   }
   return {
+    settled: () => tail,
     layout(site: Website, frame: Frame | undefined, zoom: number, report: (host: string) => void) {
       const token = ++revision;
       return run(site, async () => {

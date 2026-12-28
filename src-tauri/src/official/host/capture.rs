@@ -99,6 +99,45 @@ impl Session {
         serde_json::from_str(&raw).map_err(|_| WAIT.to_owned())
     }
 
+    // Only read the adjacent prompt. Never request the transcript, editor or
+    // a list of message bodies, including when history is virtualized.
+    async fn prompt(&self, root: i64, selector: &str, node: &Value) -> Option<String> {
+        let questions = match self.website {
+            Website::ChatGpt if selector.contains("data-final-response") =>
+                "main [data-user-message-bubble]",
+            Website::ChatGpt => "main [data-message-author-role=user], main article[data-turn=user]:not(:has([data-message-author-role=user]))",
+            Website::Gemini => "user-query",
+        };
+        let turns = self
+            .read(
+                "DOM.querySelectorAll",
+                json!({"nodeId":root,
+            "selector":format!("{questions}, {selector}")}),
+            )
+            .await
+            .ok()?;
+        let ids = turns["nodeIds"].as_array()?;
+        let prior = ids.get(ids.iter().position(|v| v == node)?.checked_sub(1)?)?;
+        let prompts = self
+            .read(
+                "DOM.querySelectorAll",
+                json!({"nodeId":root,"selector":questions}),
+            )
+            .await
+            .ok()?;
+        if !prompts["nodeIds"].as_array()?.contains(prior) {
+            return None;
+        }
+        self.read("DOM.getBoxModel", json!({"nodeId":prior}))
+            .await
+            .ok()?;
+        let raw = self
+            .read("DOM.getOuterHTML", json!({"nodeId":prior}))
+            .await
+            .ok()?;
+        answer_archive::prompt_text(self.website, raw["outerHTML"].as_str()?)
+    }
+
     async fn locate(&self) -> R<Target> {
         let doc = self.read("DOM.getDocument", json!({"depth":0})).await?;
         let root = doc["root"]["nodeId"].as_i64().ok_or(WAIT)?;
@@ -148,7 +187,15 @@ impl Session {
         if html.len() > 4_000_000 {
             return Err("此回答过大，请使用选中收藏。".into());
         }
+        let question = tokio::time::timeout(
+            Duration::from_millis(900),
+            self.prompt(root, selector, &node),
+        )
+        .await
+        .ok()
+        .flatten();
         Ok(Target {
+            question,
             selector,
             index,
             count,
@@ -161,9 +208,12 @@ impl Session {
         let armed = Arc::new(AtomicBool::new(true));
         let live = armed.clone();
         let expected = self.url.clone();
-        let token = self
+        let (token, close_panel) = self
             .with_view(move |view, _| {
                 let browser: ICoreWebView2_25 = view.cast().map_err(|_| ARCHIVE)?;
+                let mut open = windows::core::BOOL::default();
+                let close_panel = unsafe { browser.IsDefaultDownloadDialogOpen(&mut open) }.is_ok()
+                    && !open.as_bool();
                 let save = SaveAsUIShowingEventHandler::create(Box::new(move |sender, args| {
                     if !live.swap(false, Ordering::SeqCst) {
                         return Ok(());
@@ -198,7 +248,7 @@ impl Session {
                         return Err(ARCHIVE.to_owned());
                     }
                 }
-                Ok(token)
+                Ok((token, close_panel))
             })
             .await?;
         let ok = matches!(
@@ -207,6 +257,7 @@ impl Session {
         );
         armed.store(false, Ordering::SeqCst);
         let website = self.website;
+        let expected_url = self.url.clone();
         self.parent
             .run_on_main_thread(move || {
                 SITES.with(|slot| {
@@ -215,6 +266,14 @@ impl Session {
                             if let Ok(b) = site.view.webview().cast::<ICoreWebView2_25>() {
                                 unsafe {
                                     let _ = b.remove_SaveAsUIShowing(token);
+                                    // Hide the temporary Save As flyout only if
+                                    // this capture opened it on the same page.
+                                    if close_panel
+                                        && ok
+                                        && site.view.url().ok().as_ref() == Some(&expected_url)
+                                    {
+                                        let _ = b.CloseDefaultDownloadDialog();
+                                    }
                                 }
                             }
                         }

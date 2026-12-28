@@ -6,10 +6,48 @@ use serde_json::json;
 use std::{fs, path::Path};
 
 pub(super) struct Target {
+    pub question: Option<String>,
     pub selector: &'static str,
     pub index: usize,
     pub count: usize,
     pub html: String,
+}
+
+pub(super) fn prompt_text(site: Website, html: &str) -> Option<String> {
+    if html.len() > 250_000 {
+        return None;
+    }
+    let doc = Document::from(html);
+    let body = doc.select("body");
+    body.select("script,style,button,svg,textarea,input,form,nav,header,template,select,[hidden],[aria-hidden=true],[role=button],[role=toolbar],[contenteditable=true],.sr-only,.visually-hidden,[data-message-author-role=assistant],model-response").remove();
+    if site == Website::Gemini {
+        body.select(".cdk-visually-hidden, .screen-reader-only")
+            .remove();
+    }
+    let text = match site {
+        Website::ChatGpt => body.select("[data-search-result-target],.whitespace-pre-wrap"),
+        Website::Gemini => body.select(".query-text"),
+    };
+    let text = if text.exists() { text.first() } else { body };
+    text.select("br").replace_with_html("\n");
+    let raw = text.text();
+    let mut value = raw.trim();
+    // A collapsed accessibility heading can precede the full prompt.
+    // Only remove it when its preview matches the start of the actual text.
+    if site == Website::Gemini {
+        if let Some((preview, rest)) = value.split_once('…') {
+            if let Some(summary) = preview
+                .strip_prefix("你说")
+                .or_else(|| preview.strip_prefix("You said"))
+            {
+                let summary = summary.trim();
+                if !summary.is_empty() && rest.trim_start().starts_with(summary) {
+                    value = rest.trim_start();
+                }
+            }
+        }
+    }
+    (!value.is_empty() && value.len() <= 24_000).then(|| value.to_owned())
 }
 
 pub(super) fn selectors(site: Website) -> &'static [&'static str] {
@@ -265,10 +303,21 @@ impl Resources {
         }
         let doc = Document::from(html);
         let host = doc.select("main").first();
-        if host
+        let legacy = host
             .select("style[id$='visualization-document-overflow']")
-            .exists()
-        {
+            .exists();
+        // New visualizations place sizing, transport and bootstrapping outside
+        // <main>. Only detach an unambiguous widget with its own script.
+        let widget = doc.select("main").length() == 1
+            && host.select("script:not([src])").exists()
+            && host
+                .select("button,canvas,svg,input,select,[role=button]")
+                .exists()
+            && host
+                .select("[style*='--viz-'],style[id*='visualization-']")
+                .exists()
+            && doc.select("body > script").exists();
+        if legacy || widget {
             self.local_styles(&host)?;
             // Exclude the provider's frame transport and measurement scripts.
             let mut content = String::new();
@@ -301,9 +350,10 @@ impl Resources {
                 if !child.is("script,link,meta,base")
                     || child.is("script[src],script[type=importmap],script[type=module]")
                     || (child.is("script")
-                        && ["THREE.", "new Chart(", "Matter."]
-                            .iter()
-                            .any(|token| child.text().contains(*token)))
+                        && (widget
+                            || ["THREE.", "new Chart(", "Matter."]
+                                .iter()
+                                .any(|token| child.text().contains(*token))))
                 {
                     content.push_str(&child.html())
                 }
@@ -371,6 +421,22 @@ pub(super) fn needs_resources(site: Website, html: &str) -> bool {
 }
 
 fn trim_chrome(root: &Selection, site: Website) {
+    // A visible file card is not the attachment. Keep that distinction after
+    // removing the website's action buttons.
+    for button in root.select("button").iter() {
+        if matches!(
+            button.text().trim(),
+            "打开文件" | "下载文件" | "Open file" | "Download file"
+        ) {
+            button.replace_with_html("<span>（打开文件需回官网）</span>");
+        }
+    }
+    // Retain visible option text, never form state or a hidden answer key.
+    for option in root.select("[role=radiogroup] button[role=radio]").iter() {
+        if !option.text().trim().is_empty() {
+            option.rename("span");
+        }
+    }
     root.select("[data-pending-preview]")
         .remove_attr("data-pending-preview");
     root.select("svg foreignObject,svg image").remove();
@@ -499,6 +565,9 @@ pub(super) fn extract(site: Website, target: &Target, folder: Option<&Path>) -> 
                 "data-math",
                 "data-tex",
                 "data-latex",
+                "role",
+                "width",
+                "height",
             ];
             let graphic = e.is("svg, svg *");
             for attr in e.attrs() {
@@ -513,7 +582,10 @@ pub(super) fn extract(site: Website, target: &Target, folder: Option<&Path>) -> 
             }
         }
     }
-    Ok(json!({"html":root.inner_html().to_string(),"media":items}).to_string())
+    Ok(
+        json!({"html":root.inner_html().to_string(),"media":items,"question":target.question})
+            .to_string(),
+    )
 }
 #[cfg(test)]
 mod tests {
@@ -522,6 +594,7 @@ mod tests {
 
     fn target(site: Website, html: &str) -> Target {
         Target {
+            question: None,
             selector: selectors(site)[0],
             index: 0,
             count: 1,
@@ -539,6 +612,59 @@ mod tests {
         serde_json::from_str(&extract(site, target, Some(temp.path())).unwrap()).unwrap()
     }
 
+    #[test]
+    fn standalone_widget_keeps_only_its_own_initialization() {
+        let frame = r#"<html><head><script src="host.js"></script></head><body>
+            <script>transport()</script><main><div style="color:var(--viz-text)" data-ready="1">
+            <button>next</button></div><script>startDemo()</script></main>
+            <script>measure()</script></body></html>"#;
+        let files = Resources::default();
+        let kept = files.component(frame, "demo", 0).unwrap();
+        assert!(kept.contains("startDemo()") && kept.contains("next"));
+        assert!(
+            !kept.contains("transport") && !kept.contains("measure") && !kept.contains("host.js")
+        );
+        let unknown = frame.replace("--viz-text", "--other");
+        assert!(files
+            .component(&unknown, "demo", 0)
+            .unwrap()
+            .contains("host.js"));
+    }
+    #[test]
+    fn prompt_is_scoped_and_filing_controls_removed() {
+        assert_eq!(
+            prompt_text(
+                Website::Gemini,
+                "<user-query>你说 树的遍历…树的遍历有哪些？</user-query>"
+            )
+            .as_deref(),
+            Some("树的遍历有哪些？")
+        );
+        assert_eq!(
+            prompt_text(Website::Gemini, "<user-query>你说 甲…乙</user-query>").as_deref(),
+            Some("你说 甲…乙")
+        );
+        let html = "<div data-user-message-bubble><div data-search-result-target>甲<br>乙</div><button>edit</button><span hidden>other</span></div>";
+        assert_eq!(
+            prompt_text(Website::ChatGpt, html).as_deref(),
+            Some("甲\n乙")
+        );
+        assert_eq!(prompt_text(Website::Gemini, "<user-query><div class=query-text>one</div><textarea>draft</textarea></user-query>").as_deref(),Some("one"));
+        assert_eq!(
+            prompt_text(Website::Gemini, "<user-query hidden>skip</user-query>"),
+            None
+        );
+        let site = Website::ChatGpt;
+        let mut item = target(site,"<p>Pick</p><div role=radiogroup><label><button role=radio value=secret></button>A</label><button role=radio>B</button></div>");
+        item.question = Some("current".into());
+        let raw = extract(site, &item, None).unwrap();
+        assert!(
+            raw.contains("current")
+                && raw.contains("radiogroup")
+                && raw.contains(">B<")
+                && !raw.contains("secret")
+        );
+    }
     #[test]
     fn center_is_preferred_and_background_is_ignored() {
         assert!(visibility(720., 140., 445.) > visibility(720., 450., 820.));

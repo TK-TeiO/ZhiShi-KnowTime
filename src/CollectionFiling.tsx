@@ -50,8 +50,8 @@ export async function askNote(prompt:string,service:ServiceConfig,token:string,c
 
 type SelectFiling=(choice:FilingChoice, selected:NoteProvider, service:ServiceConfig)=>void;
 
-export function FilingDialog({choice,preview,choose,close}:{
-  choice?:FilingChoice;preview?:string;choose:SelectFiling;close:()=>void;
+export function FilingDialog({choice,preview,choose,close,localOnce}:{
+  choice?:FilingChoice;preview?:string;choose:SelectFiling;close:()=>void;localOnce?:()=>void;
 }) {
   const box=useRef<HTMLDialogElement>(null);
   const route=useNoteService(pinnedProvider());
@@ -59,6 +59,9 @@ export function FilingDialog({choice,preview,choose,close}:{
   return <dialog ref={box} className="zs-inbox zs-filing" aria-label="收藏归档方式" onCancel={close}>
     <header><Sparkles/><strong>收藏归档</strong><button aria-label="关闭归档方式" onClick={close}><X/></button></header>
     <div className="zs-inbox-body">
+      {localOnce&&<button className="zs-local-once" onClick={localOnce}>
+        本次收藏仅本机分类 <small>不调用 AI · Shift + 点击收藏回答</small>
+      </button>}
       {preview && <div className="zs-sample">{preview}</div>}
       <NoteServicePicker route={route} label="归档服务"/>
       <p>启用后，只把本次收藏的文字发给所选服务，长文抽取首、中、尾。可能消耗模型额度。</p>

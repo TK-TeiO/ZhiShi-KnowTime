@@ -3422,6 +3422,60 @@ test("弹窗和缩放同时发生时只显示最新尺寸，失败后可以重�
   await queue.visit("chatgpt", "reload");
   assert.equal(calls.at(-1)[0], "reload");
 });
+test("官网收藏配对提问、恢复演示初始化，图标和自测不计为教学演示", async () => {
+  const {parseHTML}=await import("linkedom");
+  const {webAnswer}=await import("./src/webAnswer.ts");
+  const {collectionSample}=await import("./src/collectionAI.ts");
+  const old=globalThis.document;
+  try{
+    globalThis.document=parseHTML("<html><body></body></html>").document;
+    const html='<h1>温度变化</h1><h1><strong>25</strong></h1><svg width="1em" height="1em" viewBox="0 0 24 24"><path/></svg>'+
+      '<iframe data-asset="0"></iframe><p>选择示数</p><div role="radiogroup"><label>25</label><label>24</label></div>';
+    const content='<div style="color:var(--viz-text)" data-ready="1" data-temp="25"><button>升温</button></div>'+
+      '<script>const root=document.querySelector("div");if(root.dataset.ready)return;root.dataset.ready="1"</script>';
+    const question="这次提问只随笔记保存";
+    const snapshot={html,media:[{kind:"demo",title:"温度计",content}],question};
+    const input=await webAnswer(snapshot,"chatgpt",async()=>true);
+    assert.equal(input.pieces[0].question,question);
+    assert.equal(input.pieces[0].excerpt.role,"问答");
+    assert(!collectionSample(input).includes(question));
+    assert.equal(input.capture.demos,1);
+    assert.equal(input.capture.practices,1);
+    assert.equal(input.capture.missing.length,0);
+    const body=input.pieces[0].answer;
+    assert(!body.includes("data-ready=")&&body.includes("data-temp")&&body.includes("--viz-panel"));
+    assert(!body.includes("# **25**")&&!body.includes("图示</title>"));
+    assert(body.includes("未保留官网判分"));
+    await assert.rejects(webAnswer({...snapshot,question:"password=example0001"},"gemini",async()=>true),/疑似/);
+    const failed=await webAnswer({...snapshot,question:null},"gemini",async()=>false);
+    assert.equal(failed.capture.demos,0);
+    assert.equal(failed.capture.missing.length,2);
+  }finally{if(old)globalThis.document=old;else delete globalThis.document}
+});
+
+test("整页代码经确认才转为演示，离线失败保留代码，普通示例不运行",async()=>{
+  const {parseHTML}=await import("linkedom");
+  const {webAnswer,codeCount}=await import("./src/webAnswer.ts");
+  const old=globalThis.document;
+  try{
+    globalThis.document=parseHTML("<html><body></body></html>").document;
+    const doc='<html><head><meta charset="utf-8"><title>计数</title></head><body><button>增加</button><script>let n=0</script></body></html>';
+    const sample={html:"<p>说明</p><pre><code>"+doc.replaceAll("<","&lt;")+"</code></pre><p>结尾</p>",media:[]};
+    assert.equal(codeCount(sample),1);
+    assert.equal(codeCount({...sample,html:"<pre>&lt;button>示例&lt;/button></pre>"}),0);
+    const plain=await webAnswer(sample,"gemini",async()=>{throw Error("意外执行")});
+    assert.equal(plain.capture.demos,0);
+    assert(plain.pieces[0].answer.includes("let n=0"));
+    const allowed=await webAnswer(sample,"gemini",async()=>true,true);
+    assert.equal(allowed.capture.demos,1);
+    assert(allowed.pieces[0].answer.includes("~~~zhishi-app"));
+    const broken=await webAnswer(sample,"gemini",async()=>false,true);
+    assert.equal(broken.capture.missing.length,1);
+    assert(broken.pieces[0].answer.includes("let n=0"));
+    assert(!broken.pieces[0].answer.includes("~~~zhishi-app"));
+  }finally{if(old)globalThis.document=old;else delete globalThis.document}
+});
+
 test("官网收藏按原顺序保留两个演示、正文、表格和来源，归档不发送程序", async () => {
   const {parseHTML}=await import("linkedom");
   const {webAnswer}=await import("./src/webAnswer.ts");
