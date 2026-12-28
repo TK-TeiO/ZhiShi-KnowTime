@@ -128,7 +128,9 @@ function attributes(e: Element, attrs: [string, string][]) {
     if (el.checked !== keys.has("checked")) el.checked = keys.has("checked");
   }
 }
-export function mirror(doc: Document, css: HTMLStyleElement) {
+type SceneFactory=typeof import("./sceneView.ts").createScene;
+export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneFactory) {
+  const scenes=new Map<HTMLCanvasElement,ReturnType<SceneFactory>>();
   let elements = new Map<number, Element>();
   const ids = new WeakMap<Element, number>();
   const brushes = new WeakMap<Element, Brush>();
@@ -183,10 +185,21 @@ export function mirror(doc: Document, css: HTMLStyleElement) {
     elements = next;
     if (!Array.isArray(model.drawing) || model.drawing.length > 9000)
       throw Error("drawing");
+    for(const [canvas,scene] of scenes)if(!doc.body.contains(canvas)){scene.dispose();scenes.delete(canvas)}
     const changed = new Set<HTMLCanvasElement>();
+    let sceneUpdates=0;
     for (const [id, op, ...args] of model.drawing) {
       const el = elements.get(id);
       if (!el || el.localName !== "canvas") continue;
+      if(op==="scene"){
+        if(!createScene||++sceneUpdates>8)throw Error("scene");
+        const canvas=el as HTMLCanvasElement;
+        let scene=scenes.get(canvas);
+        if(!scene){scene=createScene(canvas);scenes.set(canvas,scene)}
+        scene.render(args[0]);
+        changed.add(canvas);
+        continue;
+      }
       let brush = brushes.get(el);
       if (!brush) {
         const ctx = (el as HTMLCanvasElement).getContext("2d");
@@ -217,6 +230,7 @@ export function mirror(doc: Document, css: HTMLStyleElement) {
   }
   return {
     render,
+    dispose:()=>{for(const scene of scenes.values())scene.dispose();scenes.clear()},
     id: (e: Element) => ids.get(e),
     boxes: () =>
       Array.from(elements)

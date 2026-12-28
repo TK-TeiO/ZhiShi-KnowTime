@@ -117,7 +117,7 @@ struct Frame {
 #[derive(Default)]
 struct Resources {
     frames: Vec<Frame>,
-    images: Vec<(String, std::path::PathBuf)>,
+    files: Vec<(String, std::path::PathBuf)>,
 }
 fn local_name(s: &str) -> Option<&str> {
     let file = s.strip_prefix("./").unwrap_or(s);
@@ -165,7 +165,7 @@ impl Resources {
                 });
                 data.frames.push(Frame { name, origin, html });
             } else {
-                data.images.push((name, f.path()));
+                data.files.push((name, f.path()));
             }
         }
         data
@@ -175,7 +175,7 @@ impl Resources {
             return Some(src.into());
         }
         let name = local_name(src)?;
-        let (_, p) = self.images.iter().find(|(n, _)| n == name)?;
+        let (_, p) = self.files.iter().find(|(n, _)| n == name)?;
         let b = bounded(p, 4_000_000)?;
         let mime = if b.starts_with(b"\x89PNG\r\n\x1a\n") {
             "png"
@@ -237,6 +237,28 @@ impl Resources {
         }
         self.component(&matches[0].html, title, depth)
     }
+    // Only CSS files explicitly referenced by this component and present in
+    // the same temporary snapshot. Keep external scripts as identifiers for
+    // the app's fixed library catalog. Never read a saved site's JS bundles.
+    fn local_styles(&self, root: &Selection) -> Option<()> {
+        let mut budget = 60_000;
+        for link in root.select("link[rel~=stylesheet]").iter() {
+            let href = link.attr("href")?;
+            let name = local_name(&href)?;
+            if !name.to_ascii_lowercase().ends_with(".css") {
+                return None;
+            }
+            let (_, p) = self.files.iter().find(|(n, _)| n == name)?;
+            let raw = bounded(p, budget)?;
+            budget -= raw.len() as u64;
+            let css = String::from_utf8(raw).ok()?;
+            if css.to_ascii_lowercase().contains("</style") {
+                return None;
+            }
+            link.replace_with_html(format!("<style>{css}</style>"));
+        }
+        Some(())
+    }
     fn component(&self, html: &str, title: &str, depth: usize) -> Option<String> {
         if html.len() > 2_500_000 {
             return None;
@@ -247,13 +269,42 @@ impl Resources {
             .select("style[id$='visualization-document-overflow']")
             .exists()
         {
+            self.local_styles(&host)?;
             // Exclude the provider's frame transport and measurement scripts.
             let mut content = String::new();
+            // The frame wrapper may include provider infrastructure in <head>.
+            // Keep only candidate demo imports, never unrelated page scripts.
+            for tag in doc.select("head script[src]").iter() {
+                let Some(src) = tag.attr("src") else { continue };
+                let path = src.to_ascii_lowercase();
+                let name = path
+                    .trim_end_matches(".download")
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or("");
+                if ["three.", "orbitcontrols.", "chart.", "matter."]
+                    .iter()
+                    .any(|s| name.starts_with(s))
+                    || name == "three"
+                    || name == "matter-js"
+                    || ["three@", "chart.js@", "matter-js@"]
+                        .iter()
+                        .any(|s| name.starts_with(s))
+                {
+                    content.push_str(&tag.html());
+                }
+            }
             for child in host.children().iter() {
                 if child.is("style[id$='visualization-document-overflow']") {
                     break;
                 }
-                if !child.is("script,link,meta,base") {
+                if !child.is("script,link,meta,base")
+                    || child.is("script[src],script[type=importmap],script[type=module]")
+                    || (child.is("script")
+                        && ["THREE.", "new Chart(", "Matter."]
+                            .iter()
+                            .any(|token| child.text().contains(*token)))
+                {
                     content.push_str(&child.html())
                 }
             }
@@ -267,8 +318,14 @@ impl Resources {
         {
             return self.resolve(&sub, title, depth + 1);
         }
+        self.local_styles(&doc.select("html"))?;
         // Self-contained HTML artifacts, including Gemini srcdoc previews.
-        if doc.select("form,input[type=password],iframe,object,embed,base,script[src],link[rel=stylesheet]").exists() {return None}
+        if doc
+            .select("form,input[type=password],iframe,object,embed,base,link[rel=stylesheet]")
+            .exists()
+        {
+            return None;
+        }
         let mut result = String::new();
         for child in doc.select("head style, head script").iter() {
             result.push_str(&child.html())
@@ -565,6 +622,55 @@ mod tests {
         );
         assert!(other["media"][1]["content"].is_null());
     }
+    #[test]
+    fn wrapped_demo_keeps_library_and_initializer_but_omits_bootstrap() {
+        let page = r#"<head><script src="./site.js"></script><script src="./chart.umd.min.js.download"></script></head>
+        <main><canvas></canvas><script>new Chart(plot, data)</script>
+        <style id="frame-visualization-document-overflow"></style><script>provider()</script></main>"#;
+        let out = Resources::default().component(page, "", 0).unwrap();
+        assert!(out.contains("chart.umd.min.js.download") && out.contains("new Chart("));
+        assert!(!out.contains("site.js") && !out.contains("provider()"));
+    }
+
+    #[test]
+    fn local_style_is_scoped_and_script_is_only_a_reference() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("answer_files");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("theme.css"), ".plot{color:green}").unwrap();
+        fs::write(dir.join("chart.umd.js.download"), "never_read()").unwrap();
+        let resources = Resources::read(temp.path());
+        for prefix in ["./", "./answer_files/"] {
+            let inner = format!(
+                r#"<link rel="stylesheet" href="{prefix}theme.css"><script src="{prefix}chart.umd.js.download"></script><canvas class="plot"></canvas>"#
+            );
+            for page in [inner.clone(),format!("<main>{inner}<style id='x-visualization-document-overflow'></style><script>private()</script></main>")]{
+                let out=resources.component(&page,"test",0).unwrap();
+                assert!(out.contains(".plot{color:green}"));
+                assert!(out.contains("chart.umd.js.download"));
+                assert!(!out.contains("never_read")&&!out.contains("private()")&&!out.contains("<link"));
+            }
+        }
+        for name in [
+            "../theme.css",
+            "https://invalid.test/theme.css",
+            "chart.umd.js.download",
+            "not-found.css",
+        ] {
+            let page = format!(r#"<link rel="stylesheet" href="{name}"><canvas></canvas>"#);
+            assert!(resources.component(&page, "test", 0).is_none())
+        }
+        let page = r#"<link rel="stylesheet" href="theme.css"><canvas></canvas>"#;
+        fs::write(
+            dir.join("theme.css"),
+            "</StYle><script>unexpected()</script>",
+        )
+        .unwrap();
+        assert!(resources.component(page, "test", 0).is_none());
+        fs::write(dir.join("theme.css"), " ".repeat(60001)).unwrap();
+        assert!(resources.component(page, "test", 0).is_none());
+    }
+
     #[test]
     fn no_unrelated_file_access_or_live_page_code() {
         for s in [

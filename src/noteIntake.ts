@@ -23,7 +23,7 @@ type Source = Excerpt["source"];
 export type Intake = {
   title: string; category: string; tags: string[]; pieces: Piece[];
   append?: boolean; plan?: string; collected?: boolean;
-  capture?:{demos:number;images:number;missing:string[]};
+  capture?:{demos:number;images:number;missing:string[];reasons?:string[]};
 };
 const clean = (v: unknown, max = 500_000) => {
   if (typeof v !== "string" || !v.trim() || v.length > max) throw Error("内容为空或过长，请检查标题、分区与各块的文字。");

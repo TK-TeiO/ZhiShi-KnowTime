@@ -1,3 +1,4 @@
+import { dependencies, embedLibraries } from "./offlineLibraries.ts";
 import { mirror } from "./programView.ts";
 import { richCopy } from "./excerptPaste.ts";
 import { firstLine, pieceFor, staticText, type Piece } from "./excerpts.ts";
@@ -21,12 +22,14 @@ function inert(html:string) {
 
 // Does the component start in the SAME VM used by the reader? Never load page
 // markup in a live browsing context. Even this probe only exchanges JSON.
-export function probeProgram(html:string) {
+export async function probeProgram(html:string) {
+  const libs=dependencies(html);
+  const scene=libs.includes("three")?(await import("./sceneView.ts")).createScene:undefined;
   return new Promise<boolean>((resolve)=>{
     const doc=document.implementation.createHTMLDocument("");
-    const view=mirror(doc,doc.createElement("style"));
+    const view=mirror(doc,doc.createElement("style"),scene);
     const worker=new Worker(new URL("./programWorker.ts",import.meta.url),{type:"module"});
-    const finish=(ok:boolean)=>{clearTimeout(timer);worker.terminate();resolve(ok);};
+    const finish=(ok:boolean)=>{clearTimeout(timer);worker.terminate();view.dispose();resolve(ok);};
     const timer=setTimeout(()=>finish(false),6500);
     let first=true;
     worker.onerror=worker.onmessageerror=()=>finish(false);
@@ -35,6 +38,7 @@ export function probeProgram(html:string) {
         if(!data) return finish(false);
         view.render(data);
         if(first){first=false;worker.postMessage({width:720,time:32,events:[]});}
+        else if(libs.length && doc.body.querySelector("canvas") && !doc.body.querySelector("canvas > img")) finish(false);
         else finish(!!doc.body.querySelector("svg,canvas,button,input,select,details,[role=button]")||!!doc.body.textContent?.trim()||/@keyframes/i.test(html));
       }catch{finish(false)}
     };
@@ -42,10 +46,12 @@ export function probeProgram(html:string) {
   });
 }
 
-function program(part:Media){
+function program(part:Media, reasons:Set<string>){
   const raw=part.content?.trim();
   if(!raw || raw.length>180000)return;
   const root=inert(raw);
+  const marker=embedLibraries(root);
+  if(marker===undefined){reasons.add("演示引用了尚未内置的脚本或模块");return}
   if(root.querySelector("iframe, script[src], object, embed, link, base, meta, form, input[type=password], video, audio, img, script[type=module]"))return;
   for(const node of root.querySelectorAll("style")){
     // Drop CSS comments & the unused provider checkbox sprite. Other remote
@@ -65,7 +71,7 @@ function program(part:Media){
   const holder=root.ownerDocument.createElement("div");
   holder.append(root);
   const html='<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>'+title+
-    "</title></head><body><main>"+holder.innerHTML+"</main></body></html>";
+    "</title>"+marker+"</head><body><main>"+holder.innerHTML+"</main></body></html>";
   if(!readProgram("zhishi-app",html))return;
   checkSecrets(html);
   const fence="~".repeat((html.match(/~{3,}/g)||[]).reduce((n,s)=>Math.max(n,s.length+1),3));
@@ -118,6 +124,7 @@ export async function webAnswer(snapshot:Snapshot,site:Website,probe:Probe=probe
   const pieces:Piece[]=[],missing:string[]=[],samples:string[]=[];
   let answer="",sample="",title="",demos=0,images=0;
   const programs:string[]=[];
+  const reasons=new Set<string>();
   function flush(photo?:string){
     if(!photo&&!answer.trim())return;
     const piece=pieceFor("",source,photo);
@@ -146,7 +153,7 @@ export async function webAnswer(snapshot:Snapshot,site:Website,probe:Probe=probe
       const photo=await picture(part.content).catch(()=>undefined);
       if(photo){images++;flush(photo);continue}
     }else{
-      const block=program(part);
+      const block=program(part,reasons);
       if(block && demos<12 && await probe(block.html).catch(()=>false)){
         demos++;
         programs.push(block.html);
@@ -155,6 +162,8 @@ export async function webAnswer(snapshot:Snapshot,site:Website,probe:Probe=probe
         if(!title)title=block.title;
         continue;
       }
+      if(block)reasons.add(demos>=12 ? "单次最多保存 12 个演示" : "演示未通过离线试运行");
+      if(!part.content)reasons.add("未取得独立演示内容");
     }
     missing.push(label);
     answer+="\n\n> "+label+"（未能离线保存，请在官网查看）";
@@ -164,6 +173,6 @@ export async function webAnswer(snapshot:Snapshot,site:Website,probe:Probe=probe
   if(!pieces.length||(!words&&!images))throw Error("未找到可保存的正文或独立演示，请在官网展开内容后重试。");
   title=title||"官网回答";
   const input:Intake={collected:true,title,pieces,tags:localKnowledge(title,words.slice(0,36000)).tags,category:"",
-    capture:{demos,images,missing}};
+    capture:{demos,images,missing,...(reasons.size ? {reasons:[...reasons]} : {})}};
   return input;
 }

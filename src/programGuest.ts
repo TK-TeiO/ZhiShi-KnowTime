@@ -95,7 +95,12 @@ export const installGuest = String.raw`
   HTMLCanvasElement.prototype.getContext=function(type){
     if(type!=="2d")return null;
     if(contexts.has(this))return contexts.get(this);
-    const emit=(op,...a)=>{if(drawing.length>=9000)throw Error("drawing");drawing.push([idOf(this),op,...a])};
+    const emit=(op,...a)=>{
+      if(drawing.length>=9000)throw Error("drawing");
+      // Chart.js passes undefined for the optional text width. JSON would turn it into null.
+      if((op==="fillText"||op==="strokeText")&&a.length===4&&a[3]===undefined)a.pop();
+      drawing.push([idOf(this),op,...a]);
+    };
     const state={canvas:this,fillStyle:"#000",strokeStyle:"#000",lineWidth:1,globalAlpha:1,font:"10px sans-serif",
       measureText(s){return {width:String(s).length*(parseFloat(this.font)||12)*0.63}}};
     for(const op of ["createLinearGradient","createRadialGradient"])state[op]=(...a)=>{

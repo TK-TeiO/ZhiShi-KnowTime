@@ -5,6 +5,7 @@ import {
 import variant from "@jitl/quickjs-singlefile-browser-release-sync";
 // Vite serves the standalone virtual DOM as text, never a host DOM.
 import virtualSource from "linkedom/worker?raw";
+import { dependencies } from "./offlineLibraries.ts";
 import { guestSource } from "./programGuest.ts";
 
 let vm: QuickJSContext;
@@ -32,9 +33,10 @@ function run(code: string, wantText = false) {
 self.onmessage = async ({ data }) => {
   try {
     if (!vm) {
+      const offline=dependencies(data.html).length ? await import("./offlineRuntime.ts") : null;
       const lib = await newQuickJSWASMModuleFromVariant(variant);
       vm = lib.newContext();
-      vm.runtime.setMemoryLimit(24 * 1024 * 1024);
+      vm.runtime.setMemoryLimit((offline ? 48 : 24) * 1024 * 1024);
       vm.runtime.setMaxStackSize(512 * 1024);
       vm.runtime.setInterruptHandler(() => performance.now() > deadline);
       deadline = performance.now() + 1300;
@@ -42,7 +44,11 @@ self.onmessage = async ({ data }) => {
         guestSource(virtualSource, data.html, data.width, data.theme),
         true,
       );
-      deadline = performance.now() + 600;
+      if(offline){
+        deadline=performance.now()+2100;
+        offline.installLibraries(data.html,run);
+      }
+      deadline = performance.now() + (offline ? 1000 : 600);
       run(source);
       run("__ready()");
     } else deadline = performance.now() + (data.boxes?.length || data.events?.length ? 340 : 180);

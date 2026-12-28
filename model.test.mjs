@@ -3457,3 +3457,60 @@ test("官网收藏按原顺序保留两个演示、正文、表格和来源，�
     assert.equal(parseBody(partial.pieces[0].answer).clips.length,0);
   }finally{if(old)globalThis.document=old;else delete globalThis.document}
 });
+
+test("官网演示以本地组件标记代替网址，导出再导入仍可识别", async () => {
+  const {parseHTML}=await import("linkedom");
+  const {dependencies}=await import("./src/offlineLibraries.ts");
+  const {webAnswer}=await import("./src/webAnswer.ts");
+  const {compileNote}=await import("./src/noteIntake.ts");
+  const old=globalThis.document;
+  try {
+    globalThis.document=parseHTML("<html><body></body></html>").document;
+    const cases=[
+      ['<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>',["three"]],
+      ['<script src="./answer_files/matter.min.js.download"></script>',["matter"]],
+      ['<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>',["chart"]],
+      ['<script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>',["three"]],
+      ['<script type="importmap">{"imports":{"three":"https://esm.sh/three@0.160.0","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>'+
+       '<script type="module">import * as T from "three"; import { OrbitControls as Rotate } from "three/addons/controls/OrbitControls.js"; new T.Scene();</script>',["three","orbit"]],
+    ];
+    const media=cases.map(([s])=>({kind:"demo",title:"实验",content:s+"<canvas></canvas><script>let sample=1</script>"}));
+    const html="<p>原理</p>"+media.map((_,i)=>'<iframe data-asset="'+i+'"></iframe>').join("<p>接下来</p>");
+    for(const site of ["chatgpt","gemini"]){
+      const input=await webAnswer({html,media},site,async h=>!h.includes("https://") && !h.includes(".download"));
+      assert.equal(input.capture.demos,cases.length);
+      const note=compileNote(input,[],[],"demo","2026-01-01");
+      const restored=decodeNote(encodeNote(note),note.day);
+      const {clips}=parseBody(restored.document.pages[0].answer);
+      assert.deepEqual(clips.map(c=>dependencies(c.spec.html)),cases.map(c=>c[1]));
+      assert.match(clips.at(-1).spec.html,/const \{ OrbitControls:Rotate \}=globalThis.THREE/);
+    }
+  } finally {if(old)globalThis.document=old;else delete globalThis.document}
+});
+
+test("未知脚本、错误版本、远端样式和动态加载不能成为离线演示", async () => {
+  const {parseHTML}=await import("linkedom");
+  const {webAnswer}=await import("./src/webAnswer.ts");
+  const old=globalThis.document;
+  try{
+    globalThis.document=parseHTML("<html><body></body></html>").document;
+    const media=[
+      '<script src="https://example.invalid/three.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/chart.js@2.9.4/dist/chart.min.js"></script>',
+      '<script src="https://cdn.jsdelivr.net/npm/three?private=1"></script>',
+      '<script src="../chart.umd.js"></script>',
+      '<script src="./custom.min.js.download"></script>',
+      '<script type="module">import x from "unrelated"</script>',
+      '<style>@import "https://example.invalid/remote.css";</style>',
+      '<script>import("https://example.invalid/module.js")</script>',
+    ].map(s=>({kind:"demo",title:"演示",content:s+"<canvas></canvas>"}));
+    const html="<h2>正文</h2>"+media.map((_,i)=>'<iframe data-asset="'+i+'"></iframe>').join("");
+    let probes=0;
+    const input=await webAnswer({html,media},"gemini",async()=>{probes++;return true});
+    assert.equal(probes,0);
+    assert.equal(input.capture.missing.length,media.length);
+    assert.equal(input.capture.demos,0);
+    assert.match(input.capture.reasons.join(""),/脚本或模块/);
+    assert.doesNotMatch(input.pieces[0].answer,/https:|private|script|\.download/);
+  }finally{if(old)globalThis.document=old;else delete globalThis.document}
+});

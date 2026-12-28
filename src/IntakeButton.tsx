@@ -252,6 +252,7 @@ function PartialAnswer({input,close,accept}:{input:Intake;close:()=>void;accept:
       <strong>{input.title}</strong>
       <p>可保留正文、{demos} 个演示和 {images} 张图片。</p>
       <p>有 {missing.length} 项尚未加载、依赖网络或格式暂不支持。可以先在官网展开再试，或在笔记原位置留下提示。</p>
+      {input.capture?.reasons?.map(reason=><p key={reason}>{reason}。</p>)}
       <div className="zs-sample">{missing.slice(0,5).join("、")}{missing.length>5?"…":""}</div>
     </div>
     <footer><button onClick={close}>返回官网</button><button className="primary" onClick={accept}>仅保存可用内容</button></footer>

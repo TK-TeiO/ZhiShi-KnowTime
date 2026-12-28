@@ -3,11 +3,18 @@ import { RotateCcw, Code2, Square, ShieldCheck } from "lucide-react";
 import { mirror } from "./programView";
 import { fitProgram } from "./programFit";
 import "./program.css";
+import { dependencies, libraries } from "./offlineLibraries.ts";
+import threeLicense from "../node_modules/three/LICENSE?raw";
+import chartLicense from "../node_modules/chart.js/LICENSE.md?raw";
+import colorLicense from "../node_modules/@kurkle/color/LICENSE.md?raw";
+import matterLicense from "../node_modules/matter-js/LICENSE?raw";
+
+const licenses = {three: threeLicense, orbit: "", chart: chartLicense + "\n" + colorLicense, matter: matterLicense};
 
 // This document is constant. Even CSS and attributes pass through the
 // mirror; the script itself only ever reaches QuickJS in the worker.
 const shell =
-  "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'\"><style>*{box-sizing:border-box}body{display:flow-root;margin:0;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere;color:#23304a}html[data-theme=dark] body{color:#e7ecf5}button,input,select{font:inherit;accent-color:#3273df}button,input[type=range],select{cursor:pointer}canvas{display:inline-block;vertical-align:middle}canvas,svg{max-width:100%}button:disabled{cursor:default}</style><style></style></head><body></body></html>";
+  "<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'\"><style>*{box-sizing:border-box}body{display:flow-root;margin:0;font:14px/1.55 system-ui,sans-serif;overflow-wrap:anywhere;color:#23304a}html[data-theme=dark] body{color:#e7ecf5}button,input,select{font:inherit;accent-color:#3273df}button,input[type=range],select{cursor:pointer}canvas{display:inline-block;vertical-align:middle;user-select:none;-webkit-user-drag:none}canvas,svg{max-width:100%}button:disabled{cursor:default}</style><style></style></head><body></body></html>";
 
 function connect(
   frame: HTMLIFrameElement,
@@ -15,10 +22,11 @@ function connect(
   state: (s: string) => void,
   onScale: (percent: number) => void,
   onModeChange: () => void,
+  scene?:typeof import("./sceneView.ts").createScene,
 ) {
   const doc = frame.contentDocument!;
   const fit = fitProgram(frame, onScale, onModeChange);
-  const view = mirror(doc, doc.querySelectorAll("style")[1]);
+  const view = mirror(doc, doc.querySelectorAll("style")[1],scene);
   const theme =
     getComputedStyle(frame).colorScheme === "dark" ? "dark" : "light";
   doc.documentElement.dataset.theme = theme;
@@ -38,6 +46,7 @@ function connect(
     clearTimeout(timer);
     clearTimeout(guard);
     worker?.terminate();
+    view.dispose();
     life.abort();
     scroll.disconnect();
     resize.disconnect();
@@ -109,12 +118,18 @@ function connect(
     const id = el === doc.body ? 0 : view.id(el);
     if (id === undefined) return;
     const p = ev as PointerEvent;
+    if (scene && el.localName === "canvas" && p.type === "pointerdown") {
+      if (p.isTrusted) el.setPointerCapture(p.pointerId);
+      ev.preventDefault();
+    }
     const detail = {
       clientX: p.clientX,
       clientY: p.clientY,
       offsetX: p.offsetX,
       offsetY: p.offsetY,
-      buttons: p.buttons,
+      buttons: p.buttons, button: p.button, pageX: p.pageX, pageY: p.pageY,
+      pointerType: p.pointerType, ctrlKey: p.ctrlKey, shiftKey: p.shiftKey, metaKey: p.metaKey,
+      deltaY:(ev as WheelEvent).deltaY, deltaMode:(ev as WheelEvent).deltaMode,
       pointerId: p.pointerId,
       key: (ev as KeyboardEvent).key,
     };
@@ -139,6 +154,7 @@ function connect(
     schedule();
   }
   const life = new AbortController();
+  if(scene)doc.addEventListener("wheel",input,{capture:true,passive:true,signal:life.signal});
   for (const name of "click input change pointerdown pointerup pointermove pointercancel mousemove mousedown mouseup keydown keyup".split(
     " ",
   ))
@@ -196,15 +212,19 @@ function Preview({
             referrerPolicy="no-referrer"
             srcDoc={shell}
             height="120"
-            onLoad={() => {
+            onLoad={async () => {
               dispose.current();
+              const target=frame.current;
               try {
+                const scene=dependencies(html).includes("three")?(await import("./sceneView.ts")).createScene:undefined;
+                if(!target||target!==frame.current)return;
                 dispose.current = connect(
                   frame.current!,
                   html,
                   set,
                   onScale,
                   onModeChange,
+                  scene,
                 );
               } catch {
                 set("error");
@@ -219,6 +239,7 @@ function Preview({
 export function ProgramCard({ html }: { html: string }) {
   const [generation, restart] = useState(1);
   const [code, toggle] = useState(false);
+  const bundled = dependencies(html);
   const [scale, setScale] = useState(100);
   const [original, setOriginal] = useState(false);
   return (
@@ -236,7 +257,7 @@ export function ProgramCard({ html }: { html: string }) {
       <div className="program-actions" data-search-ignore>
         <span>
           <ShieldCheck />
-          本机隔离运行
+          本机隔离运行{bundled.map(k => " · " + libraries[k])}
         </span>
         {generation !== 0 && scale < 100 && (
           <button
@@ -268,6 +289,10 @@ export function ProgramCard({ html }: { html: string }) {
         </button>
       </div>
       {code && <pre data-search-ignore>{html}</pre>}
+      {code && bundled.length > 0 && <details data-search-ignore>
+        <summary>离线组件与开源许可</summary>
+        {bundled.map(k => licenses[k] && <pre key={k}>{libraries[k]}{"\n"}{licenses[k]}</pre>)}
+      </details>}
     </div>
   );
 }
