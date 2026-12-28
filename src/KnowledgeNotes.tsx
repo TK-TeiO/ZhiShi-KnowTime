@@ -8,6 +8,7 @@ import {
   BookOpen,
   Layers,
   NotebookPen,
+  Network,
   Plus,
   Search,
   X,
@@ -25,8 +26,12 @@ import {
 } from "./noteTree";
 import type { Entry } from "./model";
 import "./knowledgeNotes.css";
+import { SectionMap } from "./NoteMap";
+import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 type Props = {
+  maps?: MapBook;
+  onMap:(key:string, map:SectionLayout)=>void;
   filingService?: import("./CollectionFiling").FilingService;
   initialId?: string;
   github: ReturnType<typeof useGitHubNotes>;
@@ -44,6 +49,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  maps, onMap,
   filingService,
   initialId,
   github,
@@ -61,6 +67,9 @@ export function KnowledgeNotes({
 }: Props) {
   const tree = useMemo(() => buildNoteTree(notes), [notes]);
   const [scope, setScope] = useState<string | null>(null);
+  const [mapping,showMap]=useState(false);
+  const views=useRef(new Map<string,import("./noteBoard").Camera>());
+  const key=mapKey(scope);
   const [term, search] = useState("");
   const [quiz, start] = useState<Entry[] | null>(null);
   const [deleted, setDeleted] = useState<Entry>();
@@ -115,13 +124,15 @@ export function KnowledgeNotes({
     }
   }, [github.refresh]);
   async function switchTo(entry: Entry) {
-    if (entry.id === active && reader.query === needle) return;
+    if (!mapping && entry.id === active && reader.query === needle) return;
     if (unsaved.current && !(await confirmDiscardNote())) return;
+    showMap(false);
     open(entry, needle);
   }
   async function create() {
     if (unsaved.current && !(await confirmDiscardNote())) return;
     search("");
+    showMap(false);
     open(newKnowledgeNote(today, scope));
   }
   async function selectScope(path: string | null) {
@@ -134,7 +145,7 @@ export function KnowledgeNotes({
         inSection(sectionPath(n.document?.section), path) &&
         (!needle || !noteMatches(n, query).next().done),
     );
-    if (next || !needle) open(next, needle);
+    if (next || !needle || mapping) open(next, needle);
   }
   function commit(n: Entry, navigating = false) {
     save(n);
@@ -145,11 +156,13 @@ export function KnowledgeNotes({
   }
   async function importDraft(n: Entry) {
     if (unsaved.current && !(await confirmDiscardNote())) return;
+    showMap(false);
     open(n);
   }
   async function deleteEntry(n: Entry) {
     if (!(await remove(n, active === n.id && unsaved.current))) return;
     setDeleted(n);
+    if (mapping) {if (active===n.id) setActive('');return}
     if (active !== n.id) return;
     const pos = matches.findIndex((item) => item.id === n.id);
     const next = pos < 0 ? matches[0] : (matches[pos + 1] ?? matches[pos - 1]);
@@ -163,7 +176,7 @@ export function KnowledgeNotes({
     if (!deleted) return;
     if (!entries.some((e) => e.id === deleted.id)) save(deleted);
     setDeleted(undefined);
-    if (!unsaved.current && (!current || active)) {
+    if (!mapping && !unsaved.current && (!current || active)) {
       search("");
       setScope(null);
       open(deleted);
@@ -199,6 +212,15 @@ export function KnowledgeNotes({
             </button>
             <ImportNote day={today} preview={importDraft} />
           </div>
+          <button className="sm-toggle" aria-pressed={mapping} onClick={async()=>{
+            if(!mapping&&unsaved.current&&!(await confirmDiscardNote()))return;
+            const target=matches.find(n=>n.id===reader.entry?.id)??matches[0]??inScope[0];
+            open(target,needle);
+            showMap(!mapping);
+          }}>
+            {mapping?<BookOpen/>:<Network/>}{mapping?"返回笔记":"思维导图"}
+            <span>{inScope.length} 篇</span>
+          </button>
           <GitHubNotes controls={github} count={entries.length} />
           <label className="nb-search">
             <Search />
@@ -250,14 +272,14 @@ export function KnowledgeNotes({
               <NoteItem
                 key={n.id}
                 n={n}
-                active={n.id === active}
+                active={!mapping && n.id === active}
                 dirty={() => unsaved.current}
                 open={() => switchTo(n)}
                 remove={() => deleteEntry(n)}
               >
                 <button
                   className="kn-row"
-                  aria-current={n.id === active ? "true" : undefined}
+                  aria-current={!mapping && n.id === active ? "true" : undefined}
                   onClick={() => switchTo(n)}
                 >
                   <b>{n.document?.title || readableNote(n).document.title}</b>
@@ -311,7 +333,9 @@ export function KnowledgeNotes({
           </button>
         )}
       </div>
-      {current ? (
+      {mapping ? <SectionMap key={key} scope={scope} entries={inScope} saved={maps?.[key]}
+        camera={views.current.get(key)} remember={v=>views.current.set(key,v)}
+        change={value=>onMap(key,value)} open={n=>{search("");showMap(false);open(n)}}/> : current ? (
         <StudyReader
           syncEnabled={github.sync?.enabled}
           rules={rules}

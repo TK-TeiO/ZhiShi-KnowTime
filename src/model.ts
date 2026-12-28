@@ -53,6 +53,7 @@ export type Data = ChatSettings & {
   active: Active | null;
   notes: Entry[];
   localExclusions?: string[];
+  sectionMaps?: import('./sectionMap').MapBook;
   filingRules?: import("./noteFiling").FilingRule[];
   chat: ChatBook;
   study?: StudyPrefs;

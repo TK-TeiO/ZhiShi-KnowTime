@@ -3579,3 +3579,62 @@ test("画布保留原文、演示和摘录的本机限制，加密同步往返�
   assert.deepEqual(saved.document.board,board);
   assert.throws(()=>decodeSync(entry.id,raw));
 });
+
+const mapEntry=(id,section,tags=[])=>({id,kind:"知识笔记",day:"2026-01-01",text:"示例正文",
+  document:{version:1,title:"示例"+id,section,tags,pages:[]}});
+test("分区导图只收录本层和下级笔记，未分类、全部与同名前缀互相独立",async()=>{
+  const {sectionGraph,mapKey}=await import("./src/sectionMap.ts");
+  const notes=[mapEntry("a","天文"),mapEntry("b","天文 / 星系 / 星团"),mapEntry("c","天文学"),mapEntry("d",""),
+    {...mapEntry("e","天文"),kind:"总结"}];
+  const g=sectionGraph(notes,"天文");
+  assert.equal(g.root.count,2);
+  assert.equal(g.nodes.get("f:天文/星系").count,1);
+  assert.equal(g.nodes.get("n:b").depth,3);
+  assert.equal(sectionGraph(notes,"").root.count,1);
+  assert.equal(sectionGraph(notes,null).root.count,4);
+  assert.notEqual(mapKey(""),mapKey(null));
+});
+test("引用优先于同标签，手动移除不会修改原笔记，移出分区不会留下孤线",async()=>{
+  const {sectionGraph,mapLinks,toggleLink}=await import("./src/sectionMap.ts");
+  const notes=[mapEntry("1","物理/甲",["光学"]),mapEntry("2","物理/乙",["光学"]),mapEntry("3","物理",["力学"])];
+  assert.equal(mapLinks(sectionGraph(notes,"物理"),{}).filter(e=>e.kind==="tag").length,1);
+  notes[0].document.links=[{from:-1,noteId:"2",page:-1}];
+  const g=sectionGraph(notes,"物理");
+  const disconnected=toggleLink(g,{},"n:1","n:2");
+  assert.equal(mapLinks(g,disconnected).filter(l=>l.kind!=="tree").length,0);
+  assert.equal(notes[0].document.links.length,1);
+  const restored=toggleLink(g,disconnected,"n:2","n:1");
+  assert.equal(mapLinks(g,restored).filter(e=>e.kind==="reference").length,1);
+  const saved=toggleLink(g,restored,"n:3","n:1");
+  assert.equal(mapLinks(g,saved).filter(e=>e.kind==="manual").length,1);
+  assert.equal(mapLinks(sectionGraph(notes.slice(0,2),"物理"),saved).some(l=>l.kind==="manual"),false);
+  assert.equal(toggleLink(g,saved,"n:3","n:3"),saved);
+  assert.equal(JSON.stringify(saved).includes("示例正文"),false);
+  notes[2].document.links=[{from:-1,noteId:"1",page:-1}];
+  const auto=sectionGraph(notes,"物理");
+  const hidden=toggleLink(auto,saved,"n:1","n:3");
+  assert(!mapLinks(auto,hidden).some(l=>[l.a,l.b].includes("n:3")&&l.kind!=="tree"));
+  assert(mapLinks(g,toggleLink(g,hidden,"n:3","n:1")).some(l=>l.kind==="manual"));
+});
+test("重新打开保留手动位置，新笔记自动避让，长文展开使用实测高度",async()=>{
+  const {sectionGraph,arrangeMap}=await import("./src/sectionMap.ts");
+  const notes=[mapEntry("a","花卉"),mapEntry("b","花卉"),mapEntry("c","花卉")];
+  const layout={moved:{"n:c":{x:264,y:0}},expanded:["n:c"]};
+  const g=sectionGraph(notes,"花卉");
+  const nodes=arrangeMap(g,JSON.parse(JSON.stringify(layout)),{"n:c":5123});
+  assert.equal(nodes.get("n:c").h,5123);
+  assert(nodes.get("n:a").y>5123);
+  assert(nodes.get("n:b").y>nodes.get("n:a").y+146);
+  assert.equal(arrangeMap(g,{},{}).get("n:a").y,0);
+  assert.equal(nodes.get("n:c").y,0);
+});
+test("展开状态进入知时笔记文件，原文卡保持小卡片尺寸和箭头内容锚点",async()=>{
+  const {emptyBoard,anchor,resolveAnchor}=await import("./src/noteBoard.ts");
+  const n=mapEntry("a","生物");
+  const board={...emptyBoard(),scroll:3400,expanded:true};
+  n.document.board=board;
+  const copy=decodeNote(encodeNote(n),n.day).document.board;
+  assert.deepEqual(copy,board);
+  const p=anchor({x:0,y:0},board,true);
+  assert.equal(resolveAnchor(p,{...board,scroll:0,source:{...board.source,h:5600}}).y,3400);
+});

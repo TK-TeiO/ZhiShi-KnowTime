@@ -51,6 +51,14 @@
 .fb-handle span {white-space:nowrap;color:var(--tone,var(--green));font-weight:600}
 .fb-handle button {margin-left:auto;flex:none}
 .fb-original .fb-handle {border-bottom:1px solid var(--edge)}
+.fb-original[data-expanded=true] {height:auto!important;min-height:96px}
+.fb-original[data-expanded=true] .fb-source {flex:none;overflow:visible;max-height:none}
+.fb-original .fb-side {position:absolute;right:0;inset-block:42px 0;width:8px;cursor:ew-resize}
+.fb-original .fb-side:hover {background:var(--mint)}
+.fb-root .fb-handle button.fb-read {color:var(--green);background:var(--mint);font-weight:600}
+.fb-handle button + button {margin-left:0}
+.fb-original .fb-handle {container:handle / inline-size}
+@container handle (max-width:415px){.fb-original .fb-handle span{display:none}}
 .fb-source {min-height:0;flex:1;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;padding:15px 22px 24px;user-select:text;font-size:15px;line-height:1.7}
 .fb-source > section {background:transparent;border:0;border-radius:0;padding:0;box-shadow:none}
 .fb-source section + section {border-top:1px solid var(--edge);padding-top:14px;margin-top:14px}

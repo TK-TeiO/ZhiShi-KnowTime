@@ -154,6 +154,34 @@ function connect(
     schedule();
   }
   const life = new AbortController();
+  // Wheel events stop at the demo document boundary. Forward reading gestures
+  // only while this isolated preview is hosted inside a canvas card.
+  if(!scene)doc.addEventListener("wheel",event=>{
+    const card=frame.closest(".fb-original,.sm-expanded");
+    if(!card||event.defaultPrevented||!event.isTrusted)return;
+    let el=event.target as HTMLElement|null;
+    for(;el&&el!==doc.body;el=el.parentElement){
+      if(el.matches?.("select,input,textarea"))return;
+      if(el.scrollHeight>el.clientHeight&&/^(auto|scroll)$/.test(getComputedStyle(el).overflowY)&&
+        (event.deltaY<0?el.scrollTop>0:el.scrollTop+el.clientHeight<el.scrollHeight-1))return;
+    }
+    const reader=card.querySelector<HTMLElement>(".fb-source");
+    if(!reader)return;
+    if(card.matches(".fb-original[data-expanded=false]")&&!event.ctrlKey&&!event.metaKey){
+      event.preventDefault();
+      const unit=event.deltaMode===1?18:event.deltaMode===2?reader.clientHeight:1;
+      reader.scrollBy(event.deltaX*unit,event.deltaY*unit);
+      return;
+    }
+    const r=frame.getBoundingClientRect();
+    const handled=!frame.dispatchEvent(new WheelEvent("wheel",{
+      bubbles:true,cancelable:true,deltaY:event.deltaY,deltaX:event.deltaX,deltaMode:event.deltaMode,
+      clientX:r.left+event.clientX*r.width/Math.max(1,frame.offsetWidth),
+      clientY:r.top+event.clientY*r.height/Math.max(1,frame.offsetHeight),
+      ctrlKey:event.ctrlKey,metaKey:event.metaKey,shiftKey:event.shiftKey
+    }));
+    if(handled)event.preventDefault();
+  },{passive:false,signal:life.signal});
   if(scene)doc.addEventListener("wheel",input,{capture:true,passive:true,signal:life.signal});
   for (const name of "click input change pointerdown pointerup pointermove pointercancel mousemove mousedown mouseup keydown keyup".split(
     " ",

@@ -1,0 +1,86 @@
+.kn-list-head .sm-toggle {
+  display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:9px 12px;
+  border:1px solid var(--edge);border-radius:10px;font-size:14px;color:var(--ink);font-weight:650;background:var(--surface)
+}
+.sm-toggle span {margin-left:auto;font-size:12px;font-weight:400;color:var(--muted)}
+.kn-list-head .sm-toggle:is(:hover,[aria-pressed=true]) {color:var(--green);background:var(--mint)}
+.sm-top {justify-content:space-between;min-height:65px;padding:9px 15px}
+.sm-heading {display:grid;gap:2px;flex:1;min-width:0}
+.sm-heading strong,.sm-heading small,.sm-node strong,.sm-linebar span,.sm-bottom small {min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.sm-heading small {font-size:12px;color:var(--muted)}
+.sm-root .fb-tools {gap:6px}
+.sm-root .fb-tools button {font-weight:550}
+.sm-root .sm-stage {background-color:color-mix(in srgb,var(--surface) 65%,var(--soft))}
+.sm-node {
+  display:flex;align-items:center;gap:9px;position:absolute;border:1px solid var(--edge);border-radius:15px;
+  background:var(--surface);box-sizing:border-box;cursor:grab;box-shadow:0 3px 9px #153e5110,0 1px 2px #153e5108;
+  line-height:1.5;color:var(--ink);user-select:none
+}
+.sm-node:active {cursor:grabbing}
+.sm-node:not(.sm-note) {padding:0 15px;font-size:16px}
+.sm-node:not(.sm-note) svg {flex:none;width:20px;height:20px}
+.sm-center {background:var(--green);color:var(--surface);font-weight:650;border:0;box-shadow:0 5px 14px #12384e1c}
+.sm-center small {color:inherit}
+.sm-center strong {font-size:19px}
+.sm-node:not(.sm-note) small {margin-left:auto;font-weight:650;font-variant-numeric:tabular-nums;background:color-mix(in srgb,currentColor 12%,transparent);padding:2px 7px;border-radius:8px}
+.sm-folder {border-color:color-mix(in srgb,var(--branch) 38%,var(--edge));background:color-mix(in srgb,var(--branch) 10%,var(--surface))}
+.sm-folder svg,.sm-folder small {color:color-mix(in srgb,var(--branch) 75%,var(--ink))}
+.sm-node:is([data-picked=true],:hover) {outline:2px solid var(--branch);outline-offset:2px}
+.sm-root button.sm-port {
+  position:absolute;height:17px;width:17px;border:3px solid var(--surface);background:var(--branch);
+  right:-9px;top:calc(50% - 9px);border-radius:50%;padding:0;min-width:0;min-height:0;
+  cursor:crosshair;box-shadow:0 0 0 1px var(--branch);z-index:2
+}
+.sm-node.sm-expanded button.sm-port {top:64px}
+.sm-node .sm-port:hover {transform:scale(1.24)}
+.sm-node.sm-note {display:block;border-top:3px solid var(--branch);padding:12px 16px}
+.sm-note>strong,.sm-head strong {display:block;font-size:16px;color:var(--ink)}
+.sm-preview {margin-top:6px;color:var(--muted);font-size:13px;line-height:1.55;overflow-wrap:anywhere;
+  height:42px;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain}
+.sm-bottom,.sm-head,.sm-linebar {display:flex;align-items:center;gap:6px}
+.sm-bottom {position:absolute;bottom:10px;left:13px;right:12px;border-top:1px solid var(--edge);padding-top:7px}
+.sm-bottom small {font-size:12px;color:color-mix(in srgb,var(--branch) 80%,var(--ink));margin-right:auto}
+.sm-root :is(.sm-head,.sm-bottom,.sm-linebar) button {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;line-height:1.35;padding:5px 7px;
+  font-size:12px;color:var(--muted);background:transparent;border:0;border-radius:7px
+}
+.sm-root :is(.sm-head,.sm-bottom,.sm-linebar) button svg {width:15px;height:15px}
+.sm-root :is(.sm-head,.sm-bottom) button:last-child {color:var(--green);background:var(--mint);font-weight:600}
+.sm-root :is(.sm-head,.sm-bottom,.sm-linebar) button:hover {color:var(--green);background:var(--soft)}
+.sm-node.sm-expanded {padding:0;border-top-width:1px}
+.sm-head {border-bottom:1px solid var(--edge);padding:11px 17px}
+.sm-head strong {margin-right:auto}
+.sm-detail.fb-source {cursor:auto;overflow:visible;min-height:64px;user-select:text}
+.sm-detail .sm-sticky {padding:14px 18px;border-radius:10px;background:color-mix(in srgb,var(--tone) 9%,var(--surface));white-space:pre-wrap;margin-top:12px;overflow-wrap:anywhere}
+.sm-sticky img {max-width:100%}
+.sm-detail .sm-original {margin-top:10px;color:var(--muted);font-size:13px}
+.sm-stage[data-linking=true] .sm-node {cursor:crosshair}
+.sm-stage[data-linking=true] .sm-node :is(button, .sm-detail, .sm-detail *),.sm-stage[data-moving=true] iframe {pointer-events:none!important}
+.sm-path {stroke-width:2;opacity:.68}
+.sm-wires g[data-kind=tag] {color:var(--muted)}
+.sm-wires g[data-kind=reference] {color:#8a63c6}
+.sm-wires g[data-kind=manual] {color:var(--green)}
+.sm-wires g:not([data-kind=tree]) .sm-path {stroke-dasharray:6 5;opacity:.9}
+.sm-wires g[data-kind=manual] .sm-path {stroke-width:3;stroke-dasharray:10 4}
+.sm-wires g:is(:hover,[data-active=true]) .sm-path {opacity:1;stroke-width:4;stroke:var(--green)}
+.sm-hit {pointer-events:stroke;cursor:pointer}
+.sm-linebar {position:absolute;top:12px;left:50%;transform:translateX(-50%);max-width:94%;z-index:9;
+  padding:6px 9px;border:1px solid var(--edge);border-radius:12px;background:var(--surface);box-shadow:0 3px 12px #12384e19;
+  font-size:13px;cursor:auto;white-space:nowrap}
+.sm-linebar b {color:var(--green);margin-inline:6px}
+.sm-root .sm-linebar button:first-of-type {color:#ca524b}
+.sm-root .fb-guide {max-width:calc(100% - 280px)}
+.sm-locate {position:absolute;bottom:14px;left:14px;display:flex;gap:5px;align-items:center;
+  border:1px solid var(--edge);padding:4px 7px;max-width:calc(100% - 282px);background:var(--surface);
+  box-shadow:0 2px 10px #1226300b;border-radius:11px;z-index:3}
+.sm-locate select {text-overflow:ellipsis;max-width:205px;min-width:0;padding:5px;font-size:13px;border:none;
+  color:var(--ink);background:var(--surface);font-weight:550}
+.sm-locate button {padding:6px 8px;font-size:12px;flex:none;color:var(--green);background:var(--mint)}
+@container freeboard (max-width:490px){.sm-locate {left:6px;bottom:64px;max-width:calc(100% - 12px)}}
+@container freeboard (max-width:660px){
+  .sm-root .sm-top {flex-wrap:wrap;gap:2px 10px;padding:6px 12px}
+  .sm-top .fb-tools {width:100%;order:3;gap:3px}
+  .sm-top .sm-heading {display:flex;gap:10px;align-items:center}
+  .sm-root .sm-top .fb-tools button {font-size:12px}
+  .sm-root .fb-guide {display:none}
+}

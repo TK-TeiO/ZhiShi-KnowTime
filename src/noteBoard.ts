@@ -9,13 +9,13 @@ export type Anchor = XY & { target?: string; contentY?: number };
 export type Line =
   | { id: string; color: Tone; kind: "arrow"; from: Anchor; to: Anchor }
   | { id: string; color: Tone; kind: "pen"; points: XY[] };
-export type Board = { source: Box; cards: Card[]; lines: Line[]; view?: Camera; scroll?: number };
+export type Board = { source: Box; cards: Card[]; lines: Line[]; view?: Camera; scroll?: number; expanded?: boolean };
 export const colors: Tone[] = ["jade","blue","amber","rose"];
 export const origin: Camera = { x: 0, y: 0, zoom: 1 };
 export const limits = { cards: 360, lines: 1200, points: 3000, text: 24000 };
 export const clamp = (x:number, low:number, high:number) => Math.max(low, Math.min(high,x));
 export const emptyBoard = (): Board => ({
-  source: { x:-312, y:-224, w:624, h:448 }, cards:[], lines:[],
+  source: { x:-360, y:-246, w:720, h:492 }, cards:[], lines:[],
 });
 export function hasWriting(b?:Board) {
   return !!(b && (b.cards.some(c => c.text.trim() || c.image) || b.lines.length));
@@ -26,8 +26,8 @@ export function contentPreview(b?:Board) {
 export function world(view:Camera, offset:XY) {
   return {x:view.x+offset.x/view.zoom, y:view.y+offset.y/view.zoom};
 }
-export function zoomHere(view:Camera, offset:XY, target:number):Camera {
-  const p=world(view,offset), zoom=clamp(target,0.1,3);
+export function zoomHere(view:Camera, offset:XY, target:number, minimum=.1):Camera {
+  const p=world(view,offset), zoom=clamp(target,minimum,3);
   return {x:p.x-offset.x/zoom, y:p.y-offset.y/zoom, zoom};
 }
 export function anchor(point:XY, b:Board, source:boolean):Anchor {
@@ -110,6 +110,7 @@ export function readBoard(value:unknown, validateImage:(s:string)=>void):Board {
     return {...base,kind:"pen",points:l.points.map(xy)};
   });
   const b:Board={source:box(v.source),cards,lines};
+  if(v.expanded===true)b.expanded=true;
   if(v.scroll!==undefined)b.scroll=num(v.scroll,0);
   if(v.view!==undefined)b.view={...xy(v.view),zoom:num(obj(v.view).zoom,0.1,3)};
   return b;

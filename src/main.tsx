@@ -1359,6 +1359,8 @@ function App({ initial }: { initial: Data }) {
               initialId={clipVisit}
               github={github}
               chat={d.chat}
+              maps={d.sectionMaps}
+              onMap={(key,map)=>patch({sectionMaps:{...ref.current.sectionMaps,[key]:map}})}
               rules={d.filingRules}
               onRules={(filingRules) => patch({ filingRules })}
               notes={d.notes}
