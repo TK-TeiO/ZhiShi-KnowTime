@@ -41,7 +41,8 @@ import { cleanPaste } from "./replaceRun";
 import { NoteFlow, QuestionPair } from "./NoteFlow";
 import { packLayout, type Layout } from "./noteLayout";
 import { pageCells } from "./noteFormat";
-import { noteMatches } from "./noteSearch";
+import { noteMatches, parseNoteQuery } from "./noteSearch";
+import {useNoteLocation} from "./useNoteLocation";
 import { buildNoteTree, sectionPath } from "./noteTree";
 import {
   addPageLink,
@@ -132,7 +133,7 @@ function sameItems(a: string[] = [], b: string[] = []) {
   return a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 }
 
-type Visit = { id: string; page?: number; query?: string; top?: number };
+type Visit = { id: string; page?: number; query?: string; top?: number; anchor?:string };
 
 export function StudyReader({ notes, ...props }: ReaderProps) {
   const library = useMemo(() => studyLibrary(notes), [notes]);
@@ -206,6 +207,7 @@ function ReaderView({
   go: (from: Visit, to?: Visit) => void;
 }) {
   const query = visit.query ?? "";
+  const searchText=useMemo(()=>parseNoteQuery(query).text,[query]);
   const [panel, setPanel] = useState<
     "links" | "pictures" | "demos" | "repair"
   >();
@@ -270,6 +272,7 @@ function ReaderView({
   const camera = useRef<Camera | undefined>(lastView?.view);
   const sourceTop = useRef(lastView?.scroll??doc.board?.scroll??0);
   const [canvas, setCanvasView] = useState(!!inline && visit.page === undefined &&
+    (!searchText||!!doc.board?.cards.some(c=>c.text.toLowerCase().includes(searchText.toLowerCase()))) &&
     (!note.id && !imported || !!doc.board || !!doc.localOnly) && index < 0);
   const onBoard = canvas && !panel;
   const [editing, edit] = useState(!!inline && !note.id && !imported && !canvas);
@@ -439,6 +442,11 @@ function ReaderView({
       ?.scrollIntoView({ block: "nearest" });
     zoom(false);
   }, [index, panel]);
+  const anchor=index===visit.page?visit.anchor:undefined;
+  const location=useNoteLocation({body,page:index,anchor,term:position>=0?searchText:"",
+    text:page?page.answer:text,layout:page?page.layout:doc.layout,
+    question:page?page.question:doc.title+" "+question,
+    hidden:!!panel||onBoard||editing,returning:visit.top!==undefined});
   function update(value: string, name: "question" | "answer", layout?: Layout) {
     setDoc({
       ...doc,
@@ -494,6 +502,7 @@ function ReaderView({
       page: index,
       query,
       top: panel ? pageTop.current : body.current?.scrollTop,
+      anchor,
     };
     if(auto){
       if(!await session.exit())return;
@@ -756,7 +765,7 @@ function ReaderView({
           </button>
         )}
       </div>
-      {onBoard ? <FreeBoard board={doc.board} camera={camera} sourceTop={sourceTop} find={query} title={doc.title}
+      {onBoard ? <FreeBoard board={doc.board} camera={camera} sourceTop={sourceTop} find={searchText} title={doc.title}
         cacheId={auto&&(note.id||text.trim()||hasWriting(doc.board))?permanentId:undefined}
         rename={title=>setDoc(old=>({...old,title}))} text={text} pages={doc.pages}
         layout={doc.layout} assets={assets} hidden={hidden} busy={setLoadingImage}
@@ -815,6 +824,7 @@ function ReaderView({
         {panel === "links" && (
           <LinkPanel
             key={index}
+            text={text}
             library={library}
             index={index}
             noteId={note.id}
@@ -824,7 +834,7 @@ function ReaderView({
             unlink={(link) =>
               setLinks((old) => old.filter((item) => item !== link))
             }
-            open={(target, page) => void navigate({ id: target.id, page })}
+            open={(target, page, anchor) => void navigate({ id: target.id, page, anchor })}
             close={() => showPanel()}
           />
         )}
@@ -868,6 +878,10 @@ function ReaderView({
               <span>{recovering?"草稿预览":"导入预览"} · 保存后将新增一篇笔记，不会覆盖已有内容。</span>
             </div>
           )}
+          {anchor&&!editing&&<div className="ks-scope no-location">
+            {location.missing?"原段落已变化，已打开所在页。":"来自段落引用"}
+            {!!location.total&&<button onClick={()=>location.focus(0)}>定位段落</button>}
+          </div>}
           {hits.length > 0 && (
             <div className="ks-scope ks-find">
               <span role="status">
@@ -876,6 +890,15 @@ function ReaderView({
                   : "共 " + hits.length + " 个匹配页"}{" "}
                 · 「{query}」
               </span>
+              {!!location.total&&<div className="no-locate">
+                <button aria-label="上一处命中" title="上一处命中"
+                  onClick={()=>location.focus((location.at+location.total-1)%location.total)}><ChevronLeft/></button>
+                <button title="定位到当前命中" onClick={()=>location.focus(location.at)}>
+                  {location.at+1} / {location.total}{location.total===1000?"+":""} 处
+                </button>
+                <button aria-label="下一处命中" title="下一处命中"
+                  onClick={()=>location.focus((location.at+1)%location.total)}><ChevronRight/></button>
+              </div>}
               {position < 0 ? (
                 <button type="button" onClick={() => jump(hits[0])}>
                   回到匹配页

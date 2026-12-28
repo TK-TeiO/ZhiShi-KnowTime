@@ -2,9 +2,19 @@ import type { Entry } from "./model";
 import type { StudyDocument } from "./studyPages";
 
 // -1 是核心笔记。原始问答按收录顺序固定，编辑题目、改名或移除题图都不会重排。
-export type PageLink = { from: number; noteId: string; page: number };
+export type PageLink = { from: number; noteId: string; page: number; anchor?:string; fromAnchor?:string };
 export type SavedNote = Entry & { document: StudyDocument };
-export type PageRef = { noteId: string; page: number };
+export type PageRef = Omit<PageLink,"from">;
+
+function validAnchor(a:unknown){
+  return a===undefined||typeof a==="string"&&/^[a-z0-9]{1,8}-[a-z0-9]{1,8}-[a-z0-9]{1,8}\.\d{1,8}\.\d{1,8}$/.test(a);
+}
+export function linkFields({from,noteId,page,anchor,fromAnchor}:PageLink):PageLink{
+  return {from,noteId,page,...(anchor?{anchor}:{}),...(fromAnchor?{fromAnchor}:{})};
+}
+function reverse(noteId:string,l:PageLink):PageRef{
+  return {noteId,page:l.from,...(l.fromAnchor?{anchor:l.fromAnchor}:{}),...(l.anchor?{fromAnchor:l.anchor}:{})};
+}
 
 export function hasStudyPage(
   note: Entry | undefined,
@@ -30,12 +40,14 @@ export function validLinks(doc: StudyDocument) {
       link.from >= -1 &&
       link.from < doc.pages.length &&
       Number.isInteger(link.page) &&
+      validAnchor(link.anchor) && validAnchor(link.fromAnchor) &&
       link.page >= -1,
   );
 }
 
 export function sameLink(a: PageLink, b: PageLink) {
-  return a.from === b.from && a.noteId === b.noteId && a.page === b.page;
+  return a.from === b.from && a.noteId === b.noteId && a.page === b.page &&
+    a.anchor===b.anchor && a.fromAnchor===b.fromAnchor;
 }
 
 export function addPageLink(
@@ -44,7 +56,7 @@ export function addPageLink(
   link: PageLink,
 ) {
   if (
-    (link.noteId === sourceId && link.from === link.page) ||
+    (link.noteId === sourceId && link.from === link.page && link.fromAnchor===link.anchor) ||
     links.some((item) => sameLink(item, link))
   )
     return links;
@@ -64,7 +76,7 @@ export function studyLibrary(notes: Entry[]) {
       if (!pages) inbound.set(link.noteId, (pages = new Map()));
       let refs = pages.get(link.page);
       if (!refs) pages.set(link.page, (refs = []));
-      refs.push({ noteId: note.id, page: link.from });
+      refs.push(reverse(note.id,link));
     }
   }
   return { books, inbound };
@@ -82,7 +94,7 @@ export function pageConnections(
   const incoming = [...(library.inbound.get(noteId)?.get(page) ?? [])];
   for (const link of links) {
     if (link.noteId === noteId && link.page === page)
-      incoming.push({ noteId, page: link.from });
+      incoming.push(reverse(noteId,link));
   }
   return { outgoing, incoming };
 }

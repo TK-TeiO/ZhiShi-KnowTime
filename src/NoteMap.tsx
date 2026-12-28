@@ -1,5 +1,6 @@
 import { MapAnalysis } from "./MapAnalysis";
-import { Sparkles } from "lucide-react";
+import { Sparkles,ArrowDown,ArrowRight } from "lucide-react";
+import {rotateMap} from "./sectionMap";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE } from "react";
 import { BookOpen, ChevronsDownUp, ChevronsUpDown, Expand, FolderOpen, GitFork, Link2, Maximize2, Minus, Network, Plus, Redo2, Shrink, Trash2, Undo2, X } from "lucide-react";
 import type { Entry } from "./model";
@@ -37,7 +38,11 @@ function Measured({id,onSize,children}:{id:string;onSize:(id:string,h:number)=>v
   return <div ref={el}>{children}</div>;
 }
 
-function curve(a:MapNode,b:MapNode,kind:Link["kind"]){
+function curve(a:MapNode,b:MapNode,kind:Link["kind"],down?:boolean){
+  if(down&&kind==="tree"&&b.y>a.y+a.h){
+    const x=a.x+a.w/2,u=b.x+b.w/2,y=a.y+a.h,mid=(y+b.y)/2;
+    return "M"+x+" "+y+" C"+x+" "+mid+" "+u+" "+mid+" "+u+" "+b.y;
+  }
   const mid=(r:MapNode)=>r.y+Math.min(73,r.h/2);
   const y=mid(a), v=mid(b);
   const side=a.x+a.w+24<b.x||b.x+b.w+24<a.x;
@@ -245,6 +250,9 @@ export function SectionMap({token,entries,scope,saved=empty,change,open,remember
         <button aria-pressed={linking} onClick={()=>{clear();connect(!linking)}} title="依次点击两张卡片，或从卡片右侧圆点拖线"><Link2/>连线</button>
         <button disabled={!g.leaves.length} onClick={toggleAll}>{all?<ChevronsDownUp/>:<ChevronsUpDown/>}{all?"全部收起":"全部展开"}</button>
         <button onClick={()=>{clear();overviewAfter();record({...saved,moved:{}})}} title="重新摆放节点，保留自定义连线"><GitFork/>自动布局</button>
+        <button title="切换布局，分别保留两个方向的手动位置" onClick={()=>{clear();overviewAfter();record(rotateMap(saved))}}>
+          {saved.down?<><ArrowRight/>左右布局</>:<><ArrowDown/>上下布局</>}
+        </button>
         <i/>
         <button aria-label="撤销导图修改" title="撤销" disabled={!past.current.length} onClick={()=>undo(true)}><Undo2/></button>
         <button aria-label="重做导图修改" title="重做" disabled={!future.current.length} onClick={()=>undo(false)}><Redo2/></button>
@@ -264,7 +272,7 @@ export function SectionMap({token,entries,scope,saved=empty,change,open,remember
             const x=first.x+first.w,u=last.x+last.w;
             const {x:cx,y:cy}=labels.get(l.id)??origin;
             const path=l.kind==="ai"?"M"+x+" "+y+" C"+cx+" "+y+" "+cx+" "+y+" "+cx+" "+cy+
-              " S"+cx+" "+v+" "+u+" "+v:curve(first,last,l.kind);
+              " S"+cx+" "+v+" "+u+" "+v:curve(first,last,l.kind,saved.down);
             return <g key={l.id} data-edge={l.id} data-kind={l.kind} data-active={picked===l.id}
               style={{color:l.kind==="tree"?palette[last.tone]:""}}><title>{first.title} · {l.label} · {last.title}</title>
               <path d={path} fill="none" className="sm-path" stroke="currentColor"/>

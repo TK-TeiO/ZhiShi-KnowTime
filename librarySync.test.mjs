@@ -436,3 +436,126 @@ test("恢复记录与笔记修改提示不投影到同步库，历史版本按�
   assert.match(noteChangeStatus({...binding,enabled:false},true),/暂停/);
   assert.equal(noteChangeStatus({...binding,notesPending:false},false),"");
 });
+
+import {applyBatch,emptyShelf,planBatch,quickResults,updateShelf} from "./src/noteOrganize.ts";
+import {addPageLink,pageConnections,studyLibrary,validLinks} from "./src/noteLinks.ts";
+import {paragraphPositions,textPositions} from "./src/notePositions.ts";
+import {packLayout} from "./src/noteLayout.ts";
+import {parseNoteQuery,searchPreview} from "./src/noteSearch.ts";
+import {arrangeMap,rotateMap,sectionGraph} from "./src/sectionMap.ts";
+
+test("最近打开按编号去重并保留 30 篇，收藏独立且不上传",()=>{
+  let shelf=emptyShelf;
+  for(let i=0;i<36;i++)shelf=updateShelf(shelf,"visit","n"+i);
+  shelf=updateShelf(shelf,"star","n8");
+  shelf=updateShelf(shelf,"visit","n8");
+  assert.equal(shelf.recent[0],"n8");
+  assert.equal(new Set(shelf.recent).size,30);
+  assert(!shelf.recent.includes("n5"));
+  assert.equal(updateShelf(shelf,"visit","n8"),shelf);
+  const x=device();
+  const rows=project(x.local).rows;
+  x.local.data.noteShelf=shelf;
+  assert.deepEqual(project(x.local).rows,rows);
+  assert.deepEqual(updateShelf(shelf,"clear",""),{recent:[],stars:["n8"]});
+  assert.equal(updateShelf(shelf,"star","n8").stars.length,0);
+});
+test("快速切换包含问答命中、标签组合、同名笔记，忽略失效编号和手记",()=>{
+  const b={...note,id:"b",document:{...note.document,tags:["示例"]}};
+  const journal={...note,id:"c",kind:"手记"};
+  const shelf={stars:["b","missing","c"],recent:["c","b"]};
+  const ids=(mode,q)=>quickResults([note,journal,b],shelf,mode,q).map(n=>n.id);
+  assert.deepEqual(ids("all","测量"),["b",note.id]);
+  assert.deepEqual(ids("all","#示例 三角形"),["b"]);
+  assert.deepEqual(ids("star",""),["b"]);
+  assert.deepEqual(ids("recent","测距"),["b"]);
+  assert.deepEqual(ids("star","没有此词"),[]);
+});
+test("批量移动保留顺序和引用，任一篇被修改、缺失时拒绝整批",()=>{
+  const b={...note,id:"b",document:{...note.document,links:[{from:-1,noteId:note.id,page:0}]}};
+  const journal={...note,id:"z",kind:"手记"};
+  const entries=[note,journal,b];
+  const selected=new Set(entries.map(n=>n.id));
+  const plan=path=>planBatch(entries,selected,{type:"move",path});
+  const {changes}=plan(" / 课程 /  几何 /");
+  assert.equal(changes.length,2);
+  assert.equal(applyBatch([{...note,text:"修改"},journal,b],changes),undefined);
+  assert.equal(applyBatch([note,journal],changes),undefined);
+  const moved=applyBatch(entries,changes);
+  assert.equal(moved[1],journal);
+  assert.equal(moved[2].document.links,b.document.links);
+  assert.equal(moved[0].document.section,"课程/几何");
+  assert.equal(note.document.section,"课堂");
+  assert.equal(plan("课堂").changes.length,0);
+  for(const path of ["/","a".repeat(1025),"a/".repeat(65),"a\nb"])assert(plan(path).error);
+  assert.equal(plan("").changes[0].after.document.section,"");
+});
+test("按选择合并标签，保留原始文本、未选择项和未声明整篇标签的旧稿",()=>{
+  const page={...note.document.pages[0],tags:["甲","几何","乙","例题"]};
+  const a={...note,document:{...note.document,tags:["甲","乙","别的"],pages:[page]}};
+  const b={...note,id:"b",document:{...note.document,pages:[page]}};
+  const c={...b,id:"c"};
+  const entries=[a,b,c];
+  const plan=label=>planBatch(entries,new Set([a.id,b.id]),{type:"merge",sources:["甲","乙"],label});
+  const merged=applyBatch(entries,plan("#几何").changes);
+  assert.deepEqual(merged[0].document.tags,["几何","别的"]);
+  assert.deepEqual(merged[1].document.pages[0].tags,["几何","例题"]);
+  assert(!Object.hasOwn(merged[1].document,"tags"));
+  assert.equal(merged[1].text,b.text);
+  assert.equal(merged[2],c);
+  assert.deepEqual(page.tags,["甲","几何","乙","例题"]);
+  for(const invalid of ["","甲 #乙","/","a".repeat(41)])assert(plan(invalid).error);
+});
+test("段落定位可跟随前文插入，内容改写或重复数改变时不误指",()=>{
+  const before=paragraphPositions("## 标题\n\n目标内容\n\n相同\n\n相同");
+  assert.equal(before.length,4);
+  assert.notEqual(before[2].key,before[3].key);
+  const after=paragraphPositions("前言\n\n## 标题\n\n目标内容\n\n相同");
+  assert.equal(before[1].key,after[2].key);
+  assert.notEqual(before[2].key,after[3].key);
+  assert.notEqual(before[1].key,paragraphPositions("改写目标内容")[0].key);
+  const grid=packLayout([{id:"a",lane:0,source:"左栏"},{id:"b",lane:1,source:"右栏\n\n目标内容"}],[1,1]);
+  const point=paragraphPositions(grid.text,grid.layout).at(-1);
+  assert.equal(point.cell,"b");assert.equal(point.key,before[1].key);assert.equal(point.offset,4);
+});
+test("段落引用随加密资料往返，反向引用定位到原来的段落",async()=>{
+  const a=device(),b=device(),api=cloud();
+  const target={...note,id:"other",text:"另一篇的内容"};
+  const [start,end]=[note.text,target.text].map(t=>paragraphPositions(t)[0].key);
+  const link={from:-1,noteId:target.id,page:-1,fromAnchor:start,anchor:end};
+  const source={...note,document:{...note.document,links:[link]}};
+  a.local.data.notes=[source,target];await sync(a,api);await sync(b,api);
+  const lib=studyLibrary(b.local.data.notes);
+  assert.deepEqual(lib.books.get(note.id).document.links,[link]);
+  assert.deepEqual(pageConnections(lib,target.id,[],-1).incoming,
+    [{noteId:note.id,page:-1,anchor:start,fromAnchor:end}]);
+  assert.equal(validLinks({...note.document,links:[{...link,anchor:"无效位置"}]}).length,0);
+  const own={...link,noteId:source.id};
+  const links=addPageLink([],source.id,own);
+  assert.equal(links.length,1);
+  assert.equal(addPageLink(links,source.id,own),links);
+  assert.equal(addPageLink(links,source.id,{...own,anchor:start}),links);
+});
+test("长正文与问答的列表摘要围绕匹配词，符号按字面定位",()=>{
+  const full={...note,text:"内容".repeat(2200)+"<mark>目标</mark>后文"};
+  assert.match(searchPreview(full,parseNoteQuery("目标")),/目标后文/);
+  assert.equal(searchPreview(note,parseNoteQuery("三角")),"三角形");
+  const text="a+b [X] 和 A+B \n [x] 和其他";
+  assert.deepEqual(textPositions(text,"a+b [x]").map(p=>text.slice(p.start,p.end)),["a+b [X]","A+B \n [x]"]);
+  assert.equal(textPositions("没有","").length,0);
+});
+test("上下导图为展开卡片留空间，两种布局分别记住手动位置和连线",()=>{
+  const g=sectionGraph([note,{...note,id:"b"},{...note,id:"c",document:{...note.document,section:"甲/乙"}}],null);
+  const s={moved:{"n:b":{x:300,y:700}},expanded:["n:b"],added:[["n:b","n:c"]]};
+  const down=rotateMap(s);
+  const boxes=arrangeMap(g,down,{"n:b":650});
+  for(const a of boxes.values()){
+    for(const child of a.children)assert(boxes.get(child.id).y>=a.y+a.h);
+    for(const b of boxes.values())if(a!==b)
+      assert(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y);
+  }
+  const edited={...down,moved:{"n:b":{x:900,y:1200}}};
+  assert.deepEqual(rotateMap(edited).moved,s.moved);
+  assert.deepEqual(rotateMap(rotateMap(edited)).moved,edited.moved);
+  assert.deepEqual(edited.added,s.added);
+});

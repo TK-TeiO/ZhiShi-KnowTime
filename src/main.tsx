@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
+import {applyBatch,emptyShelf,updateShelf,type NoteChange} from "./noteOrganize";
 import { useGitHubNotes, LibraryPanel } from "./GitHubNotes";
 import { Examples } from "./SmartExamples";
 import { collectPages } from "./studyPages";
@@ -222,7 +223,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, librarySync: _library, ...data }: Data) {
+function download({ github: _connection, librarySync: _library, noteShelf:_shelf, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -381,7 +382,7 @@ function App({ initial }: { initial: Data }) {
   const traits = usePrivateTraits(d.chat, d.logs);
   const chats = useChats(d, ref, patch, key, traits);
   const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
-    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open]"), traits,
+    unsavedNote.current || !!modal || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open],.organize-dialog[open]"), traits,
   );
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
@@ -519,6 +520,15 @@ function App({ initial }: { initial: Data }) {
     const before=ref.current.notes;
     if(before.find(x=>x.id===n.id)!==expected)return false;
     const notes=expected?before.map(x=>x===expected?n:x):[n,...before];
+    return saveNoteChanges(before,notes);
+  }
+  async function organizeNotes(changes:NoteChange[]){
+    await readyForMigration();
+    const before=ref.current.notes;
+    const notes=applyBatch(before,changes);
+    return notes?saveNoteChanges(before,notes):false;
+  }
+  async function saveNoteChanges(before:Entry[],notes:Entry[]){
     patch({notes});
     while(saves.pending)await saves.pending;
     if(!saves.blocked)return true;
@@ -1412,6 +1422,13 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              shelf={d.noteShelf??emptyShelf}
+              changeShelf={(action,id)=>{
+                const old=ref.current.noteShelf??emptyShelf;
+                const noteShelf=updateShelf(old,action,id);
+                if(noteShelf!==old)patch({noteShelf});
+              }}
+              organizeNotes={organizeNotes}
               restoreNote={restoreNote}
               leave={noteLeave}
               writeNote={writeNote}

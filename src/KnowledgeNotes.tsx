@@ -4,6 +4,9 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { GitHubNotes, type useGitHubNotes } from "./GitHubNotes";
 import { ImportNote, NoteItem, UndoNote } from "./NoteFiles";
 import { NoteRecoveryDialog } from "./NoteRecoveryDialog";
+import {QuickSwitch, Favorite, BatchDialog} from "./OrganizeDialogs";
+import type {NoteChange,Shelf,ShelfAction} from "./noteOrganize";
+import {ListChecks,SearchCheck} from "lucide-react";
 import { inform } from "./PromptHost";
 import { call } from "./model";
 import { notePreview } from "./noteFormat";
@@ -20,7 +23,7 @@ import {
 } from "lucide-react";
 import { NoteDirectory, Quiz, Snippet } from "./Notebook";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
-import { noteMatches, parseNoteQuery } from "./noteSearch";
+import { noteMatches, parseNoteQuery, searchPreview } from "./noteSearch";
 import { NoteFilters, ListPreview } from "./NoteFilters";
 import {
   buildNoteTree,
@@ -35,6 +38,9 @@ import { SectionMap } from "./NoteMap";
 import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 type Props = {
+  shelf:Shelf;
+  changeShelf:(action:ShelfAction,id:string)=>void;
+  organizeNotes:(changes:NoteChange[])=>Promise<boolean>;
   maps?: MapBook;
   onMap:(key:string, map:SectionLayout)=>void;
   filingService?: import("./CollectionFiling").FilingService;
@@ -57,6 +63,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  shelf,changeShelf,organizeNotes,
   maps, onMap,
   filingService,
   initialId,
@@ -82,6 +89,17 @@ export function KnowledgeNotes({
   const [quiz, start] = useState<Entry[] | null>(null);
   const [deleted, setDeleted] = useState<Entry>();
   const [recover,recovery]=useState(false);
+  const [tool,showTool]=useState<"quick"|"batch">();
+  const stars=useMemo(()=>new Set(shelf.stars),[shelf.stars]);
+  useLayoutEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||e.key.toLowerCase()!=="p"||e.isComposing||
+        document.querySelector("dialog[open],.shade"))return;
+      e.preventDefault();showTool("quick");
+    }
+    window.addEventListener("keydown",key,true);
+    return ()=>window.removeEventListener("keydown",key,true);
+  },[]);
   const [draftCount,count]=useState(0);
   const list = useRef<HTMLDivElement>(null);
   const needle = term.trim().replace(/\s+/g, " ");
@@ -130,6 +148,30 @@ export function KnowledgeNotes({
   function open(entry?: Entry, query = "",recoveryOf?:string) {
     setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf }));
   }
+  const visited=useRef(active);
+  useLayoutEffect(()=>{
+    if(visited.current!==active&&active)changeShelf("visit",active);
+    visited.current=active;
+  },[active]);
+  async function quickOpen(n:Entry,query:string){
+    if(unsaved.current&&!(await leaveCurrent()))return;
+    const next=latest.current.find(e=>e.id===n.id);
+    if(!next)return;
+    changeShelf("visit",n.id);
+    showTool(undefined);showMap(false);setScope(null);search("");
+    open(next,query);
+    requestAnimationFrame(()=>list.current?.querySelector("[aria-current=true]")?.scrollIntoView({block:"nearest"}));
+  }
+  async function applyChanges(changes:NoteChange[]){
+    if(unsaved.current&&!leave.current&&changes.some(c=>c.before.id===active)&&!(await leaveCurrent()))return false;
+    if(!await organizeNotes(changes))return false;
+    showTool(undefined);
+    const replacement=changes.find(c=>c.before.id===active)?.after;
+    if(replacement)open(replacement);
+    if(changes.some(c=>!inSection(sectionPath(c.after.document?.section),scope)))setScope(null);
+    search("");
+    return true;
+  }
   function showRecovered(n:Entry,recoveryOf?:string){
     recovery(false);search("");setScope(null);showMap(false);open(n,"",recoveryOf);
     list.current?.scrollTo(0,0);
@@ -148,7 +190,9 @@ export function KnowledgeNotes({
   }, [github.refresh]);
   const leaveCurrent=()=>leave.current?.() ?? confirmDiscardNote();
   async function switchTo(entry: Entry) {
-    if (!mapping && entry.id === active && reader.query === needle) return;
+    if (!mapping && entry.id === active && reader.query === needle) {
+      changeShelf("visit",entry.id);return;
+    }
     if (unsaved.current && !(await leaveCurrent())) return;
     showMap(false);
     open(entry, needle);
@@ -259,6 +303,13 @@ export function KnowledgeNotes({
             <span>{inScope.length} 篇</span>
           </button>
           <GitHubNotes controls={github} count={entries.length} />
+          <div className="no-actions">
+            <button title="快速切换、收藏与最近打开 Ctrl+P" aria-label="快速切换" onClick={()=>showTool("quick")}><SearchCheck/>快速切换<kbd>Ctrl+P</kbd></button>
+            <button title="移动分区、合并标签" disabled={!matches.length} onClick={async()=>{
+              if(unsaved.current&&leave.current&&!await leave.current())return;
+              showTool("batch");
+            }}><ListChecks/>批量整理</button>
+          </div>
           <label className="nb-search">
             <Search />
             <input
@@ -305,6 +356,7 @@ export function KnowledgeNotes({
         <div className="kn-entries" ref={list} aria-label="笔记列表">
           {matches.map((n) => {
             const preview = notePreview(n);
+            const snippet=query.text?searchPreview(n,query)??preview.excerpt:preview.excerpt;
             return (
               <NoteItem
                 key={n.id}
@@ -314,6 +366,7 @@ export function KnowledgeNotes({
                 open={() => switchTo(n)}
                 remove={() => deleteEntry(n)}
               >
+                <Favorite note={n} on={stars.has(n.id)} toggle={()=>changeShelf("star",n.id)}/>
                 <button
                   className="kn-row"
                   aria-current={!mapping && n.id === active ? "true" : undefined}
@@ -323,9 +376,9 @@ export function KnowledgeNotes({
                   <ListPreview note={n} term={needle} />
                   <span className="kn-abstract">
                     <Snippet
-                      text={preview.excerpt}
+                      text={snippet}
                       needle={
-                        preview.excerpt.toLowerCase().includes(query.text.toLowerCase())
+                        snippet.toLowerCase().includes(query.text.toLowerCase())
                           ? query.text.toLowerCase()
                           : ""
                       }
@@ -412,6 +465,10 @@ export function KnowledgeNotes({
           if(!await restoreNote(n,expected))return false;
           showRecovered(n);return true;
         }}/>}
+      {tool==="quick"&&<QuickSwitch entries={entries} shelf={shelf} change={changeShelf}
+        close={()=>showTool(undefined)} open={quickOpen}/>}
+      {tool==="batch"&&<BatchDialog matches={matches} paths={[...tree.byPath.keys()]}
+        close={()=>showTool(undefined)} apply={applyChanges}/>}
       {quiz && <Quiz cards={quiz} close={() => start(null)} />}
     </div>
   );

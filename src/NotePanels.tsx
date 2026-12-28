@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import {paragraphPositions} from "./notePositions";
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -30,6 +31,7 @@ function pageName(doc: StudyDocument, page: number) {
 
 export function LinkPanel({
   library,
+  text,
   index,
   noteId,
   doc,
@@ -41,6 +43,7 @@ export function LinkPanel({
   close,
 }: {
   library: StudyLibrary;
+  text:string;
   index: number;
   noteId: string;
   doc: StudyDocument;
@@ -48,12 +51,14 @@ export function LinkPanel({
   incoming: PageRef[];
   add: (link: PageLink) => void;
   unlink: (link: PageLink) => void;
-  open: (target: SavedNote, page: number) => void;
+  open: (target: SavedNote, page: number, anchor?:string) => void;
   close: () => void;
 }) {
   const [search, find] = useState("");
   const [chosen, choose] = useState("");
   const [page, select] = useState(-1);
+  const [start,from]=useState("");
+  const [end,to]=useState("");
   const needle = search.trim().toLowerCase();
   const options = [...library.books.values()].filter(
     (n) =>
@@ -66,15 +71,35 @@ export function LinkPanel({
     options.find((n) => n.id === chosen) ??
     options.find((n) => n.id !== noteId) ??
     options[0];
-  const link = target && { from: index, noteId: target.id, page };
+  const positions=useMemo(()=>{
+    const cache=new Map<string,ReturnType<typeof paragraphPositions>>();
+    return (id:string,p:number)=>{
+      const token=JSON.stringify([id,p]);
+      if(!cache.has(token)){
+        const book=library.books.get(id);
+        const d=id===noteId?doc:book?.document;
+        const q=d?.pages[p];
+        cache.set(token,p<0?paragraphPositions(id===noteId?text:book?.text??"",d?.layout):
+          paragraphPositions(q?.answer??"",q?.layout));
+      }
+      return cache.get(token)!;
+    };
+  },[library,doc,text,noteId]);
+  const origin=positions(noteId,index),destination=target?positions(target.id,page):[];
+  const fromAnchor=origin.find(p=>p.key===start)?.key;
+  const anchor=destination.find(p=>p.key===end)?.key;
+  const link = target && { from: index, noteId: target.id, page,
+    ...(fromAnchor?{fromAnchor}:{}),...(anchor?{anchor}:{}) };
   const duplicate = link && outgoing.some((item) => sameLink(item, link));
-  const identical = target?.id === noteId && page === index;
+  const identical = target?.id === noteId && page === index && fromAnchor===anchor;
   function row(ref: PageRef, remove?: () => void) {
     const n = library.books.get(ref.noteId);
+    const point=ref.anchor&&positions(ref.noteId,ref.page).find(p=>p.key===ref.anchor);
+    const here=ref.fromAnchor&&origin.find(p=>p.key===ref.fromAnchor);
     return (
-      <li key={JSON.stringify([ref.noteId, ref.page])}>
+      <li key={JSON.stringify([ref.noteId, ref.page,ref.fromAnchor,ref.anchor])}>
         {hasStudyPage(n, ref.page) ? (
-          <button className="ks-ref-jump" onClick={() => open(n, ref.page)}>
+          <button className="ks-ref-jump" onClick={() => open(n, ref.page,ref.anchor)}>
             <ArrowUpRight />
             <span>
               <strong>{n.id === noteId ? "本篇" : n.document.title}</strong>
@@ -82,6 +107,8 @@ export function LinkPanel({
                 {n.document.section} ·{" "}
                 {pageName(n.id === noteId ? doc : n.document, ref.page)}
               </small>
+              {here&&<small>本页 · {here.label}</small>}
+              {ref.anchor&&<small>{point?"前往 · "+point.label:"原段落已变化，将打开所在页"}</small>}
             </span>
           </button>
         ) : (
@@ -119,6 +146,7 @@ export function LinkPanel({
                 onChange={(e) => {
                   find(e.target.value);
                   choose("");
+                  to("");
                   select(-1);
                 }}
               />
@@ -130,6 +158,7 @@ export function LinkPanel({
                   value={target.id}
                   onChange={(e) => {
                     choose(e.target.value);
+                    to("");
                     select(-1);
                   }}
                 >
@@ -140,11 +169,10 @@ export function LinkPanel({
                     </option>
                   ))}
                 </select>
-                <div className="ks-target">
-                  <select
+                <select
                     aria-label="目标页面"
                     value={page}
-                    onChange={(e) => select(Number(e.target.value))}
+                    onChange={(e) => {to("");select(Number(e.target.value))}}
                   >
                     <option value={-1}>核心笔记</option>
                     {target.document.pages.map((_, i) => (
@@ -152,7 +180,24 @@ export function LinkPanel({
                         {pageName(target.document, i)}
                       </option>
                     ))}
-                  </select>
+                </select>
+                <div className="no-anchors">
+                  <label>本页位置<select aria-label="本页位置" value={fromAnchor??""} onChange={e=>from(e.target.value)}>
+                    <option value="">整页</option>
+                    {origin.map((p,i)=><option key={p.key} value={p.key}>{i+1} · {p.label}</option>)}
+                  </select></label>
+                  <label>目标位置<select aria-label="目标位置" value={anchor??""} onChange={e=>to(e.target.value)}>
+                    <option value="">整页</option>
+                    {destination.map((p,i)=><option key={p.key} value={p.key}>{i+1} · {p.label}</option>)}
+                  </select></label>
+                </div>
+                <div className="ks-target">
+                  <small className="ks-ref-preview">
+                    {destination.find(p=>p.key===anchor)?.label??(page < 0
+                      ? target.text
+                      : target.document.pages[page].answer
+                    ).slice(0, 120)}
+                  </small>
                   <button
                     className="primary"
                     disabled={identical || duplicate}
@@ -162,12 +207,6 @@ export function LinkPanel({
                     {identical ? "当前页" : duplicate ? "已引用" : "添加引用"}
                   </button>
                 </div>
-                <small className="ks-ref-preview">
-                  {(page < 0
-                    ? target.text
-                    : target.document.pages[page].answer
-                  ).slice(0, 120)}
-                </small>
               </>
             ) : (
               <small role="status">没有匹配的笔记，试试其他关键词。</small>

@@ -1,7 +1,7 @@
 import { localOnly } from "./excerpts.ts";
 import type { Entry } from "./model";
 import { encodeNote, decodeNote, maxNoteBytes } from "./noteFormat.ts";
-import { validLinks } from "./noteLinks.ts";
+import { linkFields, validLinks } from "./noteLinks.ts";
 import { readableNote } from "./noteTree.ts";
 
 export type Target = { repo: string; repoId: string; branch: string };
@@ -38,7 +38,7 @@ export function encodeSync(id: string, note?: Entry, scope?: "encrypted") {
   if (note.kind !== "知识笔记" || note.id !== id || !checkDay(note.day))
     throw Error("请核对笔记类型、日期与编号。");
   const links = validLinks(readableNote(note).document)
-    .map(({ from, noteId, page }) => ({ from, noteId, page }));
+    .map(linkFields);
   if (links.some((l) => !validId(l.noteId))) throw Error("笔记引用编号无效。");
   const raw = JSON.stringify({
     ...JSON.parse(encodeNote(note)),
@@ -67,7 +67,7 @@ export function decodeSync(id: string, raw: string, local?: Entry, scope?: "encr
   const links = validLinks({ ...doc, links: s.links });
   if (links.length !== s.links.length || links.some((l) => !validId(l.noteId)))
     throw Error(invalid);
-  doc.links = links.map(({ from, noteId, page }) => ({ from, noteId, page }));
+  doc.links = links.map(linkFields);
   // Local navigation references must never be supplied by the repository.
   if (local?.source) entry.source = local.source;
   if (local?.document) {

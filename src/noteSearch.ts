@@ -1,6 +1,7 @@
 import type { Entry } from "./model";
 import { tagKey, normalizeTags } from "./answerKnowledge.ts";
 import { matchingNotePages } from "./studyPages.ts";
+import {plainProse} from "./noteProse.ts";
 
 export function noteTags(note: Entry): string[] {
   const doc = note.document;
@@ -101,4 +102,19 @@ export function* noteMatches(
   }
   if (q.text) yield* pages;
   else if (!preferred.length) yield -1;
+}
+
+export function searchPreview(note:Entry,q:Query){
+  if(!q.text)return;
+  const index=noteMatches(note,q).next().value;
+  if(typeof index!=="number")return;
+  const d=note.document,p=d?.pages[index];
+  const fields=p?[p.question,p.answer,p.excerpt?.comment,p.excerpt?.source]:
+    [note.text,note.question,d?.title,d?.section,...(d?.points??[]),...(d?.board?.cards.map(c=>c.text)??[])];
+  for(const value of fields){
+    if(!value)continue;
+    const plain=plainProse(value).replace(/\s+/g," ");
+    const at=plain.toLowerCase().indexOf(q.text.toLowerCase());
+    if(at>=0)return plain.slice(Math.max(0,at-75),at+q.text.length+135);
+  }
 }

@@ -131,6 +131,15 @@ function StablePre({node,children}:import("react-markdown").ExtraProps & {childr
   );
 }
 
+function paragraphOffsets(){
+  return (tree:import("hast").Root)=>{
+    for(const node of tree.children){
+      if(node.type!=="element"||node.position?.start.offset===undefined)continue;
+      if(/^(p|h[1-6]|blockquote|ul|ol)$/.test(node.tagName))
+        node.properties.dataNoteOffset=node.position.start.offset;
+    }
+  };
+}
 export const StudyContent = memo(function StudyContent({
   text,
   assets,
@@ -146,7 +155,7 @@ export const StudyContent = memo(function StudyContent({
   return (
     <Pictures.Provider value={assets}><SegmentChange.Provider value={save?(run,next)=>save(replaceRun(text,rendered,run,next)):undefined}>
     <Markdown
-      rehypePlugins={save?[writableRuns]:[]}
+      rehypePlugins={save?[paragraphOffsets,writableRuns]:[paragraphOffsets]}
       remarkPlugins={excerpt ? [gfm, math, markExcerpts, noteStyles] : cite ? [gfm, math, markCitations] : [gfm, math, noteStyles]}
       components={{
         span: EditableSpan,

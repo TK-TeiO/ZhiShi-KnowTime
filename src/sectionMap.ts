@@ -7,6 +7,8 @@ import type { Box, XY } from "./noteBoard";
 
 // Store only adjustments in the local library. A map never owns a copy of a note.
 export type SectionLayout = {
+  down?:boolean;
+  otherMoved?:Record<string,XY>;
   moved?: Record<string, XY>;
   ai?: import("./mapAI").Relation[];
   expanded?: string[];
@@ -118,16 +120,28 @@ export function toggleLink(g:Graph,s:SectionLayout,a:string,b:string):SectionLay
   return {...s,added,hidden:[...hidden]};
 }
 
+export function rotateMap(layout:SectionLayout):SectionLayout{
+  return {...layout,down:!layout.down,moved:layout.otherMoved??{},otherMoved:layout.moved};
+}
 export function arrangeMap(g:Graph,layout:SectionLayout,heights:Record<string,number>){
   const expanded=new Set(layout.expanded);
   const boxes=new Map<string,MapNode>();
-  let y=0;
-  function place(n:Branch):MapNode{
+  let y=0,left=0;
+  function place(n:Branch,level:number):MapNode{
     const open=n.note&&expanded.has(n.id);
     const w=n.note?(open?660:302):n.depth?180:192;
     const h=n.note?(open?heights[n.id]||245:146):n.depth?58:76;
     const x=n.depth*264;
-    const kids=n.children.map(place);
+    const kids=n.children.map(child=>place(child,level+h+76));
+    if(layout.down){
+      const center=(c:Box)=>c.x+c.w/2;
+      const across=kids.length?(center(kids[0])+center(kids[kids.length-1])-w)/2:left;
+      if(!kids.length)left+=w+40;
+      else if(n.depth)left+=24;
+      const node={...n,x:across,y:level,w,h};
+      boxes.set(n.id,node);
+      return node;
+    }
     const middle=(c:Box)=>c.y+c.h/2;
     const top=kids.length?(middle(kids[0])+middle(kids[kids.length-1])-h)/2:y;
     if(!kids.length)y+=h+28;
@@ -136,7 +150,7 @@ export function arrangeMap(g:Graph,layout:SectionLayout,heights:Record<string,nu
     boxes.set(n.id,node);
     return node;
   }
-  place(g.root);
+  place(g.root,0);
   // Keep user positions fixed when new notes arrive. Make room for the actual
   // height of an open card without overwriting the saved compact positions.
   const pinned:MapNode[]=[],free:MapNode[]=[];
