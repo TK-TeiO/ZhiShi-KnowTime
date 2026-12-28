@@ -32,13 +32,13 @@ import {
 } from "lucide-react";
 import { native, uid, type Entry } from "./model";
 import { DemoDeck, NoteEditor } from "./NoteBlocks";
-import { usedAssets, type Assets } from "./richBlocks";
+import { emptyGrid, gridSource, pasteGrid, usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
 import { exportNotebookFile } from "./NoteFiles";
 import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
 import { NoteTextTools } from "./NoteTextTools";
 import { cleanPaste } from "./replaceRun";
-import { NoteFlow } from "./NoteFlow";
+import { NoteFlow, QuestionPair } from "./NoteFlow";
 import { packLayout, type Layout } from "./noteLayout";
 import { pageCells } from "./noteFormat";
 import { noteMatches } from "./noteSearch";
@@ -913,63 +913,66 @@ function ReaderView({
                   </span>
                 )}
               </small>
-              {editing ? (
-                <textarea
-                  className="ks-question"
-                  aria-label="原题"
-                  value={page.question}
-                  onChange={(e) => update(e.target.value, "question")}
-                />
-              ) : (
-                <h2><QuestionText index={index} value={page.question}/></h2>
-              )}
-              {metadata}
-              {page.excerpt && <ExcerptInfo key={index} page={page}/>}
-              {page.picture && (
-                <>
-                  <label className="ks-picture">
-                    <input
-                      type="checkbox"
-                      checked={!hidden.includes(index)}
-                      onChange={() => togglePicture(index)}
-                    />
-                    保留这张原图
-                  </label>
-                  {!hidden.includes(index) && (
-                    <button
-                      className={large ? "ks-image large" : "ks-image"}
-                      title={large ? "缩小" : "查看原图"}
-                      onClick={() => zoom(!large)}
-                    >
-                      <img src={page.picture} alt="题目截图" />
-                    </button>
-                  )}
-                </>
-              )}
-              {page.missing && (
-                <p className="ks-muted">{page.excerpt ? "待补图" : "这次提问附过图片，原图已不可用。"}</p>
-              )}
-              {editing ? (
-                <NoteEditor
-                  {...imageProps}
-                  key={index}
-                  label="解答"
-                  value={page.answer}
-                  layout={page.layout}
-                  change={(value, layout) => update(value, "answer", layout)}
-                />
-              ) : (
-                <div className="nb-markdown">
-                  {panel !== "demos" && (
-                    <NoteFlow part={index}
-                      layout={page.layout}
-                      key={index}
-                      text={page.answer}
-                      assets={assets}
-                    />
-                  )}
-                </div>
-              )}
+              <QuestionPair index={index} question={<>
+                {editing ? (
+                  <textarea
+                    className="ks-question"
+                    aria-label="原题"
+                    value={page.question}
+                    onChange={(e) => update(e.target.value, "question")}
+                  />
+                ) : (
+                  <h2><QuestionText index={index} value={page.question}/></h2>
+                )}
+                {metadata}
+                {page.excerpt && <ExcerptInfo key={index} page={page}/>}
+                {page.picture && (
+                  <>
+                    <label className="ks-picture">
+                      <input
+                        type="checkbox"
+                        checked={!hidden.includes(index)}
+                        onChange={() => togglePicture(index)}
+                      />
+                      保留这张原图
+                    </label>
+                    {!hidden.includes(index) && (
+                      <button
+                        className={large ? "ks-image large" : "ks-image"}
+                        title={large ? "缩小" : "查看原图"}
+                        onClick={() => zoom(!large)}
+                      >
+                        <img src={page.picture} alt="题目截图" />
+                      </button>
+                    )}
+                  </>
+                )}
+                {page.missing && (
+                  <p className="ks-muted">{page.excerpt ? "待补图" : "这次提问附过图片，原图已不可用。"}</p>
+                )}
+              </>}>
+                {editing ? (
+                  <NoteEditor
+                    {...imageProps}
+                    key={index}
+                    label="解答"
+                    value={page.answer}
+                    layout={page.layout}
+                    change={(value, layout) => update(value, "answer", layout)}
+                  />
+                ) : (
+                  <div className="nb-markdown">
+                    {panel !== "demos" && (
+                      <NoteFlow part={index}
+                        layout={page.layout}
+                        key={index}
+                        text={page.answer}
+                        assets={assets}
+                      />
+                    )}
+                  </div>
+                )}
+              </QuestionPair>
             </>
           ) : (
             <>
@@ -1060,6 +1063,15 @@ function ReaderView({
                       value={text} onFocus={()=>writeBody(true)} onBlur={()=>writeBody(false)}
                       onPaste={e=>{
                         const plain=e.clipboardData.getData("text/plain");
+                        if(!text.trim()&&plain.includes("\t")){
+                          const grid=pasteGrid(emptyGrid(1,1),0,0,plain);
+                          if(grid){
+                            e.preventDefault();
+                            e.currentTarget.blur();
+                            direct.put(-1,gridSource(grid));
+                            return;
+                          }
+                        }
                         if(plain){e.preventDefault();document.execCommand("insertText",false,cleanPaste(plain))}
                       }}
                       onKeyDown={e=>{if(!e.nativeEvent.isComposing&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}

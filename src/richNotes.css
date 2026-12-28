@@ -194,6 +194,17 @@
   border-radius: 9px;
 }
 /* 表格的表头、单元格边线和边距沿用同一套样式。 */
+.ns-edit select {width:auto;max-width:100%;font-size:13px;padding:5px 9px}
+.ks-reader .ks-paper .kn-editor[data-mixed="true"] .ns-edit textarea {
+  font: 14px/1.65 Consolas, monospace;
+  min-height: 120px;
+  tab-size: 2;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  padding: 10px 13px;
+  border-radius: 8px;
+}
+.ns-edit textarea[wrap=off] {white-space: pre; overflow-wrap: normal}
 .nt-grid {
   min-width: 0;
 }
@@ -234,6 +245,10 @@
 }
 .nt-scroll [data-active="true"] {
   background: var(--mint);
+}
+.nt-scroll :is(td, th)[data-range] {
+  background: color-mix(in srgb, var(--green) 15%,var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--green) 50%,transparent);
 }
 .nt-scroll :is(td, th):focus-within {
   background: var(--surface);
@@ -491,8 +506,61 @@
   object-fit: contain;
   margin: auto;
 }
+.ni-window {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  margin: auto;
+}
+.ni-photo .ni-window img {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-width: none;
+  max-height: none;
+  height: auto;
+  margin: 0;
+}
+.nc-dialog {
+  width: min(740px,94vw);
+  max-height: 94dvh;
+  padding: 17px 20px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: 0 18px 54px #0a14263b;
+}
+.nc-dialog::backdrop {background: #0b172da8}
+.nc-dialog :is(header,footer) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nc-dialog header {font-size:16px;font-weight:650}
+.nc-dialog output {margin-left:auto;font-size:12px;color:var(--muted)}
+.nc-dialog p {margin:10px 0;font-size:13px;color:var(--muted)}
+.nc-dialog footer button {font-size:13px;padding:8px 13px;gap:5px}
+.nc-dialog .spacer {flex:1}
+.nc-area {
+  display:grid;
+  place-items:center;
+  padding:14px;
+  border-radius:10px;
+  background:#182231;
+}
+.nc-image {position:relative;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden}
+.nc-image img {display:block;max-height:54dvh;max-width:100%;pointer-events:none}
+.nc-box {
+  position:absolute;
+  cursor:move;
+  box-shadow:0 0 0 100vmax #061225a1, inset 0 0 0 2px white;
+  background:linear-gradient(to right, transparent 33%, #ffffff96 33%, #ffffff96 calc(33% + 1px),transparent calc(33% + 1px),transparent 67%, #ffffff96 67%, #ffffff96 calc(67% + 1px),transparent calc(67% + 1px)),
+             linear-gradient(to bottom, transparent 33%, #ffffff96 33%, #ffffff96 calc(33% + 1px),transparent calc(33% + 1px),transparent 67%, #ffffff96 67%, #ffffff96 calc(67% + 1px),transparent calc(67% + 1px));
+}
+.nc-box i {position:absolute;width:16px;height:16px;border:2px solid white;background:var(--green);border-radius:4px}
+.nc-box [data-corner=nw] {left:0;top:0;cursor:nwse-resize}
+.nc-box [data-corner=ne] {right:0;top:0;cursor:nesw-resize}
+.nc-box [data-corner=sw] {left:0;bottom:0;cursor:nesw-resize}
+.nc-box [data-corner=se] {right:0;bottom:0;cursor:nwse-resize}
 .ni-zoom button {
   position: absolute;
+  z-index: 1;
   right: 15px;
   top: 14px;
   padding: 7px;

@@ -3,6 +3,7 @@ import { BookOpen, ChevronRight, Clipboard, Eye, X } from "lucide-react";
 import { FrameReplay } from "./FrameReplay";
 import { QuestionText } from "./LiveText";
 import { NoteFlow } from "./NoteFlow";
+import { parseBody } from "./noteFormat";
 import type { StudyDocument, StudyPage } from "./studyPages";
 
 export function ExcerptInfo({page}: {page: StudyPage}) {
@@ -11,7 +12,8 @@ export function ExcerptInfo({page}: {page: StudyPage}) {
   if (!info) return null;
   return <div className="ex-credit">
     <span>{info.role} · {info.source}</span>
-    {info.role === "演示" && info.source !== "内置问答" && <span>静态摘录 · 仅原页可操作</span>}
+    {info.role === "演示" && info.source !== "内置问答" && !parseBody(page.answer).clips.length &&
+      <span>{page.picture?"离线仅显示截图":"静态摘录"} · 互动操作请回到原页</span>}
     {info.url && <>
       <button title={info.url} onClick={() => navigator.clipboard.writeText(info.url!)
         .then(() => set("已复制")).catch(() => set("请手动复制"))}><Clipboard/>{copied || "复制来源地址"}</button>

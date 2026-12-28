@@ -6,9 +6,11 @@ import {
   Maximize2,
   ImageOff,
   MoveHorizontal,
+  Crop,
   X,
 } from "lucide-react";
 import type { Photo } from "./richBlocks";
+import { PhotoCrop, PhotoView } from "./PhotoCrop";
 
 // 只解码本机位图，统一重新编码 PNG。原路径、相机信息与远程地址都不进入笔记。
 export async function localImage(file: File) {
@@ -53,6 +55,7 @@ export function NoteImage({ photo, src, change, blur }: Props) {
   const frame = useRef<HTMLDivElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const [wide, zoom] = useState(false);
+  const [cropping, crop] = useState(false);
   useLayoutEffect(() => {
     if (wide) dialog.current?.showModal();
   }, [wide]);
@@ -169,6 +172,9 @@ export function NoteImage({ photo, src, change, blur }: Props) {
             <output>{width}%</output>
           </label>
           <span className="spacer" />
+          <button disabled={missing} onClick={()=>crop(true)} title="调整显示范围，保留完整原图">
+            <Crop/>{photo.crop?"重新裁剪":"裁剪"}
+          </button>
           <button
             onClick={() => change({ ...photo, position: 50, width: 100 })}
           >
@@ -196,13 +202,7 @@ export function NoteImage({ photo, src, change, blur }: Props) {
               title="放大图片"
               onClick={() => zoom(true)}
             >
-              <img
-                loading="lazy"
-                draggable={false}
-                src={src}
-                alt={alt || caption || "笔记图片"}
-                onError={() => fail(true)}
-              />
+              <PhotoView src={src} crop={photo.crop} alt={alt || caption || "笔记图片"} onError={()=>fail(true)}/>
               <Maximize2 />
             </button>
             {change && (
@@ -238,6 +238,8 @@ export function NoteImage({ photo, src, change, blur }: Props) {
       ) : (
         caption && <figcaption>{caption}</figcaption>
       )}
+      {!missing && change && cropping && <PhotoCrop src={src} initial={photo.crop}
+        close={()=>crop(false)} apply={region=>{crop(false);change({...photo,crop:region})}}/>}
       {!missing && wide && (
         <dialog
           onClose={() => zoom(false)}
@@ -256,7 +258,7 @@ export function NoteImage({ photo, src, change, blur }: Props) {
           >
             <X />
           </button>
-          <img src={src} alt={alt || caption || "笔记图片"} loading="lazy" />
+          <PhotoView src={src} crop={photo.crop} alt={alt || caption || "笔记图片"} large/>
           {caption && <p>{caption}</p>}
         </dialog>
       )}

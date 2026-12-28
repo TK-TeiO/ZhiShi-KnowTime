@@ -4033,3 +4033,104 @@ test("新版画布 v5 往返保留组合、锁定和段落定位，旧稿无新�
   entry.document.board=canvasSample();
   assert.deepEqual(decodeNote(encodeNote(entry),entry.day).document.board,entry.document.board);
 });
+
+import {cropBetween,moveCrop,gridText,fillGrid} from "./src/richBlocks.ts";
+import {laneWidths} from "./src/noteLayout.ts";
+import {readSnippet,snippetSource,indentSnippet,putTemplate,texTemplates} from "./src/noteSnippets.ts";
+import {offlineHint} from "./src/programFormat.ts";
+
+test("裁剪支持反向框选、边界限制，拒绝越界与无效字段",()=>{
+  const crop=cropBetween(860,710,120,10);
+  assert.deepEqual(crop,{x:120,y:10,w:740,h:700});
+  assert.deepEqual(moveCrop(crop,600,-300),{x:260,y:0,w:740,h:700});
+  assert.deepEqual(cropBetween(1100,1200,999,999),{x:990,y:990,w:10,h:10});
+  const photo={id:"00000000-0000-4000-8000-000000000008",position:50,width:70,caption:"图",alt:"",crop};
+  assert.deepEqual(readPhoto(photoBlock(photo)),photo);
+  for(const invalid of [null,"x",{...crop,x:-1},{...crop,w:900},{...crop,y:.5},{...crop,h:1}]){
+    assert.equal(readPhoto(photoBlock({...photo,crop:invalid})),undefined);
+  }
+});
+
+test("同一资源的两幅图可独立裁剪，便携文件保留各自范围和唯一原图",()=>{
+  const id="00000000-0000-4000-8000-000000000009";
+  const png="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  const p={id,position:0,width:100,caption:"插图",alt:""};
+  const text=photoBlock(p)+"\n\n"+photoBlock({...p,crop:cropBetween(10,100,910,600)});
+  const raw=encodeNote({id:"img",kind:"知识笔记",day:"2025-05-20",text,
+    document:{version:1,title:"样本",section:"练习",pages:[],assets:{[id]:png}}});
+  assert.deepEqual(JSON.parse(raw).assets,{[id]:png});
+  assert.equal(decodeNote(raw,"2025-05-20").text,text);
+});
+
+test("区域复制保留双引号与空格子，偏移粘贴扩展原表并保留列对齐",()=>{
+  const grid=pasteGrid(emptyGrid(2,2),0,0,'甲\t乙\t丙\n一\t"二""号"\t\n四\t五\t六');
+  grid.align[1]="right";
+  const range={top:1,left:1,bottom:2,right:2};
+  const text=gridText(grid,range);
+  assert.equal(text,'"二""号"\t\n五\t六');
+  const next=pasteGrid(grid,2,2,text);
+  assert.deepEqual(next.rows[2],["四","五",'二"号',""]);
+  assert.deepEqual(next.rows[3],["","","五","六"]);
+  assert.equal(next.align[1],"right");
+  assert.deepEqual(readGrid(gridSource(next)),next);
+  assert.equal(pasteGrid(grid,1,1,'"\t换\n行"').rows[1][1]," 换 行");
+  assert.equal(grid.rows[2][2],"六");
+});
+
+test("批量填充与清空只影响区域，超限粘贴不改原表",()=>{
+  const grid=pasteGrid(emptyGrid(1,1),0,0,"A\tB\nC\tD");
+  const r={top:0,left:1,bottom:1,right:1};
+  assert.deepEqual(fillGrid(grid,r,"").rows,[["A",""],["C",""]]);
+  assert.deepEqual(fillGrid(grid,r,"新").rows,[["A","新"],["C","新"]]);
+  assert.equal(fillGrid(grid,r,"甲".repeat(250001)),undefined);
+  assert.equal(pasteGrid(grid,0,0,"|".repeat(260000)),undefined);
+  assert.equal(pasteGrid(grid,1,-1,"1"),undefined);
+  assert.deepEqual(grid.rows,[["A","B"],["C","D"]]);
+});
+
+test("公式模板可嵌套选区并选中新槽位，全部模板可排版",async()=>{
+  const katex=(await import("katex")).default;
+  for(const [,pattern] of texTemplates){
+    const t=putTemplate("",0,0,pattern);
+    assert(t.value.slice(t.start,t.end).length>0);
+    assert(!t.value.includes("#"));
+    assert.doesNotThrow(()=>katex.renderToString(t.value,{displayMode:true,throwOnError:true,trust:false}));
+  }
+  const wrapped=putTemplate("y=a+b",2,5,texTemplates[1][1]);
+  assert.deepEqual(wrapped,{value:"y=\\sqrt{a+b}",start:8,end:11});
+});
+
+test("普通代码内的围栏、首尾空行及缩进完整保留，演示/图片不作为代码编辑",()=>{
+  const body="\n~~~\n~~~zhishi-app\n例子\n~~~~\n";
+  const source=snippetSource({language:"python",body});
+  assert.deepEqual(readSnippet(source),{language:"python",body});
+  assert.equal(parseBody(source).clips.length,0);
+  assert.deepEqual(readSnippet("\x60\x60\x60js\na+b\n\x60\x60\x60"),{language:"js",body:"a+b"});
+  for(const input of ["~~~zhishi-app\n源码\n~~~","~~~zhishi-image\n{}\n~~~","~~~math\nx\n~~~",
+    "~~~python\nx","~~~js\na\n~~~\nb\n~~~","~~~js title\nx\n~~~"])assert.equal(readSnippet(input),undefined);
+});
+
+test("代码缩进按整行操作，选区结尾是换行时保留下一行",()=>{
+  const a=indentSnippet("a\nb\nc",0,4,false);
+  assert.deepEqual(a,{body:"  a\n  b\nc",from:2,to:8});
+  assert.deepEqual(indentSnippet(a.body,a.from,a.to,true),{body:"a\nb\nc",from:0,to:4});
+  assert.equal(indentSnippet("\na",0,0,false).body,"  \na");
+});
+
+test("加栏保留原比例，合并后权重归一并符合布局约束",()=>{
+  const widths=laneWidths([.7,1.3],1);
+  assert.deepEqual(widths,[.7,1,1.3]);
+  assert.deepEqual(laneWidths(widths,1,true),[.7,1.3]);
+  const merged=laneWidths([.42,.42,2.16],1,true);
+  assert(merged.every(w=>w>=.42));
+  assert(Math.abs(merged[0]+merged[1]-2)<1e-6);
+  assert.deepEqual(resizePair([.25,.25],0,2),[.25,.25]);
+});
+
+test("离线提示区分内嵌资源、外部依赖和联网接口，不在提示中回显地址",()=>{
+  assert.equal(offlineHint('<img src="data:image/png;base64,AA==">'),"");
+  const hint=offlineHint('<script src="lib.js"></script><script>fetch("https://example.org/")</script>');
+  assert.match(hint,/外部资源、联网接口/);
+  assert(!hint.includes("example.org"));
+  assert.match(offlineHint('<script type="module"></script>'),/模块加载/);
+});

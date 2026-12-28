@@ -11,6 +11,8 @@ import {
   maxRows,
   maxCols,
   pasteGrid,
+  gridText,
+  fillGrid,
   type Grid,
   type CellAlignment,
 } from "./richBlocks";
@@ -25,20 +27,33 @@ type EditProps = {
 export function TableEditor({ grid, update, blur }: EditProps) {
   const box = useRef<HTMLDivElement>(null);
   const [focus, setFocus] = useState([0, 0]);
+  const [end,extend]=useState<number[]>();
   const count = grid.rows.length,
     cols = grid.align.length;
   const row = Math.min(focus[0], count - 1),
     col = Math.min(focus[1], cols - 1);
+  const lastRow=Math.min(end?.[0]??row,count-1),lastCol=Math.min(end?.[1]??col,cols-1);
+  const range={top:Math.min(row,lastRow),left:Math.min(col,lastCol),
+    bottom:Math.max(row,lastRow),right:Math.max(col,lastCol)};
+  const multi=lastRow!==row||lastCol!==col;
   const target = (r: number, c: number) =>
     box.current?.querySelector<HTMLTextAreaElement>(
       '[data-cell="' + r + "-" + c + '"]',
     );
   function go(r: number, c: number) {
+    extend(undefined);
     requestAnimationFrame(() => {
       const el = target(r, c);
       el?.focus();
       el?.select();
     });
+  }
+  function clearRange(){
+    const next=fillGrid(grid,range,"");
+    if(!next)return;
+    target(row,col)?.blur();
+    update(next);
+    go(range.top,range.left);
   }
   function resize(axis: "row" | "col", remove = false) {
     const rows = grid.rows.map((a) => a.slice()),
@@ -79,6 +94,15 @@ export function TableEditor({ grid, update, blur }: EditProps) {
       <Tag
         key={j}
         data-active={i === row && j === col}
+        data-range={multi&&i>=range.top&&i<=range.bottom&&j>=range.left&&j<=range.right||undefined}
+        onPointerDown={e=>{
+          if(e.button!==0)return;
+          if(e.shiftKey){
+            e.preventDefault();
+            target(row,col)?.focus({preventScroll:true});
+            extend([i,j]);
+          }else extend(undefined);
+        }}
         style={{ textAlign: grid.align[j] ?? "left" }}
       >
         {/\$[^$]+\$|\*\*[^*]+\*\*|\\\(.+?\\\)/.test(value) &&
@@ -96,9 +120,15 @@ export function TableEditor({ grid, update, blur }: EditProps) {
           value={value}
           placeholder={i ? "" : "列 " + (j + 1)}
           style={{ textAlign: grid.align[j] ?? "left" }}
-          onFocus={() => setFocus([i, j])}
+          onFocus={() => {setFocus([i,j]);extend(undefined)}}
+          onCopy={e=>{
+            if(!multi)return;
+            e.preventDefault();
+            e.clipboardData.setData("text/plain",gridText(grid,range));
+          }}
           onBlur={blur}
           onChange={(e) => {
+            extend(undefined);
             const rows = grid.rows.slice();
             rows[i] = rows[i].slice();
             rows[i][j] = e.target.value.replace(/[\t\r\n]/g, " ");
@@ -106,22 +136,36 @@ export function TableEditor({ grid, update, blur }: EditProps) {
           }}
           onPaste={(e) => {
             const plain = e.clipboardData.getData("text/plain");
-            if (!/[\t\r\n]/.test(plain)) return;
+            if (!plain||(!multi&&!/[\t\r\n]/.test(plain))) return;
             e.preventDefault();
             e.stopPropagation();
-            const next = pasteGrid(grid, i, j, plain);
+            const value=plain.replace(/\r?\n$/,"");
+            const next = multi&&!/[\t\r\n]/.test(value)?fillGrid(grid,range,value)
+              :pasteGrid(grid, range.top, range.left, plain);
             if (!next)
               return inform(
                 "无法粘贴这片区域",
-                "请检查数据格式，每张表格最多 200 行、32 列。原表格保持不变。",
+                "请检查数据格式，每张表格最多 200 行、32 列，含格式最多 50 万字符。原表格保持不变。",
               );
+            e.currentTarget.blur();
             update(next);
-            go(i, j);
+            go(range.top,range.left);
           }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.altKey || e.metaKey || e.ctrlKey)
               return;
             const key = e.key;
+            if(e.shiftKey&&key.startsWith("Arrow")){
+              e.preventDefault();
+              const r=Math.max(0,Math.min(count-1,lastRow+(key==="ArrowUp"?-1:key==="ArrowDown"?1:0)));
+              const c=Math.max(0,Math.min(cols-1,lastCol+(key==="ArrowLeft"?-1:key==="ArrowRight"?1:0)));
+              extend([r,c]);
+              target(r,c)?.scrollIntoView({block:"nearest",inline:"nearest"});
+              return;
+            }
+            if(multi&&key==="Delete"){e.preventDefault();clearRange();return}
+            if(multi&&key==="Escape"){e.preventDefault();e.stopPropagation();extend(undefined);return}
+            if(multi)extend(undefined);
             if (
               key === "Tab" &&
               !e.shiftKey &&
@@ -223,7 +267,9 @@ export function TableEditor({ grid, update, blur }: EditProps) {
           </tbody>
         </table>
       </div>
-      <small>Tab 切换单元格，Enter 向下。可直接粘贴多行多列。</small>
+      <small role="status">{multi?
+        "已选 "+(range.bottom-range.top+1)+" 行 × "+(range.right-range.left+1)+" 列 · Ctrl+C 复制，粘贴单值填满，Delete 清空，Esc 取消":
+        "Shift 点选或按 Shift + 方向键多选。可直接粘贴多行多列，Tab 换格，Enter 向下。"}</small>
     </div>
   );
 }

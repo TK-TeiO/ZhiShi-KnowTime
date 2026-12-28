@@ -31,7 +31,7 @@ export function FrameReplay({ frames, jump }: { frames: Frame[]; jump: (i: numbe
   const view = <div className="ef-view">
     <div className="ef-head">
       <Film/><strong>画面回放</strong>
-      <small>截图 · {pos + 1} / {frames.length}</small>
+      <small title="离线回放已保存的截图，互动操作请回到原页">截图回放 · {pos + 1} / {frames.length}</small>
       {large ? <button aria-label="关闭放大" onClick={() => dialog.current?.close()}><X/></button>
         : <button aria-label="放大画面" onClick={() => enlarge(true)}><Maximize2/></button>}
     </div>

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useRef } from "react";
+import { putTemplate, texTemplates } from "./noteSnippets";
 const Formula = lazy(() => import("./Formula"));
 
 export function Equation({
@@ -14,15 +15,6 @@ export function Equation({
     </Suspense>
   );
 }
-const templates = [
-  ["分数", "\\frac{a}{b}"],
-  ["根号", "\\sqrt{x}"],
-  ["上标", "x^{2}"],
-  ["下标", "x_{i}"],
-  ["求和", "\\sum_{i=1}^{n} i"],
-  ["积分", "\\int_{a}^{b} f(x)\\,dx"],
-  ["矩阵", "\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}"],
-];
 export function EquationInput({
   value,
   onChange,
@@ -35,24 +27,24 @@ export function EquationInput({
   const field = useRef<HTMLTextAreaElement>(null);
   function insert(t: string) {
     const el = field.current!;
-    const a = el.selectionStart;
-    onChange(value.slice(0, a) + t + value.slice(el.selectionEnd));
+    const next=putTemplate(value,el.selectionStart,el.selectionEnd,t);
+    onChange(next.value);
     requestAnimationFrame(() => {
       el.focus();
-      el.setSelectionRange(a + t.length, a + t.length);
+      el.setSelectionRange(next.start,next.end);
     });
   }
   return (
     <div className="nf-edit">
       <div className="nf-preview" aria-label="公式预览">
-        <Equation block tex={value} />
+        {value.trim()?<Equation block tex={value} />:<small>选一个模板开始，或选中已有表达式再套用模板。</small>}
       </div>
       <div className="nr-actions">
         <strong>LaTeX</strong>
-        {templates.map(([name, tex]) => (
+        {texTemplates.map(([name, tex]) => (
           <button
             key={name}
-            title={tex}
+            title={tex.replaceAll("#","")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => insert(tex)}
           >

@@ -1,3 +1,13 @@
+.ks-code .ns-hint, .program-card .ns-hint {
+  margin:0;
+  color:var(--ink);
+  background:color-mix(in srgb, #f6b348 14%, var(--surface));
+  border-inline-start:3px solid #e3a148;
+  padding:8px 12px;
+  font-size:13px;
+  line-height:1.6;
+  white-space:normal;
+}
 .ks-code {
   max-width: 100%;
   margin-block: 14px;

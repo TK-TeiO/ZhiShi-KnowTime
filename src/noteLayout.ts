@@ -87,8 +87,29 @@ export function unpackLayout(
 export function resizePair(widths: number[], index: number, change: number) {
   const next = widths.slice(),
     total = next[index] + next[index + 1];
-  const left = Math.min(total - 0.42, Math.max(0.42, next[index] + change));
+  const min=Math.min(.42,total/2);
+  const left = Math.min(total - min, Math.max(min, next[index] + change));
   next[index] = left;
   next[index + 1] = total - left;
   return next;
+}
+
+// Keep existing proportions when adding or removing a lane. The sum of
+// weights is the lane count, with a lower bound for each remaining lane.
+export function laneWidths(widths:number[],index:number,remove=false){
+  const next=widths.slice();
+  if(remove)next.splice(index,1);
+  const result=next.slice();
+  let free=next.length;
+  let remaining=next.reduce((s,w)=>s+w,0);
+  for(const i of next.map((_,i)=>i).sort((a,b)=>next[a]-next[b])){
+    if(next[i]*free/remaining>=.42)break;
+    result[i]=.42;
+    free-=.42;
+    remaining-=next[i];
+    next[i]=0;
+  }
+  for(let i=0;i<next.length;i++)if(next[i])result[i]=next[i]*free/remaining;
+  if(!remove)result.splice(index,0,1);
+  return result;
 }

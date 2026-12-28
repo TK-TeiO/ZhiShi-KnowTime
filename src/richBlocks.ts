@@ -161,6 +161,20 @@ export function gridSource(grid: Grid) {
   );
 }
 
+export type CellRange={top:number;left:number;bottom:number;right:number};
+export function gridText(grid:Grid,range:CellRange) {
+  const quote=(s:string)=>/["\t\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
+  return grid.rows.slice(range.top,range.bottom+1)
+    .map(row=>row.slice(range.left,range.right+1).map(quote).join("\t")).join("\n");
+}
+export function fillGrid(grid:Grid,range:CellRange,value:string):Grid|undefined {
+  const {top,left,bottom,right}=range;
+  if((bottom-top+1)*(right-left+1)*value.length>500000)return;
+  const rows=grid.rows.map((line,i)=>i<top||i>bottom?line:line.map((cell,j)=>j<left||j>right?cell:value));
+  const next={...grid,rows};
+  if(gridSource(next).length<=500000)return next;
+}
+
 // 电子表格复制的 TSV 可以包含 Excel 的双引号与引号内换行。单元格统一为一行。
 export function pasteGrid(
   grid: Grid,
@@ -168,7 +182,7 @@ export function pasteGrid(
   c: number,
   raw: string,
 ): Grid | undefined {
-  if (raw.length > 500000) return;
+  if (raw.length > 500000 || !Number.isInteger(r) || !Number.isInteger(c) || r<0 || c<0) return;
   const s = raw.replace(/\r\n?/g, "\n").replace(/\n$/, "");
   const lines: string[][] = [[]];
   let value = "",
@@ -186,7 +200,7 @@ export function pasteGrid(
       if (t === "\n") lines.push([]);
       if (lines.length + r > maxRows || lines.at(-1)!.length + c >= maxCols)
         return;
-    } else value += t === "\n" ? " " : t;
+    } else value += t === "\n" || t === "\t" ? " " : t;
   }
   if (quoted) return;
   lines.at(-1)!.push(value);
@@ -204,12 +218,27 @@ export function pasteGrid(
   lines.forEach((cells, i) =>
     next.rows[r + i].splice(c, cells.length, ...cells),
   );
-  return next;
+  if(gridSource(next).length<=500000)return next;
 }
 
 export type Assets = Record<string, string>;
+// Coordinates use thousandths of the original width and height. The same
+// asset may be used by multiple blocks, each with its own visible region.
+export type CropBox = {x:number;y:number;w:number;h:number};
+export const fullPhoto:CropBox={x:0,y:0,w:1000,h:1000};
+export function cropBetween(x:number,y:number,endX:number,endY:number):CropBox {
+  const edge=(n:number)=>Math.max(0,Math.min(1000,Math.round(n)));
+  const left=edge(Math.min(x,endX)),top=edge(Math.min(y,endY));
+  return {x:Math.min(990,left),y:Math.min(990,top),
+    w:Math.max(10,edge(Math.max(x,endX))-left),h:Math.max(10,edge(Math.max(y,endY))-top)};
+}
+export function moveCrop(box:CropBox,dx:number,dy:number):CropBox {
+  return {...box,x:Math.max(0,Math.min(1000-box.w,box.x+Math.round(dx))),
+    y:Math.max(0,Math.min(1000-box.h,box.y+Math.round(dy)))};
+}
 export type Photo = {
   id: string;
+  crop?: CropBox;
   width: number;
   position: number;
   caption: string;
@@ -223,7 +252,7 @@ export const photoBlock = (p: Photo) =>
 export function photoData(raw: string): Photo | undefined {
   if (raw.length > 4096) return;
   try {
-    const { id, width, position, caption, alt } = JSON.parse(raw);
+    const { id, width, position, caption, alt, crop } = JSON.parse(raw);
     if (
       assetId(id) &&
       Number.isInteger(width) &&
@@ -236,8 +265,16 @@ export function photoData(raw: string): Photo | undefined {
       caption.length <= 360 &&
       typeof alt === "string" &&
       alt.length <= 240
-    )
-      return { id, width, position, caption, alt };
+    ) {
+      const p:Photo={id,width,position,caption,alt};
+      if(crop!==undefined){
+        if(!crop||typeof crop!=="object")return;
+        const {x,y,w,h}=crop;
+        if(![x,y,w,h].every(Number.isInteger)||x<0||y<0||w<10||h<10||x+w>1000||y+h>1000)return;
+        p.crop={x,y,w,h};
+      }
+      return p;
+    }
   } catch {
     /* 未识别图片块保持源码 */
   }

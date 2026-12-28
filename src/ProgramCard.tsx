@@ -4,6 +4,7 @@ import { mirror } from "./programView";
 import { fitProgram } from "./programFit";
 import "./program.css";
 import { dependencies, libraries } from "./offlineLibraries.ts";
+import { offlineHint } from "./programFormat";
 import threeLicense from "../node_modules/three/LICENSE?raw";
 import chartLicense from "../node_modules/chart.js/LICENSE.md?raw";
 import colorLicense from "../node_modules/@kurkle/color/LICENSE.md?raw";
@@ -227,8 +228,7 @@ function Preview({
       )}
       {status === "error" && (
         <div role="status" className="program-message">
-          演示运行出错、超出资源限制或使用了暂不支持的功能。可以重新运行，或请
-          AI 简化演示。
+          演示运行失败。可点「查看源码」检查外部依赖，简化计算或改用本机组件后重试。
         </div>
       )}
       {status !== "error" && (
@@ -268,10 +268,12 @@ export function ProgramCard({ html }: { html: string }) {
   const [generation, restart] = useState(1);
   const [code, toggle] = useState(false);
   const bundled = dependencies(html);
+  const hint=offlineHint(html);
   const [scale, setScale] = useState(100);
   const [original, setOriginal] = useState(false);
   return (
     <div className="program-card" data-original={original && scale < 100}>
+      {hint&&<p className="ns-hint" data-search-ignore>{hint}</p>}
       {generation !== 0 ? (
         <Preview
           key={generation}

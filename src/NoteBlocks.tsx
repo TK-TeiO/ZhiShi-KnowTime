@@ -27,6 +27,8 @@ import {
 import { EquationInput } from "./Equation";
 import { NoteImage, localImage } from "./NoteImage";
 import { TableEditor } from "./TableEditor";
+import { SnippetEditor } from "./SnippetEditor";
+import { readSnippet, snippetSource, type Snippet } from "./noteSnippets";
 import { inform } from "./PromptHost";
 import {
   gridSource,
@@ -47,6 +49,7 @@ import { Divider, laneStyle, LaneJump } from "./NoteFlow";
 import {
   maxLanes,
   equalWidths,
+  laneWidths,
   unpackLayout,
   packLayout,
   type Layout,
@@ -137,6 +140,7 @@ type Piece = NoteBlock & {
   tex?: string;
   grid?: Grid;
   photo?: Photo;
+  code?: Snippet;
 };
 type Props = {
   value: string;
@@ -195,6 +199,8 @@ export function NoteEditor({
     if (b.kind !== "markdown") return base;
     const photo = readPhoto(source);
     if (photo) return { ...base, photo };
+    const code=readSnippet(source);
+    if(code)return {...base,code};
     const tex = displayTex(source);
     if (tex !== undefined) return { ...base, tex };
     const grid = readGrid(source);
@@ -306,7 +312,7 @@ export function NoteEditor({
     commit(
       pieces.map((p) => (p.lane >= n ? { ...p, lane: p.lane + 1 } : p)),
       undefined,
-      equalWidths(widths.length + 1),
+      laneWidths(widths,n),
     );
     choose(n);
     requestAnimationFrame(() =>
@@ -323,7 +329,7 @@ export function NoteEditor({
         p.lane >= n ? { ...p, lane: Math.max(0, p.lane - 1) } : p,
       ),
       undefined,
-      equalWidths(widths.length - 1),
+      laneWidths(widths,n,true),
     );
     choose(to);
   }
@@ -479,7 +485,7 @@ export function NoteEditor({
       if (
         e.defaultPrevented ||
         paper!.hidden ||
-        document.querySelector(".zs-prompt[open]")
+        document.querySelector(".zs-prompt[open], .nc-dialog[open]")
       )
         return;
       const dt = e.clipboardData;
@@ -489,7 +495,7 @@ export function NoteEditor({
       );
       const plain = dt.getData("text/plain");
       const field = e.target instanceof HTMLElement ? e.target : null;
-      if (field?.closest(".nt-grid") && plain.includes("\t")) return;
+      if (field?.closest(".nt-grid,.ns-edit,.nf-edit") && plain) return;
       if (
         field?.matches("[data-prose]") &&
         plain.includes("\t") &&
@@ -505,6 +511,8 @@ export function NoteEditor({
             return;
           }
         }
+        // Preserve over-limit text instead of importing an accompanying screenshot.
+        return;
       }
       if (images.length) {
         e.preventDefault();
@@ -556,7 +564,7 @@ export function NoteEditor({
     pieces.length > 1 ||
     pieces.some(
       (b) =>
-        b.kind === "interactive" || b.photo || b.grid || b.tex !== undefined,
+        b.kind === "interactive" || b.photo || b.grid || b.code || b.tex !== undefined,
     );
   const renderBlock = (b: Piece, i: number) => (
     <div
@@ -671,6 +679,9 @@ export function NoteEditor({
           }
           blur={blur}
         />
+      ) : b.code ? (
+        <SnippetEditor code={b.code} blur={blur}
+          change={(code,typing)=>replace(b,{code,source:snippetSource(code)},!!typing)}/>
       ) : b.tex !== undefined ? (
         <EquationInput
           value={b.tex}
@@ -737,7 +748,7 @@ export function NoteEditor({
         }
         if (e.altKey && e.code === "Equal") {
           e.preventDefault();
-          add(md(mathSource("\\frac{a}{b}")));
+          add(md(mathSource("")));
         }
       }}
     >
@@ -762,7 +773,7 @@ export function NoteEditor({
             <i />
             <button
               title="添加独立公式 (Alt+=)"
-              onClick={() => add(md(mathSource("\\frac{a}{b}")))}
+              onClick={() => add(md(mathSource("")))}
             >
               <Sigma />
               公式
@@ -816,7 +827,7 @@ export function NoteEditor({
             </button>
             <button
               title="添加代码块"
-              onClick={() => add(md("~~~\n代码\n~~~"))}
+              onClick={() => add(md(snippetSource({language:"",body:""})))}
             >
               <Code />
               代码
@@ -849,6 +860,18 @@ export function NoteEditor({
               <Columns2 />
               {multi ? "加栏" : "分栏"}
             </button>
+            {multi&&<select aria-label="分栏比例" value="" onChange={e=>{
+              const ratio=e.currentTarget.value;
+              if(ratio)commit(pieces,undefined,ratio==="even"?equalWidths(widths.length):
+                ratio==="wide-left"?[4/3,2/3]:[2/3,4/3]);
+            }}>
+              <option value="">栏宽比例</option>
+              <option value="even">全部等宽</option>
+              {widths.length===2&&<>
+                <option value="wide-left">左宽 2∶1</option>
+                <option value="wide-right">右宽 1∶2</option>
+              </>}
+            </select>}
             <span className="spacer" />
             <button
               aria-label="撤销内容修改"
@@ -913,7 +936,7 @@ export function NoteEditor({
                         aria-pressed={n === lane}
                         onClick={() => choose(n)}
                       >
-                        第 {n + 1} 栏
+                        第 {n + 1} 栏 · {Math.round((sizing??widths)[n]/widths.length*100)}%
                       </button>
                       <span className="spacer" />
                       <button

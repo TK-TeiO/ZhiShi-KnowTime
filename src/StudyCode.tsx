@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, CodeXml, Copy, WrapText } from "lucide-react";
 import "./studyCode.css";
-import { readProgram } from "./programFormat";
+import { offlineHint, readProgram } from "./programFormat";
 import { SmartUI } from "./SmartUI";
 
 const names = new Map([
@@ -46,9 +46,12 @@ export function StudyCode({
   source: string;
 }) {
   const label = languageLabel(language);
+  const [running, run] = useState<string>();
   const preview =
     /^(html|htm|)$/i.test(language) && readProgram("zhishi-app", source);
-  const [running, run] = useState<string>();
+  const hint=language==="zhishi-app"
+    ?"未识别为可运行的离线演示，已保留源码。请检查 HTML、body 标签是否完整，内容是否超过 18 万字符。"
+    :preview&&running!==source?offlineHint(source):"";
   const code = useRef<HTMLElement>(null);
   const [wrap, setWrap] = useState(false);
   const [status, setStatus] = useState<CopyState>("idle");
@@ -120,6 +123,7 @@ export function StudyCode({
           </span>
         )}
       </div>
+      {hint&&<div className="ns-hint" data-search-ignore>{hint}</div>}
       {preview && running === source ? (
         <SmartUI spec={preview} />
       ) : (

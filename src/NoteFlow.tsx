@@ -5,11 +5,12 @@ import { resizePair, unpackLayout, type Layout } from "./noteLayout";
 import type { Assets } from "./richBlocks";
 import { StudyContent } from "./StudyContent";
 import { pageCells } from "./noteFormat";
+import { PanelsTopLeft } from "lucide-react";
 import "./columns.css";
 export function laneStyle(widths: number[]) {
   return {
     gridTemplateColumns: widths
-      .map((w) => "minmax(242px, " + w + "fr)")
+      .map((w) => "minmax(210px, " + w + "fr)")
       .join(" "),
     minWidth: 286 * widths.length + "px",
   };
@@ -99,15 +100,16 @@ export function Divider({
       aria-orientation="vertical"
       aria-label={"调整第 " + (index + 1) + " 栏宽度"}
       aria-valuenow={Math.round((widths[index] / widths.length) * 100)}
-      title="拖动调整栏宽，双击恢复均分"
+      title="拖动调整栏宽，左右键微调，双击恢复均分"
       className="zl-handle"
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
+        const grid=e.currentTarget.closest<HTMLElement>(".zl-grid")!;
+        const scale=grid.getBoundingClientRect().width/grid.offsetWidth;
         const unit =
-          (e.currentTarget.closest(".zl-grid")!.getBoundingClientRect().width -
-            16 * (widths.length - 1)) /
+          (grid.offsetWidth - 16 * (widths.length - 1)) * scale /
           widths.length;
         drag.current = { x: e.clientX, unit };
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -131,11 +133,43 @@ export function Divider({
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
-          save(resizePair(widths, index, e.key === "ArrowLeft" ? -0.07 : 0.07));
+          e.stopPropagation();
+          const step=(e.shiftKey ? .05 : .01)*widths.length;
+          save(resizePair(widths, index, e.key === "ArrowLeft" ? -step : step));
         }
       }}
     />
   );
+}
+
+// Layout for reading questions is temporary. Only dividers in the document
+// itself write a Layout to the editing session.
+export function QuestionPair({index,question,children}:{
+  index:number;question:React.ReactNode;children:React.ReactNode;
+}){
+  const [compare,pair]=useState(false);
+  const [split,setSplit]=useState([.82,1.18]);
+  const [preview,previewSplit]=useState<number[]>();
+  return <>
+    <button type="button" className="zl-compare" aria-pressed={compare}
+      title="原题和解析可分别滚动，不改动笔记内容" onClick={()=>pair(!compare)}>
+      <PanelsTopLeft/>{compare?"退出对照":"对照原题与解析"}
+    </button>
+    <div className={compare?"zl-pair-scroll":undefined}>
+      <div className={compare?"zl-grid zl-pair":undefined}
+        style={compare?{...laneStyle(preview??split),minWidth:"436px"}:undefined}>
+        <div className="zl-question">
+          {compare&&<div className="zl-pair-name">原题</div>}
+          <div className="zl-question-body" key={index}>{question}</div>
+          {compare&&<Divider index={0} widths={split} preview={previewSplit} save={setSplit}/>}
+        </div>
+        <div className="zl-answer">
+          {compare&&<div className="zl-pair-name">解析</div>}
+          <div className="zl-answer-body" key={index}>{children}</div>
+        </div>
+      </div>
+    </div>
+  </>;
 }
 
 export function NoteFlow({
@@ -154,6 +188,7 @@ export function NoteFlow({
   excerpt?: (n: number) => React.ReactNode;
 }) {
   const row = useRef<HTMLDivElement>(null);
+  const [sizing,preview]=useState<number[]>();
   const edit=useContext(NoteEditing);
   const write=edit&&part!==undefined?edit.put:undefined;
   const stored=unpackLayout(text,layout);
@@ -172,10 +207,11 @@ export function NoteFlow({
       <div ref={row} className={multi ? "zl-scroll zl-view" : ""} data-prose-page={write?part:undefined}>
         <div
           className={multi ? "zl-grid" : ""}
-          style={multi ? laneStyle(widths) : undefined}
+          style={multi ? laneStyle(sizing??widths) : undefined}
         >
           {widths.map((_, n) => (
             <div key={n} className="zl-read">
+              <div className="zl-content">
               {cells
                 .filter((c) => c.lane === n)
                 .map((c) => (
@@ -193,6 +229,10 @@ export function NoteFlow({
                     </TextChange.Provider>
                   </div>
                 ))}
+              </div>
+              {multi&&write&&n<widths.length-1&&
+                <Divider index={n} widths={widths} preview={preview}
+                  save={w=>write(part!,text,{...layout!,widths:w})}/>}
             </div>
           ))}
         </div>
