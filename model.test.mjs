@@ -10,6 +10,32 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
 import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.ts";
+import { companionRoster } from "./src/companionOrder.ts";
+
+test("桌宠默认礼服千问，下一款为 Kimi，保留已选造型和其余顺序", () => {
+  const classic = { id: "classic" };
+  const qwen = { id: "qwen-q" }, kimi = { id: "kimi-q" };
+  const other = { id: "other" }, kungfu = { id: "qwen-kungfu-q" };
+  const { companions, companionFor, adjacent } =
+    companionRoster(classic, [other, kimi, kungfu, qwen]);
+  assert.deepEqual(companions, [qwen, kimi, classic, other, kungfu]);
+  assert.equal(companionFor(), qwen);
+  assert.equal(companionFor("missing"), qwen);
+  assert.equal(companionFor("classic"), classic);
+  assert.equal(companionFor(kungfu.id), kungfu);
+  assert.equal(adjacent(undefined, 1), kimi);
+  assert.equal(adjacent(kimi.id, -1), qwen);
+  assert.equal(adjacent(undefined, -1), kungfu);
+});
+
+test("桌宠缺少部分或全部造型包时，只在可用伙伴中切换", () => {
+  const classic = { id: "classic" }, kimi = { id: "kimi-q" };
+  assert.equal(companionRoster(classic, [kimi]).companionFor(), kimi);
+  const single = companionRoster(classic, []);
+  assert.deepEqual(single.companions, [classic]);
+  assert.equal(single.companionFor("qwen-q"), classic);
+  assert.equal(single.adjacent(undefined, 1), classic);
+});
 
 test("细流图标随七套预设换色，旧记录仍用松青", () => {
   const themes = ["day", "night", ...themeColors.map(([, hex]) => hex)];

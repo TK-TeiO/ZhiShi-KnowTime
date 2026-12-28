@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import type { Data } from "./model";
+import { companionRoster } from "./companionOrder";
 import { Deepseek, type Pose } from "./Deepseek";
 
 const poses = { idle: "待机", study: "学习", think: "思考", nap: "小睡" };
@@ -81,13 +82,8 @@ function loadLooks(): Look[] {
   }
   return looks;
 }
-export const companions: Companion[] = [classic, ...loadLooks()];
-export const companionFor = (id?: string) =>
-  companions.find((p) => p.id === id) ?? classic;
-export function adjacent(id: string | undefined, delta: number) {
-  const index = companions.indexOf(companionFor(id));
-  return companions[(index + delta + companions.length) % companions.length];
-}
+export const { companions, companionFor, adjacent } =
+  companionRoster<Companion>(classic, loadLooks());
 export function Portrait({
   look,
   happy = false,
