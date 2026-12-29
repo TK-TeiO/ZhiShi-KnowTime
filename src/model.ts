@@ -76,7 +76,7 @@ export type Data = ChatSettings & {
   theme?: string;
   autoPet?: boolean;
   petId?: string;
-  petSize?: "small" | "medium" | "large";
+  petSize?: "small" | "medium" | "large" | number;
   petMotion?: boolean;
   petService?: ServiceConfig;
   liveChoices?: { shared?: boolean; mic?: boolean; proactive?: boolean; observeOnly?: boolean };

@@ -91,6 +91,8 @@ async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
         let w = WebviewWindowBuilder::new(&app, "pet", WebviewUrl::App("index.html#pet".into()))
             .data_directory(data_dir().map_err(err)?.join("WebView"))
             .title("知时 · 桌面伙伴")
+            // The isolated test copy validates the child window without covering the desktop.
+            .visible(env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--test-window")))
             .focused(false)
             .inner_size(320., 400.)
             .transparent(true)

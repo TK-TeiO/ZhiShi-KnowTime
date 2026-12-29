@@ -99,6 +99,20 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await snap(page,"本书两天累计 48 分钟，完成 2 项任务");
     assert.equal(mock.requests.length,0);
   });
+  await step("试戴帽子与胸针，切换动作和颜色不颁奖",async()=>{
+    const before=getBook(await read());
+    await dialog.locator(".wardrobe summary").click();
+    await click("试戴整套");
+    await click("酒红");await click("别在帽子上");
+    await dialog.getByLabel("预览动作").selectOption("nap");
+    const mirror=dialog.locator(".wardrobe-mirror");
+    await mirror.locator('[data-action="nap"] [data-cap="claret"] [data-site="cap"]').waitFor();
+    assert.equal(await page.locator(".petLink [data-cap]").count(),0);
+    await snap(page,"千问试戴 · 小睡时帽沿随头倾斜");
+    await click("结束试戴");
+    await dialog.locator(".wardrobe summary").click();
+    assert.deepEqual(getBook(await read()),before);
+  });
   await step("示例纠正错误规则，退出不影响原库",async()=>{
     await click(/体验考研示例/);await click("检测学习成果");await click("开始检测");
     await click("按我的规则演算");
@@ -160,6 +174,14 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await until(read,d=>getBook(d).pin==="teach/demo-card","未展示专题徽章");
     await click("颁发学士帽");await button(page,"确认并颁发学士帽").click();
     await until(read,d=>getBook(d).pin?.startsWith("goal/"),"未保存学士帽");
+    await dialog.locator('.growth-portrait [data-brooch="专题小教员"][data-site="coat"]').waitFor();
+    await dialog.locator(".wardrobe summary").click();
+    await click("松绿");await click("别在帽子上");
+    await dialog.locator('.growth-portrait [data-cap="forest"] [data-site="cap"]').waitFor();
+    await click("摘下帽子");
+    await dialog.locator('.growth-portrait [data-site="coat"]').waitFor();
+    await click("戴上帽子");
+    await dialog.locator('.growth-portrait [data-cap="forest"] [data-site="cap"]').waitFor();
     await dialog.locator(".growth-choice select").selectOption("kimi-q");
     const d=await until(read,d=>getBook(d).lookId==="kimi-q","换人未保存");
     assert.equal(getBook(d).awards.length,3);
@@ -168,7 +190,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
   });
   await step("重开保留成果，复习卡独立自评一次并撤回",async()=>{
     await open();
-    await page.locator('.petLink .growth-pin[title="学士帽"]').waitFor();
+    await page.locator('.petLink .dressed [data-cap="forest"] [data-brooch="专题小教员"]').waitFor();
     assert.match(await page.locator(".growth-strip").innerText(),/Kimi.*[\s\S]*3 件纪念/);
     assert.equal(await dialog.count(),0);
     assert.equal(mock.requests.length,7);
@@ -187,6 +209,45 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(page,"关闭记忆卡").click();
     assert.equal(mock.requests.length,7);
     assert.deepEqual(faults,[]);
+  });
+  await step("独立桌宠四角拖放、取消与重开后恢复大小",async()=>{
+    async function wake(){
+      const ready=page.context().waitForEvent("page",{timeout:10000});
+      await page.locator(".petLink").click();
+      const pet=await ready;
+      pet.setDefaultTimeout(6500);
+      await pet.locator('.petAvatar [data-cap="forest"] [data-site="cap"]').waitFor();
+      return pet;
+    }
+    let pet=await wake();
+    const measure=async()=>Math.round((await pet.locator(".pet-frame").boundingBox()).width);
+    const drag=async(corner,delta,cancel=false)=>{
+      const grip=pet.locator('[data-corner="'+corner+'"]');
+      const box=await grip.boundingBox();
+      await pet.mouse.move(box.x+9,box.y+9);
+      await pet.mouse.down();
+      await pet.mouse.move(box.x+9+(corner.endsWith("e")?delta:-delta),
+        box.y+9+(corner.startsWith("s")?delta:-delta));
+      if(cancel)await pet.keyboard.press("Escape");
+      await pet.mouse.up();
+    };
+    assert.equal(await measure(),190);
+    await drag("nw",24,true);
+    assert.equal(await measure(),190);
+    for(const [corner,delta,size] of [["nw",24,214],["ne",24,238],["se",-18,220],["sw",-16,204]]){
+      await drag(corner,delta);
+      await until(read,d=>d.petSize===size,corner+" 角拖放未保存，实际 "+await measure());
+      assert.equal(await measure(),size);
+    }
+    await pet.locator(".petAvatar").click();
+    await pet.locator('.petAvatar [data-action="happy"] [data-cap="forest"]').waitFor();
+    await snap(pet,"Kimi · 换伙伴后保留帽子、徽章和尺寸");
+    await pet.locator('button[title="收起"]').click();
+    await page.locator(".petLink").filter({hasText:"唤醒桌宠"}).waitFor();
+    pet=await wake();
+    assert.equal(await measure(),204);
+    await pet.locator('button[title="收起"]').click();
+    await page.locator(".petLink").filter({hasText:"唤醒桌宠"}).waitFor();
   });
   await step("计时中切换计划书，当前伙伴和记录归属保持不变",async()=>{
     const books=page.getByLabel("选择计划书");

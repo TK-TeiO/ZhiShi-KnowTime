@@ -14,7 +14,7 @@ import {
   primaryMonitor,
 } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
-import { petTimerKey, petLayout, positionKey } from "./petControls";
+import { petTimerKey, petLayout, petPixels, positionKey, validPetSize, resizePet, maxPetSize, type Corner } from "./petControls";
 import {
   AlarmClock,
   BookOpen,
@@ -39,8 +39,9 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import {RecallDialog} from "./RecallDialog";
-import {anchorLogs,changeLook,growthOf,lookOf,pinned,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
-import {GrowthCenter,PartnerChoice,Regalia,type GrowthEntry} from "./GrowthCenter";
+import {anchorLogs,changeLook,growthOf,lookOf,outfitOf,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
+import {GrowthCenter,PartnerChoice,type GrowthEntry} from "./GrowthCenter";
+import type {Outfit} from "./petOutfit";
 import {RecallExamples} from "./CardExamplesView";
 import {mergeMarks,type ScanMark} from "./cardScan";
 import {emptyCards,isDue,type Card} from "./recall";
@@ -435,7 +436,7 @@ function App({ initial }: { initial: Data }) {
   }
   const partnerBook=studyingBook(d);
   const look = companionFor(lookOf(d,partnerBook));
-  const regalia=pinned(growthOf(d,partnerBook));
+  const regalia=outfitOf(growthOf(d,partnerBook));
   const a = d.active,
     resting = a?.phase === "rest",
     find = (id: string) => d.items.find((i) => i.id === id)!,
@@ -738,7 +739,8 @@ function App({ initial }: { initial: Data }) {
         regalia,
         timerKey: petTimerKey(d, petSession.current),
         canFinish: !!a && (resting || elapsed(a, now) >= 1000),
-        size: d.petSize ?? "medium",
+        size: petPixels(d.petSize),
+        session: petSession.current,
         motion: d.petMotion !== false,
         pose: timerPose(a),
         resting,
@@ -748,6 +750,11 @@ function App({ initial }: { initial: Data }) {
       });
     channel.onmessage = (e) => {
       if (e.data === "ready" && pet) sync();
+      if (e.data?.type==="pet-size" && pet && e.data.session===petSession.current &&
+        typeof e.data.size==="number" && validPetSize(e.data.size)) {
+        if (petPixels(ref.current.petSize)!==e.data.size) patch({petSize:e.data.size});
+        return;
+      }
       if (
         (e.data === "previous" || e.data === "next") &&
         companions.length > 1
@@ -1270,8 +1277,7 @@ function App({ initial }: { initial: Data }) {
                         }}
                         onClick={() => togglePet(!pet)}
                       >
-                        <Portrait look={look} pose={timerPose(a)} />
-                        <Regalia kind={regalia}/>
+                        <Portrait look={look} pose={timerPose(a)} outfit={regalia}/>
                         <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
                       </button>
                       <div className="eyebrow">
@@ -1802,10 +1808,11 @@ function Pet() {
   const [info, set] = useState({
       name: "知时",
       petId: "",
-      regalia: "",
+      regalia: undefined as Outfit | undefined,
       timerKey: "",
       canFinish: false,
-      size: "medium",
+      size: 190,
+      session: 0,
       motion: true,
       pose: timerPose(null),
       resting: false,
@@ -1843,37 +1850,56 @@ function Pet() {
   const bubble = useRef<HTMLDivElement>(null);
   const anchor = useRef<{ x: number; y: number } | null>(null);
   const wantedHeight = useRef(400);
-  const windowSize = useRef({ width: 0, height: 0, extra: 0 });
+  const windowSize = useRef({ width: 0, height: 0, extra: 0, extraX:0 });
+  const [limit, setLimit] = useState(maxPetSize);
+  const [preview, setPreview] = useState<number>();
+  const side = Math.min(preview ?? info.size, limit);
+  const pixels = useRef(190);
+  const monitorCache = useRef<Awaited<ReturnType<typeof availableMonitors>>>([]);
+  const grip = useRef<{
+    corner:Corner; pointer:number; x:number; y:number; start:number; scale:number;
+    base:{x:number;y:number}|null;
+  } | null>(null);
+  const sizeFrame = useRef<number | undefined>(undefined);
   const resizing = useRef(Promise.resolve());
   async function settle(
     point: { x: number; y: number } | null,
     version: number,
+    live=false,
   ) {
-    if (!native) return;
     anchor.current = point;
+    if (!native) {
+      if (window.opener) window.resizeTo(Math.max(330,pixels.current+32), Math.max(438,pixels.current+230));
+      return;
+    }
     try {
-      const monitors = await availableMonitors(),
-        primary = await primaryMonitor();
+      if (!live || !monitorCache.current.length) {
+        const [monitors,primary]=await Promise.all([availableMonitors(),primaryMonitor()]);
+        if (version!==movement.current) return;
+        monitorCache.current=primary?[primary,...monitors]:monitors;
+      }
       const layout = petLayout(
         point,
-        primary ? [primary, ...monitors] : monitors,
+        monitorCache.current,
         wantedHeight.current,
+        pixels.current,
       );
       if (!layout || version !== movement.current) return;
+      setLimit(layout.limit);
       // Serialize native changes. A newer answer may arrive during setSize.
       resizing.current = resizing.current.catch(() => {}).then(async () => {
         if (version !== movement.current) return;
         const win = getCurrentWindow();
-        const { width, height, extra, x, y, base } = layout;
+        const { width, height, extra, extraX, x, y, base } = layout;
         if (height !== windowSize.current.height || width !== windowSize.current.width) {
           await win.setSize(new PhysicalSize(width, height));
-          windowSize.current = { width, height, extra };
+          windowSize.current = { width, height, extra, extraX };
         }
         if (version !== movement.current) return;
         await win.setPosition(new PhysicalPosition(x, y));
         if (version !== movement.current) return;
         anchor.current = base;
-        localStorage.setItem(positionKey, JSON.stringify(base));
+        if (!live) localStorage.setItem(positionKey, JSON.stringify(base));
       });
       await resizing.current;
     } catch {
@@ -1901,7 +1927,7 @@ function Pet() {
         Math.round(pos.y + dy * from.scale),
       );
       try {
-        if (final) await settle({ x: dest.x, y: dest.y + windowSize.current.extra }, version);
+        if (final) await settle({ x: dest.x + windowSize.current.extraX, y: dest.y + windowSize.current.extra }, version);
         else await getCurrentWindow().setPosition(dest);
       } catch {
         say("暂时无法移动窗口，请收起后重新唤醒。");
@@ -1909,9 +1935,42 @@ function Pet() {
     });
   }
   const dragged = useRef(false);
+  function applySize(size:number,point:typeof anchor.current,final:boolean) {
+    if (sizeFrame.current!==undefined) cancelAnimationFrame(sizeFrame.current);
+    const apply=()=>{
+      sizeFrame.current=undefined;
+      pixels.current=size;
+      setPreview(size);
+      void settle(point,++movement.current,!final);
+    };
+    if (final) apply();
+    else sizeFrame.current=requestAnimationFrame(apply);
+  }
+  function resize(e:React.PointerEvent<HTMLButtonElement>,final=false) {
+    const g=grip.current;
+    if(!g || g.pointer!==e.pointerId)return;
+    const {size,point}=resizePet(g.corner,g.start,e.screenX-g.x,e.screenY-g.y,limit,g.base,g.scale);
+    applySize(size,point,final);
+    if(final) {
+      grip.current=null;
+      setPreview(undefined);
+      if(size!==g.start) {
+        set(old=>({...old,size}));
+        channel.postMessage({type:"pet-size",session:info.session,size});
+      }
+    }
+  }
+  function cancelSize() {
+    if(!grip.current)return;
+    applySize(grip.current.start,grip.current.base,true);
+    grip.current=null;
+    setPreview(undefined);
+  }
   React.useLayoutEffect(() => {
     const box = bubble.current;
-    if (!native || !box) return;
+    if (!box) return;
+    const changed = pixels.current!==side;
+    pixels.current=side;
     const scroll = box.querySelector<HTMLElement>(".speech-scroll");
     const content = scroll?.firstElementChild;
     const measure = () => {
@@ -1919,22 +1978,22 @@ function Pet() {
       if (scroll && content) {
         const body = Math.min(content.getBoundingClientRect().height,
           parseFloat(getComputedStyle(scroll).maxHeight));
-        const avatar = parseFloat(getComputedStyle(box).getPropertyValue("--pet-height"));
         const chrome = box.getBoundingClientRect().height - scroll.getBoundingClientRect().height;
         // Include the wrapper padding and gap without shrinking the character.
-        height = Math.max(400, Math.ceil(chrome + body + avatar + 26));
+        height = Math.max(400, Math.ceil(chrome + body + side + 26));
       }
-      if (height === wantedHeight.current || !Number.isFinite(height)) return;
+      if (height === wantedHeight.current || !Number.isFinite(height)) return false;
       wantedHeight.current = height;
-      if (!origin.current || !dragged.current)
+      if (!grip.current && (!origin.current || !dragged.current))
         void settle(anchor.current, ++movement.current);
+      return true;
     };
-    measure();
+    if (!measure() && changed && !grip.current) void settle(anchor.current, ++movement.current);
     const observer = new ResizeObserver(measure);
     observer.observe(box);
     if (content) observer.observe(content);
     return () => observer.disconnect();
-  }, [info.petId, info.size, speech]);
+  }, [info.petId, side, speech]);
   useEffect(() => {
     if (!reply) return;
     const id = window.setTimeout(() => say(""), 3600);
@@ -1956,7 +2015,10 @@ function Pet() {
       void settle(saved, ++movement.current);
     }
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") channel.postMessage("close");
+      if (e.key === "Escape") {
+        if(grip.current) cancelSize();
+        else channel.postMessage("close");
+      }
     };
     window.addEventListener("keydown", key);
     return () => {
@@ -1964,15 +2026,15 @@ function Pet() {
       movement.current++;
       if (moveFrame.current !== undefined)
         cancelAnimationFrame(moveFrame.current);
+      if (sizeFrame.current !== undefined) cancelAnimationFrame(sizeFrame.current);
       channel.onmessage = null;
     };
   }, []);
   if (!info.petId) return null;
   return (
     <div
-      className={
-        "petwrap pet-size-" + info.size + (info.motion ? "" : " pet-still")
-      }
+      className={"petwrap" + (info.motion ? "" : " pet-still")}
+      style={{"--pet-height":side+"px"} as React.CSSProperties}
     >
       <div className="bubble" ref={bubble}>
         <header>
@@ -2066,12 +2128,13 @@ function Pet() {
           </button>
         </div>
       </div>
+      <div className={"pet-frame"+(preview!==undefined?" sizing":"")}>
       <button
         className="petAvatar"
         title={
           companions.length > 1
-            ? "点我互动，拖动可移位，右键换伙伴"
-            : "点我互动，拖动可移位"
+            ? "点我互动，拖动身体移位，拖四角缩放，右键换伙伴"
+            : "点我互动，拖动身体移位，拖四角缩放"
         }
         onContextMenu={(e) => {
           if (companions.length > 1) {
@@ -2080,7 +2143,7 @@ function Pet() {
           }
         }}
         onPointerDown={(e) => {
-          if (e.button === 0) {
+          if (e.button === 0 && !grip.current) {
             dragged.current = false;
             origin.current = {
               x: e.screenX,
@@ -2127,14 +2190,42 @@ function Pet() {
         <Portrait
           look={look}
           happy={speech ? speech.stage === "answer" : !!reply}
+          outfit={info.regalia}
           pose={
             speech?.stage === "thinking" || speech?.stage === "decoding"
               ? "think"
               : info.pose
           }
         />
-        <Regalia kind={info.regalia}/>
       </button>
+      {(["nw","ne","sw","se"] as const).map((corner,index)=>
+        <button key={corner} className="pet-handle" data-corner={corner}
+          aria-label={["左上","右上","左下","右下"][index]+"角缩放桌宠"}
+          title="拖动缩放，方向键微调，Esc 取消"
+          onPointerDown={e=>{
+            if(e.button!==0||origin.current||grip.current)return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            grip.current={corner,pointer:e.pointerId,x:e.screenX,y:e.screenY,start:side,
+              scale:window.devicePixelRatio,base:anchor.current};
+            setPreview(side);
+          }}
+          onPointerMove={e=>resize(e)} onPointerUp={e=>resize(e,true)}
+          onPointerCancel={cancelSize} onLostPointerCapture={cancelSize}
+          onKeyDown={e=>{
+            if(grip.current||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","+","-"].includes(e.key))return;
+            e.preventDefault();
+            const change=["ArrowLeft","ArrowDown","-"].includes(e.key)?-8:8;
+            const {size,point}=resizePet(corner,side,corner.endsWith("e")?change:-change,
+              corner.startsWith("s")?change:-change,limit,anchor.current,window.devicePixelRatio);
+            if(size===side)return;
+            pixels.current=size;
+            set(old=>({...old,size}));
+            void settle(point,++movement.current);
+            channel.postMessage({type:"pet-size",session:info.session,size});
+          }}
+        />)}
+      {preview!==undefined&&<output>{side} × {side}</output>}
+      </div>
     </div>
   );
 }

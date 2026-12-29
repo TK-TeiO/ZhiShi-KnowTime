@@ -1,11 +1,13 @@
 import {useLayoutEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ArrowRight,Bookmark,BookOpen,Check,ChevronRight,GraduationCap,Medal,MessagesSquare,Star,X} from "lucide-react";
+import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,GraduationCap,Medal,MessagesSquare,Star,X} from "lucide-react";
 import {companionFor,companions,Portrait,timerPose} from "./Companions";
 import {brief,date,type Data} from "./model";
 import type {Card} from "./recall";
 import {ask} from "./PromptHost";
-import {cardRevision,graduate,growthOf,honorTeacher,lookOf,pinned,progress,replaceGrowth,studyingBook,
+import {cardRevision,graduate,growthOf,honorTeacher,lookOf,outfitOf,progress,replaceGrowth,studyingBook,toggleWear,wearing,
   teacherEvidence,type BookGrowth} from "./growth";
+import {fabrics,type Fabric,type Outfit} from "./petOutfit";
+import {Keepsake} from "./PetAttire";
 import {demoBook} from "./teaching";
 import {TeachPartner} from "./TeachPartner";
 import "./growth.css";
@@ -16,15 +18,10 @@ type Props={
   entry:GrowthEntry;d:Data;today:string;token:string;close:()=>void;cards:()=>void;
   save:(id:string,apply:Edit)=>Promise<boolean>;review:(card:Card)=>void;
 };
-export function Regalia({kind}:{kind:string}){
-  if(!kind)return null;
-  const Icon=kind==="学士帽"?GraduationCap:kind==="专题小教员"?Medal:kind==="练习册"?BookOpen:Bookmark;
-  return <span className="growth-pin" title={kind} aria-label={kind} role="img"><Icon/></span>;
-}
-export function PartnerChoice({d,value,change,disabled=false}:{d:Data;value:string;change:(id:string)=>void;disabled?:boolean}){
+export function PartnerChoice({d,value,change,disabled=false,outfit}:{d:Data;value:string;change:(id:string)=>void;disabled?:boolean;outfit?:Outfit}){
   const look=companionFor(value||d.petId);
   return <label className="growth-choice">
-    <span className="growth-face"><Portrait look={look}/></span>
+    <span className="growth-face"><Portrait look={look} outfit={outfit}/></span>
     <span>本书的学习伙伴
       <select value={value} disabled={disabled} onChange={e=>change(e.currentTarget.value)}>
         <option value="">沿用默认 · {companionFor(d.petId).name}</option>
@@ -39,7 +36,7 @@ export function GrowthStrip({d,open}:{d:Data;open:()=>void}){
   const stats=useMemo(()=>progress(d,d.book),[d.items,d.logs,d.book]);
   const here=studyingBook(d)===d.book;
   return <button className="growth-strip" onClick={open}>
-    <span className="growth-face"><Portrait look={look} pose={timerPose(here?d.active:null)}/><Regalia kind={pinned(g)}/></span>
+    <span className="growth-face"><Portrait look={look} pose={timerPose(here?d.active:null)} outfit={outfitOf(g)}/></span>
     <span><strong>{look.name}的练习册</strong>
       <small>{!here?"当前仅预览":stats.total?"已学习 "+stats.days.size+" 天":"一起完成第一次专注"}
         {g.awards.length?" · "+g.awards.length+" 件纪念":""}</small></span>
@@ -47,6 +44,48 @@ export function GrowthStrip({d,open}:{d:Data;open:()=>void}){
   </button>;
 }
 
+function Wardrobe({g,lookId,busy,save}:{g:BookGrowth;lookId:string;busy:boolean;save:(apply:Edit)=>Promise<boolean>}){
+  const [trial,preview]=useState<Outfit>();
+  const actual=outfitOf(g), show=trial??actual;
+  const [pose,act]=useState<"idle"|"happy"|"study"|"think"|"nap">("idle");
+  function style(change:Pick<Partial<Outfit>,"fabric"|"onCap">){
+    if(trial)preview({...trial,...change});
+    else void save(old=>({...old,...change}));
+  }
+  const owned=g.awards.find(a=>a.kind==="学士帽");
+  const hat=wearing(g).cap??owned?.key;
+  return <details className="wardrobe" onToggle={e=>{if(!e.currentTarget.open)preview(undefined)}}>
+    <summary>伙伴穿戴<span>试戴学士帽与胸针</span></summary>
+    <div>
+      <div className="wardrobe-mirror">
+        <Portrait look={companionFor(lookId)} outfit={show} pose={pose==="happy"?"idle":pose} happy={pose==="happy"}/>
+        <select aria-label="预览动作" value={pose} onChange={e=>act(e.target.value as typeof pose)}>
+          <option value="idle">待机</option><option value="happy">招呼</option><option value="study">学习</option>
+          <option value="think">思考</option><option value="nap">小睡</option>
+        </select>
+      </div>
+      <div>
+        <h3>{trial?"试戴中":show.cap||show.badge?"正在穿戴":"还没有穿戴纪念"}</h3>
+        <small>{trial?"仅在这里预览，不会更改桌宠或发放奖励。":"完成阶段目标后可以戴上学士帽。在下方的纪念记录里挑选胸针。"}</small>
+        <div className="wear-options">
+          <button className="primary" disabled={busy} onClick={()=>preview(trial?undefined:{...actual,cap:true,badge:actual.badge??"专题小教员"})}>
+            {trial?"结束试戴":"试戴整套"}</button>
+          {!trial&&hat&&<button disabled={busy} onClick={()=>void save(old=>toggleWear(old,hat))}>{actual.cap?"摘下帽子":"戴上帽子"}</button>}
+        </div>
+        {show.cap&&<>
+          <strong>帽子颜色</strong>
+          <div className="wear-options">{(Object.keys(fabrics) as Fabric[]).map(fabric=>
+            <button key={fabric} data-fabric={fabric} aria-pressed={show.fabric===fabric} disabled={busy}
+              onClick={()=>style({fabric})}><i/>{fabrics[fabric]}</button>)}</div>
+          {show.badge&&<><strong>徽章位置</strong><div className="wear-options">
+            <button disabled={busy} aria-pressed={!show.onCap} onClick={()=>style({onCap:false})}>别在衣服上</button>
+            <button disabled={busy} aria-pressed={!!show.onCap} onClick={()=>style({onCap:true})}>别在帽子上</button>
+          </div></>}
+        </>}
+      </div>
+    </div>
+  </details>;
+}
 export function GrowthCenter(props:Props){
   const {today,entry}=props;
   const box=useRef<HTMLDialogElement>(null);
@@ -54,6 +93,7 @@ export function GrowthCenter(props:Props){
   const [realBook,choose]=useState(entry.bookId);
   const d=sample??props.d,id=sample?.book??realBook;
   const g=growthOf(d,id);
+  const outfit=outfitOf(g), worn=wearing(g);
   const [goal,editGoal]=useState(g.goal??"");
   const [active,teach]=useState(!!entry.card);
   const [card,select]=useState(entry.card);
@@ -110,7 +150,7 @@ export function GrowthCenter(props:Props){
       review={props.review} finish={()=>{dirty(false);if(entry.card)props.close();else {teach(false);editGoal(g.goal??"");report("已存入本书的练习册，原卡的复习日期未改变。")}}}/>
     :<div className="growth-body">
       <section className="growth-hero">
-        <div className="growth-portrait"><Portrait look={look} pose={timerPose(studyingBook(d)===id?d.active:null)}/><Regalia kind={pinned(g)}/></div>
+        <div className="growth-portrait"><Portrait look={look} pose={timerPose(studyingBook(d)===id?d.active:null)} outfit={outfit}/></div>
         <div><small>{book?.name} · {stats.days.size?"已学习 "+stats.days.size+" 天":"准备出发"}</small>
           <h2>{look.name}的练习册</h2>
           <div className="growth-counts">
@@ -123,9 +163,10 @@ export function GrowthCenter(props:Props){
       {!!ready.length&&<button className="growth-link" onClick={()=>box.current?.querySelector(".growth-earned")?.scrollIntoView({block:"center"})}>
         <Medal/>有 {ready.length} 张卡符合「专题小教员」条件，查看依据<ChevronRight/></button>}
       <div className="growth-line">
-        <PartnerChoice d={d} value={g.lookId??""} disabled={busy} change={lookId=>void write(old=>({...old,lookId}))}/>
+        <PartnerChoice d={d} outfit={outfit} value={g.lookId??""} disabled={busy} change={lookId=>void write(old=>({...old,lookId}))}/>
         <small>换伙伴保留本书的进度和纪念。<br/>专注结束保存后计入，学习日无需连续。</small>
       </div>
+      <Wardrobe key={id} g={g} lookId={look.id} busy={busy} save={write}/>
       <section className="growth-challenge">
         <MessagesSquare/>
         <div><h3>教会你的合作伙伴</h3>
@@ -140,12 +181,12 @@ export function GrowthCenter(props:Props){
       <progress max={stats.tasks.length||1} value={stats.done}/>
       <details className="growth-tasks"><summary>{stats.tasks.find(t=>!t.done)?.name?"下一项 · "+stats.tasks.find(t=>!t.done)?.name:stats.tasks.length?"这一组都做完了":"还没添加任务"}</summary>
         {stats.tasks.map(t=><div key={t.id}>{t.done?<Check/>:<span>○</span>}{t.name}</div>)}</details>
-      <div className="growth-section"><h3>纪念架</h3><span>点亮后可以展示在桌宠身边</span></div>
+      <div className="growth-section"><h3>纪念架</h3><span>可以同时戴一顶学士帽和一枚徽章</span></div>
       <div className="growth-shelf">
         {(["练习册","常来坐坐","章节书签","专题小教员","学士帽"] as const).map((kind,i)=>{
           const got=g.awards.find(a=>a.kind===kind);
           const hints=["累计专注 10 分钟",Math.min(stats.regular,3)+" / 3 天各满 10 分钟","完成本书全部任务","讲清后隔日独立做变式","确认完成阶段目标"];
-          return <div key={kind} data-owned={!!got}><Regalia kind={kind}/><strong>{kind}</strong><small>{got?"已获得":hints[i]}</small></div>
+          return <div key={kind} data-owned={!!got}><Keepsake kind={kind} fabric={outfit.fabric}/><strong>{kind}</strong><small>{got?"已获得":hints[i]}</small></div>
         })}
       </div>
       {ready.map(c=><section className="growth-earned" key={c.id}>
@@ -162,15 +203,15 @@ export function GrowthCenter(props:Props){
         {changed?<><button onClick={()=>editGoal(g.goal??"")}>取消</button><button className="primary" disabled={busy}
           onClick={async()=>{const text=goal.trim();if(await write(old=>({...old,goal:text})))editGoal(text)}}>保存目标</button></>:
           <button disabled={!g.goal||hasCap||busy} className="growth-link" onClick={async()=>{
-            if(await ask({title:"已完成自己约定的阶段目标？",subject:goal,message:"由你确认这一阶段的成果。学士帽会展示在伙伴身旁。",action:"确认并颁发学士帽"}))
+            if(await ask({title:"已完成自己约定的阶段目标？",subject:goal,message:"确认后，"+look.name+"会戴上学士帽。可以在「伙伴穿戴」里换颜色。",action:"确认并颁发学士帽"}))
               await write(old=>graduate(old,look.id,date()));
           }}><GraduationCap/>{hasCap?"已颁发":"颁发学士帽"}</button>}
       </div>
       {g.awards.map(a=><div className="growth-award" key={a.key}>
-        <Regalia kind={a.kind}/><div><strong>{a.kind}</strong> · {companionFor(a.lookId).name} · {a.day}<small>{a.basis}</small>
+        <Keepsake kind={a.kind} fabric={outfit.fabric}/><div><strong>{a.kind}</strong> · {companionFor(a.lookId).name} · {a.day}<small>{a.basis}</small>
           {a.evidence&&(()=>{const l=g.lessons.find(l=>a.evidence?.includes(l.id));const c=cards.find(c=>c.id===l?.cardId);
             return c?<button className="growth-link" disabled={changed} onClick={()=>practice(c)}>{c.question.slice(0,35)} · 再练</button>:<small>原练习已移除</small>})()}</div>
-        <button disabled={busy} aria-pressed={a.key===g.pin} onClick={()=>void write(old=>({...old,pin:old.pin===a.key?"":a.key}))}>{a.key===g.pin?"收起":"展示"}</button>
+        <button disabled={busy} aria-pressed={a.key===worn.cap||a.key===worn.badge} onClick={()=>void write(old=>toggleWear(old,a.key))}>{a.key===worn.cap||a.key===worn.badge?"取下":"佩戴"}</button>
       </div>)}
       <div className="growth-section"><h3>讲题记录</h3><span>只留在本机</span></div>
       {!g.lessons.length&&<small>还没有讲题记录。只有你主动开始检测，伙伴才会提问。</small>}

@@ -13,6 +13,7 @@ import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.
 import { companionRoster } from "./src/companionOrder.ts";
 import { readFileSync as readCatalog } from "node:fs";
 import * as grow from "./src/growth.ts";
+import {fitting} from "./src/petOutfit.ts";
 import * as teach from "./src/teaching.ts";
 
 test("计划书按标识跟随活动计时，换人不改默认、不串同名书和旧纪念", () => {
@@ -78,6 +79,34 @@ test("末级任务按当前范围汇总，扩容和撤销不撤奖，重复保�
   assert.equal(g.awards.filter(a=>a.key==="chapter").length,1);
   assert.equal(grow.pinned(g),"学士帽");
   assert.equal(grow.graduate(g,"qwen-q","2026-09-12"),g);
+});
+
+test("24 款伙伴每个动作都有帽沿和胸针的独立位置",()=>{
+  const catalog=JSON.parse(readCatalog(new URL("./src/mascots.json",import.meta.url),"utf8"));
+  const ids=["classic",...catalog.map(c=>c.id)];
+  assert.equal(ids.length,24);
+  for(const id of ids)for(const pose of ["idle","happy","study","think","nap"]){
+    const fit=fitting(id,pose);
+    assert.ok(fit&&fit.rise>=0&&fit.rise<60,id+" "+pose);
+    assert.doesNotMatch(fit.cap+fit.badge,/undefined|NaN/);
+  }
+  assert.equal(fitting("missing","idle"),undefined);
+});
+test("旧版单件展示延续到穿戴，帽子和胸针独立，只有本书已获纪念可穿戴",()=>{
+  const d=teach.demoBook("2026-09-10"),g={...d.growth[0],pin:"start"};
+  assert.equal(grow.outfitOf(g).badge,"练习册");
+  const both=grow.graduate(g,"qwen-q","2026-09-10");
+  assert.equal(grow.outfitOf(both).cap,true);
+  assert.equal(grow.outfitOf(both).badge,"练习册");
+  const cap=grow.toggleWear(both,"start");
+  assert.equal(grow.outfitOf(cap).badge,undefined);
+  assert.equal(grow.outfitOf(cap).cap,true);
+  const bare=grow.toggleWear(cap,cap.pin);
+  assert.equal(grow.outfitOf(bare).cap,false);
+  assert.equal(grow.toggleWear(bare,"another-book"),bare);
+  assert.equal(grow.outfitOf({...both,worn:{cap:"start",badge:cap.pin}}).cap,false);
+  assert.equal(grow.outfitOf({...both,fabric:"invalid"}).fabric,"midnight");
+  assert.deepEqual(bare.awards,both.awards);
 });
 
 test("同卡讲题小结与自评分开，隔日同版本独立变式才可确认授勋",()=>{
@@ -1725,7 +1754,29 @@ test("分支只继承已有问题的书签，清空和发送回滚不留下旧�
   assert.deepEqual(t.bookmarks, [0, 2]);
 });
 
-import { fitPet, petLayout, petTimerKey } from "./src/petControls.ts";
+import { fitPet, petLayout, petTimerKey, resizePet, petPixels, validPetSize } from "./src/petControls.ts";
+
+test("四角缩放按屏幕比例固定对角，预设和任意尺寸均可恢复",()=>{
+  assert.deepEqual(["small","medium","large",308,undefined].map(petPixels),[146,190,220,308,190]);
+  for(const bad of [0,600,NaN,130.5,"180",null,["large"]])assert.equal(validPetSize(bad),false);
+  for(const corner of ["nw","ne","sw","se"]){
+    const x=corner.endsWith("e")?1:-1, y=corner.startsWith("s")?1:-1;
+    const drag=resizePet(corner,190,x*180,y*180,520,{x:-950,y:360},1.5);
+    assert.deepEqual(drag,{size:370,point:{x:-950+x*135,y:360+(y>0?270:0)}});
+    assert.equal(resizePet(corner,190,x*850,y*850,380,null,1).size,380);
+    assert.equal(resizePet(corner,190,-x*850,-y*850,520,null,1).size,96);
+  }
+});
+test("放大后窗口容纳四角和气泡，小屏自动收紧，恢复默认大小时锚点不漂移",()=>{
+  const screen={scaleFactor:1.5,workArea:{position:{x:-1700,y:20},size:{width:1700,height:945}}};
+  const large=petLayout(null,[screen],400,520);
+  assert.equal(large.limit,440);
+  assert.equal(large.height,945);
+  assert.ok(large.width>=460*1.5);
+  assert.ok(large.x>=-1700&&large.x+large.width<=0&&large.y===20);
+  assert.deepEqual(petLayout(large.base,[screen],400).base,large.base);
+  assert.deepEqual(petLayout(large.base,[screen],720,440).base,large.base);
+});
 
 test("长气泡向上展开，不改变缩回后的锚点，短屏上限制在工作区内", () => {
   const screen = { scaleFactor: 1.5, workArea: {

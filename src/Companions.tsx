@@ -12,6 +12,8 @@ import type { Data } from "./model";
 import { companionRoster } from "./companionOrder";
 import catalog from "./mascots.json";
 import { Deepseek, type Pose } from "./Deepseek";
+import { fitting, type Outfit } from "./petOutfit";
+import { Mortarboard, Rosette } from "./PetAttire";
 
 const poses = { idle: "待机", study: "学习", think: "思考", nap: "小睡" };
 export function timerPose(active: Data["active"]): Pose {
@@ -68,14 +70,21 @@ export function Portrait({
   look,
   happy = false,
   pose = "idle",
+  outfit,
 }: {
   look: Companion;
   happy?: boolean;
   pose?: Pose;
+  outfit?: Outfit;
 }) {
-  if (look.kind === "classic")
-    return <Deepseek happy={happy} pose={happy ? "idle" : pose} />;
-  return (
+  const action = happy ? "happy" : look.kind==="classic"||look[pose] ? pose : "idle";
+  const fit = outfit && (outfit.cap||outfit.badge) ? fitting(look.id,action) : undefined;
+  const hat = fit && outfit?.cap && <g transform={fit.cap}>
+    <Mortarboard fabric={outfit.fabric} brooch={outfit.onCap?outfit.badge:undefined}/>
+  </g>;
+  const portrait = look.kind==="classic"
+    ? <Deepseek happy={happy} pose={happy ? "idle" : pose} headwear={hat}/>
+    : (
     <img
       className={"companion-art" + (happy ? " delighted" : "")}
       data-look={look.id}
@@ -90,6 +99,21 @@ export function Portrait({
       draggable={false}
     />
   );
+  if (!fit || !outfit) return portrait;
+  // Scale the whole assembly about its feet. Leave room for the top corner of
+  // the mortarboard even when the original portrait fills its square.
+  const shrink = outfit.cap ? 100*fit.rise/(200+fit.rise) : 0;
+  const label = [outfit.cap && "学士帽", outfit.badge].filter(Boolean).join("、");
+  return <span className="dressed" data-action={action} title={label}>
+    <span className="dressed-body" style={{inset:shrink+"% "+shrink/2+"% 0"}}>
+      {portrait}
+      <svg className="attire" viewBox="0 0 200 200" role="img" aria-label={label}>
+        {look.kind!=="classic" && hat}
+        {outfit.badge && !(outfit.cap && outfit.onCap) &&
+          <g transform={fit.badge}><Rosette kind={outfit.badge}/></g>}
+      </svg>
+    </span>
+  </span>;
 }
 
 type Prefs = {
@@ -138,6 +162,7 @@ export function CompanionSettings({
         </div>
         <div className="companion-options">
           <div className="pet-sizes" role="group" aria-label="桌宠大小">
+            {typeof d.petSize==="number"&&<small>自定 {d.petSize} px</small>}
             {(["small", "medium", "large"] as const).map((size, i) => (
               <button
                 key={size}
@@ -148,6 +173,7 @@ export function CompanionSettings({
               </button>
             ))}
           </div>
+          <small>拖动桌宠四角可自由缩放</small>
           <label>
             <input
               type="checkbox"

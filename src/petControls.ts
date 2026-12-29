@@ -33,7 +33,26 @@ export function petTimerKey(
 }
 
 export const positionKey = "zhishi.pet.position.v1";
+const sizes={small:146,medium:190,large:220};
+export const minPetSize=96, maxPetSize=520;
+export function validPetSize(size:unknown):size is NonNullable<Data["petSize"]>{
+  return typeof size==="number" ? Number.isInteger(size)&&size>=minPetSize&&size<=maxPetSize
+    : typeof size==="string"&&Object.hasOwn(sizes,size);
+}
+export function petPixels(size:Data["petSize"]){
+  return !validPetSize(size)?sizes.medium:typeof size==="number"?size:sizes[size];
+}
 type Point = { x: number; y: number };
+export type Corner="nw"|"ne"|"sw"|"se";
+// Project movement on the diagonal of the selection square, then translate
+// the centre of the feet so that the opposite corner remains stationary.
+export function resizePet(corner:Corner,side:number,dx:number,dy:number,limit:number,base:Point|null,scale:number) {
+  const east=corner.endsWith("e"),south=corner.startsWith("s");
+  const delta=((east?dx:-dx)+(south?dy:-dy))/2;
+  const size=Math.max(minPetSize,Math.min(limit,maxPetSize,Math.round(side+delta)));
+  const shift=(size-side)*scale;
+  return {size,point:base&&{x:Math.round(base.x+(east?shift:-shift)/2),y:Math.round(base.y+(south?shift:0))}};
+}
 type ScreenArea = {
   scaleFactor: number;
   workArea: { position: Point; size: { width: number; height: number } };
@@ -45,9 +64,9 @@ export function fitPet(point: Point | null, monitors: ScreenArea[]) {
   return petLayout(point, monitors, 400)?.base;
 }
 
-// Always save the compact 320×400 anchor. A long reply grows upward from
-// the feet, then uses available space below if it would cross the top edge.
-export function petLayout(point: Point | null, monitors: ScreenArea[], wanted: number) {
+// Store a virtual 320×400 anchor centred at the feet, including for enlarged
+// portraits. Speech grows upward without changing that saved position.
+export function petLayout(point: Point | null, monitors: ScreenArea[], wanted: number, side=190) {
   const home = monitors[0];
   if (!home) return;
   const saved =
@@ -73,25 +92,29 @@ export function petLayout(point: Point | null, monitors: ScreenArea[], wanted: n
   }
   const { position: p, size: s } = target.workArea,
     scale = target.scaleFactor;
-  const right = p.x + s.width - Math.round(320 * scale);
+  const limit=Math.max(minPetSize,Math.min(maxPetSize,Math.floor(s.width/scale)-22,Math.floor(s.height/scale)-190));
+  const avatar=Math.min(side,limit);
+  const width=Math.min(s.width,Math.round(Math.max(320,avatar+22)*scale));
+  const compact=Math.min(s.height,Math.round(Math.max(400,avatar+190)*scale));
+  const extraX=Math.round((width-Math.round(320*scale))/2);
+  const right = p.x + s.width - width + extraX;
   const bottom = p.y + s.height - Math.round(400 * scale);
   const gap = Math.round(16 * scale);
   const base = {
     x: Math.max(
-      p.x,
+      p.x+extraX,
       Math.min(right, best && saved ? Math.round(saved.x) : right - gap),
     ),
     y: Math.max(
-      p.y,
+      p.y+compact-Math.round(400*scale),
       Math.min(bottom, best && saved ? Math.round(saved.y) : bottom - gap),
     ),
   };
-  const width = Math.round(320 * scale);
-  const height = Math.min(s.height, Math.round(Math.max(400, wanted) * scale));
+  const height = Math.min(s.height, Math.max(compact,Math.round(wanted*scale)));
   const extra = height - Math.round(400 * scale);
   return {
-    base, width, height, extra,
-    x: base.x,
+    base, width, height, extra, extraX, limit,
+    x: base.x-extraX,
     y: Math.max(p.y, base.y - extra),
   };
 }

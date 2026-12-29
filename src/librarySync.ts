@@ -8,6 +8,7 @@ import { decodeSync, encodeSync, type Target } from "./noteSync.ts";
 import type { Slot } from "./schedule";
 import type { FilingRule } from "./noteFiling";
 import { noteCopy } from "./noteRecovery.ts";
+import { validPetSize } from "./petControls.ts";
 
 export type Local = { data: Data; pet: PetBook; traits: Traits };
 export type Binding = {
@@ -131,7 +132,7 @@ function pref(name:string,value:unknown) {
     }
     case "scheduleStep":check([5,15,30,60].includes(value as number));break;
     case "theme":case "petId":check(typeof value==="string");break;
-    case "petSize":check(["small","medium","large"].includes(String(value)));break;
+    case "petSize":check(validPetSize(value));break;
     case "petMotion":case "autoPet":check(typeof value==="boolean");break;
     case "countdownMinutes":case "focusMinutes":case "restMinutes":
       check(typeof value==="number" && integer(value) && value<=10080);break;

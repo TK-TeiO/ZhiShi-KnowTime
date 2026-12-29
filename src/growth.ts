@@ -1,6 +1,7 @@
 import {bookOf, date, type Data, type Item, type Log} from "./model.ts";
 import {revisionOf} from "./noteLayout.ts";
 import type {Card} from "./recall.ts";
+import {fabrics,type Fabric,type Outfit} from "./petOutfit.ts";
 
 export type Lesson = {
   id:string; cardId:string; revision:string; task:string; day:string; lookId:string;
@@ -13,6 +14,7 @@ export type Award = {
 };
 export type BookGrowth = {
   bookId:string; lookId?:string; goal?:string; pin?:string;
+  worn?:{cap?:string;badge?:string}; fabric?:Fabric; onCap?:boolean;
   awards:Award[]; lessons:Lesson[];
 };
 export function growthOf(d:Data,id:string):BookGrowth {
@@ -31,6 +33,27 @@ export function changeLook(d:Data,lookId:string):Partial<Data>{
 }
 export function pinned(g:BookGrowth) {
   return g.awards.find(a=>a.key===g.pin)?.kind??"";
+}
+// Before 0.52 a book had a single pin. Keep the last selection readable by older builds.
+export function wearing(g:BookGrowth) {
+  const cap=g.awards.find(a=>a.kind==="学士帽"&&a.key===(g.worn?g.worn.cap:g.pin));
+  const badge=g.awards.find(a=>a.kind!=="学士帽"&&a.key===(g.worn?g.worn.badge:g.pin));
+  return {cap:cap?.key,badge:badge?.key};
+}
+export function outfitOf(g:BookGrowth):Outfit {
+  const slots=wearing(g);
+  const badge=g.awards.find(a=>a.key===slots.badge)?.kind;
+  return {cap:!!slots.cap,badge:badge==="学士帽"?undefined:badge,onCap:!!g.onCap,
+    fabric:g.fabric&&Object.hasOwn(fabrics,g.fabric)?g.fabric:"midnight"};
+}
+export function toggleWear(g:BookGrowth,key:string):BookGrowth {
+  const award=g.awards.find(a=>a.key===key);
+  if(!award)return g;
+  const worn=wearing(g);
+  const slot=award.kind==="学士帽"?"cap":"badge";
+  const remove=worn[slot]===key;
+  worn[slot]=remove?undefined:key;
+  return {...g,worn,pin:remove?(worn.cap??worn.badge??""):key};
 }
 export function cardRevision(c:Card) {
   return revisionOf(JSON.stringify([c.kind,c.question,c.answer,c.why]));
@@ -98,7 +121,8 @@ function indexed(d:Data) {
 export function progress(d:Data,id:string){return indexed(d)(id)}
 function grant(g:BookGrowth,a:Omit<Award,"rule">,pin=false):BookGrowth{
   if(g.awards.some(old=>old.key===a.key))return g;
-  return {...g,awards:[{...a,rule:1},...g.awards],pin:pin?a.key:g.pin};
+  const next:BookGrowth={...g,awards:[{...a,rule:1},...g.awards]};
+  return pin?toggleWear(next,a.key):next;
 }
 // Only durable logs and current leaf tasks count. Earned keepsakes survive edits and long breaks.
 export function reconcile(d:Data,day:string) {

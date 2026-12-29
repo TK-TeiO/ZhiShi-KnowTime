@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 // Paired ornaments and limbs share geometry. All transforms are in the viewBox.
 export type Pose = "idle" | "study" | "think" | "nap";
@@ -6,9 +6,11 @@ export type Pose = "idle" | "study" | "think" | "nap";
 export function Deepseek({
   happy = false,
   pose = "idle",
+  headwear,
 }: {
   happy?: boolean;
   pose?: Pose;
+  headwear?: ReactNode;
 }) {
   const seated = pose !== "idle";
   const nap = pose === "nap";
@@ -621,6 +623,7 @@ export function Deepseek({
           <path d="M181 85L190 96L181 93Z" />
           <path d="M212 126Q222 134 226 119Q235 122 229 138L222 135Z" />
         </g>
+        {headwear && <g transform="translate(-38 0) scale(1.88)">{headwear}</g>}
       </g>
       {thinking && (
         <g>
