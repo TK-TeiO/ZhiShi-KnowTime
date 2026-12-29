@@ -176,7 +176,8 @@ export function project({data:d,pet,traits}:Local) {
     rows[k]=body;
   }
   for(const {id,name,parent,done,target,due} of d.items)put("item",id,{id,name,parent,done,target,due});
-  for(const {id,task,title,start,end} of d.logs)put("log",id,{id,task,title,start,end});
+  for(const {id,task,title,start,end,bookId,sessionId} of d.logs)put("log",id,{id,task,title,start,end,
+    ...(bookId&&{bookId}), ...(sessionId&&{sessionId})});
   for(const {id,task,day,start,end,weekly,until,skips,parentId,origin} of d.schedule??[])
     put("slot",id,JSON.parse(JSON.stringify({id,task,day,start,end,weekly,until,skips,parentId,origin})));
   // Pre-upgrade deletions were explicitly local. Do not resurrect them or erase an older cloud copy.
@@ -244,6 +245,7 @@ function materialize(local:Local, chosen:Library["rows"], blocked:Set<string>, r
   const tasks=parentCheck(items);
   if(d.active&&!tasks.has(d.active.task)) throw Error("其他设备已删除正在计时的任务，请先结束本机计时。");
   const logs=take<Log>("log",(v,id)=>check(v.id===id&&typeof v.title==="string"&&
+    (v.bookId===undefined||validId(v.bookId))&&(v.sessionId===undefined||validId(v.sessionId))&&
     validId(v.task)&&integer(v.start)&&integer(v.end)&&v.start<=v.end)).sort((a,b)=>a.start-b.start);
   const schedule=take<Slot>("slot",(v,id)=>check(v.id===id&&tasks.has(v.task)&&isDate(v.day)&&
     integer(v.start)&&integer(v.end)&&v.start<v.end&&v.end<=2880&&

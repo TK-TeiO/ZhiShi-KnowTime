@@ -161,7 +161,7 @@ export function CompanionSettings({
           {companions.length > 1 && (
             <button onClick={choose}>
               <Grid2X2 />
-              更换伙伴
+              更换默认伙伴
             </button>
           )}
           {awake && resetPosition && (

@@ -17,6 +17,7 @@ import {imeKey} from "./noteKeys";
 type Props={
   create:boolean;noteId:string;cards:Card[];day:string;notes:Entry[];token:string;
   marks?:ScanMark[];sample?:boolean;
+  review?:Card;teach:(card:Card,seen:boolean,review:()=>void)=>void;
   write:(before:Card[],next:Card[],marks?:ScanMark[])=>Promise<boolean>;saveNote:(n:Entry)=>Promise<boolean>;
   close:()=>void;
 };
@@ -37,8 +38,8 @@ export function RecallDialog(props:Props){
   const [filter,filterBy]=useState<Filter>("全部");
   const [due,limit]=useState(cards.some(c=>isDue(c,day)));
   const [current,mine]=useState(false);
-  const [run,start]=useState<Session>();
-  const [back,flip]=useState(false);
+  const [run,start]=useState<Session|undefined>(()=>props.review?sessionFor([props.review]):undefined);
+  const [back,flip]=useState(!!props.review);
   const [edit,change]=useState<{card:Card;fields:Content}>();
   const card=run&&cards.find(c=>run.queue[0]===c.id);
   const all=useMemo(()=>reviewList(cards,day,false,filter,current?noteId:""),[cards,day,filter,current,noteId]);
@@ -94,7 +95,7 @@ export function RecallDialog(props:Props){
     if(result)void persist(result.cards,()=>present(result.session));
   }
   async function remove(c:Card){
-    if(busy||!await ask({title:"移除这张卡片？",message:"会删除本机卡片及其复习进度，原笔记不受影响。此操作不能撤销。",action:"移除卡片",danger:true}))return;
+    if(busy||!await ask({title:"移除这张卡片？",message:"会删除本机卡片、复习进度及关联讲题小结。原笔记和已获徽章保留。此操作不能撤销。",action:"移除卡片",danger:true}))return;
     void persist(cards.filter(item=>item!==c),()=>{
       if(run)present({...run,queue:run.queue.filter(id=>id!==c.id)});
       else say("已移除卡片，原笔记不变。");
@@ -113,6 +114,10 @@ export function RecallDialog(props:Props){
   }
   const undoButton=<button disabled={busy||!run?.past.length} onClick={undo}><Undo2/>撤回上一题</button>;
   const actions=(c:Card)=><>
+    <button className="teach-trigger" disabled={busy} onClick={()=>props.teach(c,!!run&&back,()=>{
+      if(!run)present(sessionFor([c]));
+      flip(true);
+    })}><MessageSquare/>讲给伙伴</button>
     <button disabled={busy} onClick={()=>{warn("");say("");change({card:c,fields:c})}} aria-label="编辑卡片" title="编辑卡片"><PenLine/></button>
     <button disabled={busy} onClick={()=>void remove(c)} aria-label="移除卡片" title="移除卡片"><Trash2/></button>
   </>;

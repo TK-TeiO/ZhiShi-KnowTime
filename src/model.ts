@@ -17,6 +17,8 @@ export type Item = {
   due: string;
 };
 export type Log = {
+  bookId?: string;
+  sessionId?: string;
   id: string;
   task: string;
   title: string;
@@ -26,6 +28,8 @@ export type Log = {
 
 export type TimerMode = "up" | "down" | "pomodoro";
 export type Active = {
+  bookId?: string;
+  sessionId?: string;
   mode?: TimerMode;
   limit?: number;
   restMinutes?: number;
@@ -57,6 +61,7 @@ export type Data = ChatSettings & {
   sectionMaps?: import('./sectionMap').MapBook;
   noteShelf?: import('./noteOrganize').Shelf;
   reviewCards?: import("./recall").Card[];
+  growth?: import("./growth").BookGrowth[];
   reviewScans?: import("./cardScan").ScanMark[];
   filingRules?: import("./noteFiling").FilingRule[];
   chat: ChatBook;
@@ -134,8 +139,16 @@ export function duration(d: Data) {
   if (d.mode === "pomodoro") return (d.focusMinutes ?? 25) * 60000;
   return undefined;
 }
+export function bookOf(items: Item[], task: string) {
+  const index = new Map(items.map(i => [i.id, i]));
+  let item = index.get(task);
+  for (let n = 0; item?.parent && n < items.length; n++) item = index.get(item.parent);
+  return item && !item.parent ? item.id : undefined;
+}
 export function startTimer(d: Data, selected: Item, now: number): Active {
   return {
+    bookId: bookOf(d.items,selected.id),
+    sessionId: uid(),
     task: selected.id,
     title: selected.id === "base" ? "自由专注" : selected.name,
     since: now,
@@ -203,7 +216,8 @@ export function split(a: Active, now: number): Log[] {
       let d = new Date(x);
       d.setHours(24, 0, 0, 0);
       let end = Math.min(y, +d);
-      out.push({ id: uid(), task: a.task, title: a.title, start: x, end });
+      out.push({ id: uid(), task: a.task, title: a.title, start: x, end,
+        ...(a.bookId && {bookId:a.bookId}), ...(a.sessionId && {sessionId:a.sessionId}) });
       x = end;
     }
   }

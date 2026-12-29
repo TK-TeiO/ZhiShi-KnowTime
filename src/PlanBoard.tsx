@@ -18,8 +18,10 @@ import {
 import { brief } from "./model";
 import type { Data, Item } from "./model";
 import "./plan.css";
+import {GrowthStrip} from "./GrowthCenter";
 
 type Props = {
+  grow:()=>void;
   d: Data;
   patch: (update: Partial<Data>) => void;
   plan: (parent: string, editing?: Item) => void;
@@ -122,6 +124,7 @@ function revealBranch(board: HTMLDivElement, animate: boolean, alignEnd = true) 
 }
 
 export function PlanBoard({
+  grow,
   d,
   patch,
   plan,
@@ -224,6 +227,7 @@ export function PlanBoard({
           帮我拆解计划
         </button>
       </div>
+      <GrowthStrip d={d} open={grow}/>
       <div className="pb-stats">
         {count > 0 && (
           <div className="pb-navigation">

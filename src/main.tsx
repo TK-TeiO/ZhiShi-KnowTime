@@ -39,6 +39,8 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import {RecallDialog} from "./RecallDialog";
+import {anchorLogs,changeLook,growthOf,lookOf,pinned,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
+import {GrowthCenter,PartnerChoice,Regalia,type GrowthEntry} from "./GrowthCenter";
 import {RecallExamples} from "./CardExamplesView";
 import {mergeMarks,type ScanMark} from "./cardScan";
 import {emptyCards,isDue,type Card} from "./recall";
@@ -185,7 +187,7 @@ function persist(data: Data) {
   updateStatus("保存中");
   saves.push(data);
 }
-const recallPending = () => !!document.querySelector('.mr-dialog[open][data-pending="true"]');
+const recallPending = () => !!document.querySelector(':is(.mr-dialog,.growth-dialog)[open][data-pending="true"]');
 window.onbeforeunload = (e) => {
   if (
     (!native && recallPending() && !discarding) ||
@@ -230,7 +232,7 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, reviewScans:_scans, ...data }: Data) {
+function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, reviewScans:_scans, growth:_growth, ...data }: Data) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
@@ -243,16 +245,24 @@ const channel = new BroadcastChannel("zhishi-local");
 function App({ initial }: { initial: Data }) {
   useEffect(() => { void loadPetMemory(); }, []);
   const [d, set] = useState(()=>{
-    if(!initial.schedule?.some(s=>s.weekly===undefined))return initial;
+    const growth=reconcile(initial,date());
+    const loaded=growth.length===(initial.growth?.length??0)&&growth.every((g,i)=>initial.growth?.[i]===g)
+      ?initial:{...initial,growth};
+    if(!initial.schedule?.some(s=>s.weekly===undefined))return loaded;
     const now=new Date();
     const day=axisDay(date(now),now.getHours()*60+now.getMinutes());
     const first=shift(day,-((new Date(day+"T12:00").getDay()+6)%7));
-    return {...initial,schedule:upgrade(initial.schedule,first)};
+    return {...loaded,schedule:upgrade(initial.schedule,first)};
   }),
     ref = useRef(d);
   useEffect(()=>{if(d!==initial)persist(ref.current)},[]);
   function patch(update: Partial<Data>) {
     const next = { ...ref.current, ...update };
+    if(update.items||update.logs||update.reviewCards||update.growth){
+      if(update.items && !update.logs && update.items.length<ref.current.items.length)
+        next.logs=anchorLogs(ref.current.items,ref.current.logs);
+      next.growth=reconcile(next,date());
+    }
     if(update.notes&&next.librarySync?.allContent&&!("librarySync" in update)){
       const before=ref.current.notes.filter(n=>n.kind==="知识笔记");
       const after=update.notes.filter(n=>n.kind==="知识笔记");
@@ -358,7 +368,9 @@ function App({ initial }: { initial: Data }) {
     noteLeave = useRef<null|(()=>Promise<boolean>)>(null),
     unsavedNote = useRef(false),
     [pet, setPet] = useState(false),
-    [choosing, choosePet] = useState(false),
+    [choosing, choosePet] = useState<boolean|"default">(false),
+    [planLook,setPlanLook] = useState(""),
+    [growthEntry,openGrowth] = useState<GrowthEntry>(),
     [settingsPage, selectSettings] = useState(0),
     [settingsCompact, compactSettings] = useState(false),
     [webMode, setWebMode] = useState(false),
@@ -366,7 +378,7 @@ function App({ initial }: { initial: Data }) {
     [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
-    [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean}>(),
+    [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean;review?:Card}>(),
     [key, secret] = useState(""),
     [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
@@ -390,7 +402,7 @@ function App({ initial }: { initial: Data }) {
   const traits = usePrivateTraits(d.chat, d.logs);
   const chats = useChats(d, ref, patch, key, traits);
   const github = useGitHubNotes(d, ref, patch, readyForMigration, () =>
-    unsavedNote.current || !!modal || !!recall || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open],.organize-dialog[open]"), traits,
+    unsavedNote.current || !!modal || !!recall || !!growthEntry || !!chats.pending.size || !!document.querySelector(".zs-prompt[open],.recovery-dialog[open],.organize-dialog[open]"), traits,
   );
   const busy = chats.waiting;
   const fail = (error: string) => chats.edit({ error });
@@ -421,7 +433,9 @@ function App({ initial }: { initial: Data }) {
       }
     } else enter();
   }
-  const look = companionFor(d.petId);
+  const partnerBook=studyingBook(d);
+  const look = companionFor(lookOf(d,partnerBook));
+  const regalia=pinned(growthOf(d,partnerBook));
   const a = d.active,
     resting = a?.phase === "rest",
     find = (id: string) => d.items.find((i) => i.id === id)!,
@@ -525,16 +539,30 @@ function App({ initial }: { initial: Data }) {
   function storeEntry(n: Entry) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
+  async function saveGrowth(bookId:string,apply:(g:BookGrowth)=>BookGrowth) {
+    const current=ref.current;
+    if(!current.items.some(i=>i.id===bookId&&!i.parent))return false;
+    const before=growthOf(current,bookId);
+    const after=apply(before);
+    if(after===before)return false;
+    patch({growth:replaceGrowth(current,after)});
+    if(saves.blocked)saves.retry(ref.current);
+    while(saves.pending)await saves.pending;
+    if(!saves.blocked)return true;
+    if(growthOf(ref.current,bookId)===after)patch({growth:replaceGrowth(ref.current,before)});
+    return false;
+  }
   async function writeCards(before:Card[],after:Card[],marks?:ScanMark[]){
     while(saves.pending)await saves.pending;
     if((ref.current.reviewCards??emptyCards)!==before)return false;
     const prior=ref.current.reviewScans;
+    const priorGrowth=ref.current.growth;
     const reviewScans=marks?mergeMarks(ref.current.notes,prior??[],marks):prior;
     patch({reviewCards:after,reviewScans});
     if(saves.blocked)saves.retry(ref.current);
     while(saves.pending)await saves.pending;
     if(!saves.blocked)return true;
-    if(ref.current.reviewCards===after&&ref.current.reviewScans===reviewScans)patch({reviewCards:before,reviewScans:prior});
+    if(ref.current.reviewCards===after&&ref.current.reviewScans===reviewScans)patch({reviewCards:before,reviewScans:prior,growth:priorGrowth});
     return false;
   }
   async function restoreNote(n:Entry,expected?:Entry){
@@ -663,7 +691,7 @@ function App({ initial }: { initial: Data }) {
             )
               return;
             if (recallPending() && !(await ask({
-              title: "退出并放弃未保存的卡片或整理结果？",
+              title: "退出并放弃未保存的讲题、卡片或整理结果？",
               message: "未保存的内容将丢失。已发出的材料无法撤回，已保存的卡片和自评仍在本机。",
               danger: true, action: "放弃并退出", icon: Bell,
             }))) return;
@@ -707,6 +735,7 @@ function App({ initial }: { initial: Data }) {
     const sync = () =>
       channel.postMessage({
         petId: look.id,
+        regalia,
         timerKey: petTimerKey(d, petSession.current),
         canFinish: !!a && (resting || elapsed(a, now) >= 1000),
         size: d.petSize ?? "medium",
@@ -723,9 +752,8 @@ function App({ initial }: { initial: Data }) {
         (e.data === "previous" || e.data === "next") &&
         companions.length > 1
       ) {
-        patch({
-          petId: adjacent(ref.current.petId, e.data === "previous" ? -1 : 1).id,
-        });
+        const current=ref.current;
+        patch(changeLook(current,adjacent(lookOf(current,studyingBook(current)),e.data==="previous"?-1:1).id));
         return;
       }
       if (e.data === "close") togglePet(false);
@@ -826,6 +854,7 @@ function App({ initial }: { initial: Data }) {
     notify("");
   }
   function plan(p: string, x?: Item) {
+    setPlanLook(x ? growthOf(d,x.id).lookId??"" : companionFor(d.petId).id);
     edit(x);
     under(p);
     show("plan");
@@ -845,6 +874,7 @@ function App({ initial }: { initial: Data }) {
         title: "删除这" + (i.parent ? "项任务" : "份计划书") + "？",
         subject: i.name,
         message:
+          (i.parent?"":"本书的伙伴、纪念和讲题小结会一并删除，复习卡片保留。")+
           "下属子任务和关联的周历安排也会删除。已完成的计时会保留在历史记录中。",
         action: "删除" + type,
         danger: true,
@@ -945,7 +975,7 @@ function App({ initial }: { initial: Data }) {
     );
     go(1);
   }
-  function addTasks(items: Item[], bookId: string, created?: Item) {
+  function addTasks(items: Item[], bookId: string, created?: Item, lookId?:string) {
     const current = ref.current;
     if (!items.length) return;
     // 同一次预览使用固定任务 ID，连续确认不可追加第二次。
@@ -966,6 +996,7 @@ function App({ initial }: { initial: Data }) {
     }
     patch({
       items: [...current.items, ...(created ? [created] : []), ...items],
+      ...(created&&{growth:replaceGrowth(current,{...growthOf(current,bookId),lookId})}),
       ...(!current.active ? { book: bookId, task: items[0].id } : {}),
     });
     const inboxId = importText?.inboxId;
@@ -1240,6 +1271,7 @@ function App({ initial }: { initial: Data }) {
                         onClick={() => togglePet(!pet)}
                       >
                         <Portrait look={look} pose={timerPose(a)} />
+                        <Regalia kind={regalia}/>
                         <b>{pet ? "收起桌宠" : "唤醒桌宠"}</b>
                       </button>
                       <div className="eyebrow">
@@ -1375,6 +1407,7 @@ function App({ initial }: { initial: Data }) {
                 </section>
               </div>
               <PlanBoard
+                grow={()=>openGrowth({bookId:d.book})}
                 d={d}
                 patch={patch}
                 plan={plan}
@@ -1580,7 +1613,7 @@ function App({ initial }: { initial: Data }) {
                       : undefined
                   }
                   wake={() => togglePet(!pet)}
-                  choose={() => choosePet(true)}
+                  choose={() => choosePet("default")}
                 />
                 {settingsPage === 2 && <MemoryControl />}
                 {settingsPage === 2 && <VoiceSettings />}
@@ -1625,10 +1658,10 @@ function App({ initial }: { initial: Data }) {
       </div>
       {choosing && (
         <CompanionPicker
-          current={look}
+          current={choosing==="default"?companionFor(d.petId):look}
           close={() => choosePet(false)}
           apply={(id) => {
-            patch({ petId: id });
+            patch(choosing==="default"?{petId:id}:changeLook(ref.current,id));
             choosePet(false);
           }}
         />
@@ -1663,6 +1696,7 @@ function App({ initial }: { initial: Data }) {
                 items: editing
                   ? d.items.map((i) => (i.id === x.id ? x : i))
                   : [...d.items, x],
+                ...(!parent&&{growth:replaceGrowth(d,{...growthOf(d,x.id),lookId:planLook})}),
                 ...(!editing && !a
                   ? { task: x.id, book: parent ? d.book : x.id }
                   : {}),
@@ -1683,6 +1717,7 @@ function App({ initial }: { initial: Data }) {
                 defaultValue={editing?.name}
               />
             </label>
+            {!parent&&<PartnerChoice d={d} value={planLook} change={setPlanLook}/>}
             <label>
               目标时长（分钟，选填）
               <input
@@ -1718,7 +1753,11 @@ function App({ initial }: { initial: Data }) {
         </WindowCard>
       )}
       {recall&&<RecallDialog {...recall} cards={reviewCards} marks={d.reviewScans} day={today} notes={d.notes} token={key}
+        teach={(card,seen,review)=>openGrowth({bookId:partnerBook,card,seen,review})}
         write={writeCards} saveNote={restoreNote} close={()=>openRecall(undefined)}/>}
+      {growthEntry&&<GrowthCenter d={d} today={today} token={key} entry={growthEntry}
+        save={saveGrowth} close={()=>openGrowth(undefined)} cards={()=>{openGrowth(undefined);openRecall({noteId:"",create:true})}}
+        review={card=>{openGrowth(undefined);if(growthEntry.review)growthEntry.review();else openRecall({noteId:"",create:false,review:card})}}/>}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
           syncEnabled={github.sync?.enabled}
@@ -1763,6 +1802,7 @@ function Pet() {
   const [info, set] = useState({
       name: "知时",
       petId: "",
+      regalia: "",
       timerKey: "",
       canFinish: false,
       size: "medium",
@@ -2093,6 +2133,7 @@ function Pet() {
               : info.pose
           }
         />
+        <Regalia kind={info.regalia}/>
       </button>
     </div>
   );

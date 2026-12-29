@@ -21,6 +21,16 @@ const note={id:"note1",kind:"知识笔记",day,text:"塔的高度",document:{ver
   pages:[{question:"如何测距",answer:"三角形"}]}};
 const item=(id)=>({id,name:id,parent:"base",done:false,target:45,due:day});
 const timer=id=>({id,task:"one",title:"练习",start:1000,end:2600});
+test("计划书计时保留归属，伙伴目标、讲题小结和复习卡不进入同步资料",()=>{
+  const {local}=device();
+  local.data.items.push(item("one"));
+  local.data.logs=[{...timer("sample"),bookId:"base",sessionId:"group1"}];
+  local.data.growth=[{bookId:"base",goal:"私有目标",lessons:[{summary:"私有小结"}]}];
+  local.data.reviewCards=[{question:"私有卡片"}];
+  const rows=JSON.stringify(project(local).rows);
+  assert.doesNotMatch(rows,/私有/);
+  assert.match(rows,/group1/);
+});
 function device(){
   return {state:{target,generation:0,base:{}},local:{
     data:{items:[{...item("base"),parent:""}],task:"base",book:"base",logs:[],notes:[],

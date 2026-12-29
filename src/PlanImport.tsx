@@ -26,6 +26,8 @@ import {
 } from "./planImportModel";
 import { heading } from "./studyPages";
 import { ask } from "./PromptHost";
+import {PartnerChoice} from "./GrowthCenter";
+import {companionFor} from "./Companions";
 import "./planImport.css";
 
 type Props = {
@@ -33,7 +35,7 @@ type Props = {
   newBook?: boolean;
   d: Data;
   close: () => void;
-  apply: (items: Item[], bookId: string, created?: Item) => void;
+  apply: (items: Item[], bookId: string, created?: Item, lookId?:string) => void;
 };
 
 function destinations(items: Item[], book: string) {
@@ -57,6 +59,7 @@ function destinations(items: Item[], book: string) {
 export function PlanImport({ text, d, close, apply, newBook }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [book, setBook] = useState(newBook ? "" : d.book);
+  const [look,setLook] = useState(companionFor(d.petId).id);
   const [initialTitle] = useState(() => heading(text) || "新学习计划");
   const [title, setTitle] = useState(initialTitle);
   const [parent, setParent] = useState(d.book);
@@ -126,7 +129,7 @@ export function PlanImport({ text, d, close, apply, newBook }: Props) {
       target: 0,
       due: "",
     };
-    apply(importItems(rows, root.id), root.id, root);
+    apply(importItems(rows, root.id), root.id, root,look);
   }
   async function cancel() {
     if (
@@ -252,6 +255,7 @@ export function PlanImport({ text, d, close, apply, newBook }: Props) {
             </label>
           )}
         </div>
+        {!book&&<PartnerChoice d={d} value={look} change={setLook}/>}
         {editing ? (
           <div className="pi-source">
             <div className="pi-info">

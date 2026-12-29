@@ -12,6 +12,124 @@ import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
 import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.ts";
 import { companionRoster } from "./src/companionOrder.ts";
 import { readFileSync as readCatalog } from "node:fs";
+import * as grow from "./src/growth.ts";
+import * as teach from "./src/teaching.ts";
+
+test("计划书按标识跟随活动计时，换人不改默认、不串同名书和旧纪念", () => {
+  const d=teach.demoBook("2026-09-10");
+  const g=d.growth[0];
+  d.items.push({...d.items[0],id:"other"});
+  d.petId="classic";
+  d.active=startTimer(d,d.items[1],1000);
+  d.book="other";
+  assert.equal(grow.studyingBook(d),g.bookId);
+  Object.assign(d,grow.changeLook(d,"kimi-q"));
+  assert.equal(grow.lookOf(d,g.bookId),"kimi-q");
+  assert.equal(grow.lookOf(d,d.book),"classic");
+  assert.equal(grow.progress(d,d.book).total,0);
+  assert.equal(grow.growthOf(d,g.bookId).awards[0].lookId,"qwen-q");
+  const [part]=split(d.active,61000);
+  assert.equal(part.bookId,g.bookId);
+  assert.equal(part.sessionId,d.active.sessionId);
+  d.active=null;
+  assert.equal(grow.studyingBook(d),"other");
+  assert.deepEqual(grow.changeLook(d,"kimi-q"),{petId:"kimi-q"});
+});
+
+test("只计已存区间，暂停和重复不算，跨日拆分，三天可不连续",()=>{
+  const d=blank(), t=+new Date("2026-09-11T00:00:00");
+  const row=(start,end)=>({task:"base",start:t+60000*start,end:t+60000*end});
+  d.logs=[row(-10,10),row(-5,8),row(12,14),row(14,8),{...row(100,200),task:"missing"}];
+  d.active=startTimer(d,d.items[0],t);
+  const p=grow.progress(d,"base");
+  assert.equal(p.total,22*60000);
+  assert.equal(p.days.get("2026-09-10"),10*60000);
+  assert.equal(p.regular,2);
+  d.logs.push(row(6*1440,6*1440+10));
+  d.growth=grow.reconcile(d,"2026-09-17");
+  assert.deepEqual(d.growth[0].awards.map(a=>a.key),["regular","start"]);
+  d.logs=[];
+  assert.deepEqual(grow.reconcile(d,"2027-01-01"),d.growth);
+});
+
+test("旧记录在任务移除前保留已知归属，未找到的同名任务不匹配",()=>{
+  const d=teach.demoBook("2026-09-10");
+  const logs=d.logs.map(({bookId,...rest})=>rest);
+  d.logs=grow.anchorLogs(d.items,[...logs,{...logs[0],task:"removed",start:0,end:200000}]);
+  d.items=[d.items[0]];
+  assert.equal(grow.progress(d,d.book).total,48*60000);
+  assert.equal(d.logs[2].bookId,undefined);
+  d.items=[];
+  assert.deepEqual(grow.reconcile(d,"2026-09-12"),[]);
+});
+
+test("末级任务按当前范围汇总，扩容和撤销不撤奖，重复保存不重复授勋",()=>{
+  const d=teach.demoBook("2026-09-10");
+  const stats=grow.progress(d,d.book);
+  assert.equal(stats.done,2);
+  assert.equal(stats.tasks.length,4);
+  d.items[2].parent=d.items[1].id;
+  assert.equal(grow.progress(d,d.book).tasks.length,3);
+  d.items.forEach(t=>t.done=true);
+  d.growth=grow.reconcile(d,"2026-09-10");
+  d.items[3].done=false;
+  d.growth=grow.reconcile(d,"2026-09-11");
+  const g=grow.graduate(d.growth[0],"kimi-q","2026-09-11");
+  assert.equal(g.awards.filter(a=>a.key==="chapter").length,1);
+  assert.equal(grow.pinned(g),"学士帽");
+  assert.equal(grow.graduate(g,"qwen-q","2026-09-12"),g);
+});
+
+test("同卡讲题小结与自评分开，隔日同版本独立变式才可确认授勋",()=>{
+  const d=teach.demoBook("2026-09-10"),g=d.growth[0],c=d.reviewCards[0];
+  const before=JSON.stringify(c);
+  const l={...g.lessons[0],id:"round",outcome:"独立变式",variant:"换条件",day:"2026-09-10"};
+  for(const patch of [{day:"2026-09-09"},{outcome:"借助提示"},{revision:"old"},{variant:""}]){
+    const test=grow.addLesson(g,{...l,...patch},c);
+    assert.equal(grow.honorTeacher(test,c,"qwen-q",l.day),test);
+  }
+  const next=grow.addLesson(g,l,c);
+  assert.equal(grow.addLesson(next,l,c),next);
+  assert.equal(grow.teacherEvidence(next,{...c,answer:"另一版本"}),undefined);
+  const award=grow.honorTeacher(next,c,"qwen-q",l.day);
+  assert.equal(grow.pinned(award),"专题小教员");
+  assert.equal(grow.honorTeacher(award,c,"kimi-q",l.day),award);
+  assert.equal(JSON.stringify(c),before);
+  d.growth=[award];d.reviewCards=[];
+  const after=grow.reconcile(d,l.day)[0];
+  assert.equal(after.lessons.length,0);
+  assert.equal(after.awards.length,2);
+});
+
+test("本机示例真的按所教队列执行，客观变式独立核对",()=>{
+  assert.match(teach.demonstrate(false,false).reply,/淘汰 1 和 1/);
+  assert.equal(teach.demonstrate(true,true).result,"继续");
+  assert.equal(teach.demonstrate(false,true).result,"讲清");
+  assert.equal(teach.checkVariation("1，3").result,"独立正确");
+  assert.equal(teach.checkVariation("1，2").result,"待练习");
+});
+
+test("提示、重试、重复变式、模型误判和未确认不能证明独立掌握",()=>{
+  const input={mode:"做变式",source:"AI 陪练",answerCount:1,hinted:false,confirmed:true,
+    result:"独立正确",reason:"指出了区别",question:"多少？",variant:"改变条件？",previous:[]};
+  assert.equal(teach.evaluate(input),"独立变式");
+  for(const patch of [{answerCount:0},{answerCount:2},{confirmed:false},{result:"讲清"},{reason:""},{hinted:true},
+    {variant:" 多 少?"},{previous:[{variant:"改 变条件"}]}]){
+    assert.notEqual(teach.evaluate({...input,...patch}),"独立变式");
+  }
+});
+
+test("讲题只发白名单字段和本轮对话，模型没有颁奖或打分指令",()=>{
+  const card=teach.demoBook("2026-09-10").reviewCards[0];
+  const prompt=teach.promptFor({...card,grade:"私人自评",initial:"私人原文",source:{ref:{noteId:"私有标识"}}},"讲原理",[{role:"我",text:"装入先后"}]);
+  assert.doesNotMatch(prompt,/私人|私有标识|考研复习|demo-card/);
+  assert.match(prompt,/装入先后/);
+  const answer={reply:"按你说的试一下",result:"继续",hint:false,reason:""};
+  assert.deepEqual(teach.parseResponse(JSON.stringify({...answer,award:true,grade:"会了"})),answer);
+  assert.throws(()=>teach.parseResponse(JSON.stringify({...answer,hint:"否"})));
+  assert.throws(()=>teach.parseResponse("{}"));
+  assert.throws(()=>teach.promptFor(card,"做变式",Array(17).fill({role:"我",text:"a"})));
+});
 
 test("正式伙伴清单在干净构建中也有全部 24 款，千问和 Kimi 排在前两位", () => {
   const looks = JSON.parse(readCatalog(new URL("./src/mascots.json", import.meta.url), "utf8"));
