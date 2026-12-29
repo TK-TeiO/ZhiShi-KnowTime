@@ -1,4 +1,5 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { shareCapture } from "./demoProgress.ts";
 import type { AnswerMode, Thread, Message } from "./conversations";
 import {
   initialView, pageEvent, pageSummary, parseReferences, readPages, simulatePages, validFrames,
@@ -134,6 +135,9 @@ export function snapshotThread(thread: Thread, views: WeakMap<Message, PageViews
   return { ...thread, messages: thread.messages.map(m => {
     if (m.role !== "assistant") return m;
     const text = savePageViews(m.text, views.get(m));
-    return text === m.text ? m : { ...m, text };
+    if (text === m.text) return m;
+    const copy = { ...m, text };
+    shareCapture(m, copy);
+    return copy;
   }) };
 }

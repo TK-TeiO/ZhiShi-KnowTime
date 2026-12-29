@@ -1,6 +1,7 @@
 import type { Entry } from "./model";
 import type { Message } from "./conversations";
 import type { StudyPage } from "./studyPages";
+import { captured } from "./demoProgress.ts";
 import { readableNote } from "./noteTree.ts";
 
 export const roles = ["知识", "题目", "解答", "纠正", "演示", "理解", "问答"] as const;
@@ -84,8 +85,10 @@ export function roundPieces(messages: Message[], picture: (m: Message) => string
     if (m.role !== "assistant") return;
     if (m.text.trim() && (index === undefined || i === index)) {
       const img = prior && picture(prior);
+      const demoProgress = captured(m);
       pieces.push({
         ...pieceFor("", "内置问答"), answer: m.text,
+        ...(demoProgress && {demoProgress}),
         privateRound: !!(prior?.viaNotes || m.evidence),
         question: prior?.text.trim() || "内置回答", picture: img,
         missing: (prior?.imageAttached && !img) || undefined,
@@ -115,6 +118,7 @@ export function collectExcerpts(pieces: Piece[], target: Entry | undefined, id: 
     return {
       question: p.question.trim() || firstLine(p.answer) || (p.picture ? "图片摘录" : "待补图"),
       answer: p.answer.trim() || (p.picture ? "见原图" : "待补图"),
+      ...(p.demoProgress && {demoProgress: p.demoProgress}),
       picture: p.picture, missing: !p.picture && p.missing || undefined,
       excerpt: readExcerpt({ ...p.excerpt, series: p.excerpt.role === "演示" && p.picture ? series : undefined, url: url || undefined, comment: p.excerpt.comment?.trim() || undefined }),
     };

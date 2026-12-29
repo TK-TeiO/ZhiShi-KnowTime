@@ -11,6 +11,7 @@ import {
 } from "./richBlocks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { readDiagram, type Diagram } from "./diagramSpec.ts";
+import { demoSource, progressToken, savedPoint, validatedProgress, type DemoProgress } from "./demoProgress.ts";
 import type { Entry } from "./model";
 import type { SavedNote } from "./noteLinks";
 import { readableNote, sectionPath } from "./noteTree.ts";
@@ -18,7 +19,7 @@ import type { StudyPage } from "./studyPages";
 
 export type Clip = { spec: Diagram; fence: string };
 export type NoteBlock = { kind: "markdown" | "interactive"; source: string };
-export type Demo = Clip & { pages: number[] };
+export type Demo = Clip & { pages: number[]; slot?: number };
 
 // 与阅读器使用同一 Markdown 解析器、同一组件校验器。嵌套列表和引用整体保留，
 // 避免把普通代码示例里的围栏当成真正的组件。各块拼回去必须逐字等于原稿。
@@ -124,20 +125,21 @@ function pageClips(p: StudyPage) {
   }
   return clips;
 }
-export function demoIndex(text: string, pages: StudyPage[]) {
+export function demoIndex(text: string, pages: StudyPage[], core?: DemoProgress) {
   const all = new Map<string, Demo>();
   const marked = new Set<number>();
-  function add(clips: Clip[], i: number) {
+  function add(clips: Clip[], i: number, progress?: DemoProgress) {
     if (clips.length) marked.add(i);
-    for (const clip of clips) {
-      const key = JSON.stringify(clip.spec);
+    for (const [slot, clip] of clips.entries()) {
+      const state = progress && savedPoint(progress, slot, demoSource(clip.spec));
+      const key = JSON.stringify(clip.spec) + (state ? "/" + progressToken(state.value) : "");
       const known = all.get(key);
-      if (!known) all.set(key, { ...clip, pages: [i] });
+      if (!known) all.set(key, { ...clip, pages: [i], ...(slot ? {slot} : {}) });
       else if (known.pages.at(-1) !== i) known.pages.push(i);
     }
   }
-  add(parseBody(text).clips, -1);
-  pages.forEach((p, i) => add(pageClips(p), i));
+  add(parseBody(text).clips, -1, core);
+  pages.forEach((p, i) => add(pageClips(p), i, p.demoProgress));
   const demos = [...all.values()];
   return { demos, marked, extra: demos.filter((d) => d.pages[0] !== -1) };
 }
@@ -215,7 +217,7 @@ const previewCache = new WeakMap<Entry, { count: number; excerpt: string }>();
 export function notePreview(n: Entry) {
   const cached = previewCache.get(n);
   if (cached) return cached;
-  const { demos } = demoIndex(n.text, n.document?.pages ?? []);
+  const { demos } = demoIndex(n.text, n.document?.pages ?? [], n.document?.demoProgress);
   const excerpt = demos.length
     ? parseBody(n.text)
         .blocks.filter((b) => b.kind === "markdown")
@@ -295,6 +297,11 @@ function image(s: unknown) {
 }
 
 // 便携文件只收录这一篇的内容。库内记录 ID、来源会话、跨笔记链接和配置均不出库。
+export function checkedProgress(text: string, raw: unknown) {
+  if (!Array.isArray(raw) || !raw.length) return;
+  return validatedProgress(raw, parseBody(text).clips);
+}
+
 export function encodeNote(entry: Entry) {
   const { document: d, text, question } = readableNote(entry);
   const assets = usedAssets(text, d.pages, d.assets);
@@ -316,12 +323,14 @@ export function encodeNote(entry: Entry) {
     points: d.points,
     question,
     blocks: parseBody(text).blocks,
+    demoProgress: checkedProgress(text, d.demoProgress),
     pages: d.pages.map((p) => ({
       excerpt: p.excerpt === undefined ? undefined : readExcerpt(p.excerpt),
       question: p.question,
       tags: p.tags,
       layout: portableLayout(p.answer, p.layout),
       blocks: parseBody(p.answer).blocks,
+      demoProgress: checkedProgress(p.answer, p.demoProgress),
       picture: p.picture,
       missing: p.missing,
     })),
@@ -353,11 +362,13 @@ export function decodeNote(raw: string, day: string): SavedNote {
         !(p.missing && p.picture),
     );
     const answer = body(p.blocks);
+    const progress = checkedProgress(answer, p.demoProgress);
     check(p.excerpt === undefined || privateNote);
     pages.push({
       ...(p.excerpt === undefined ? {} : { excerpt: readExcerpt(p.excerpt) }),
       question: str(p.question, true),
       answer,
+      ...(progress && {demoProgress: progress}),
       ...(p.layout === undefined
         ? {}
         : { layout: importLayout(answer, p.layout, file.version) }),
@@ -387,6 +398,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
     );
   }
   const section = sectionPath(str(file.section, false, 1024));
+  const progress = checkedProgress(text, file.demoProgress);
   check(section.split("/").length <= 64);
   return {
     id: "",
@@ -396,6 +408,7 @@ export function decodeNote(raw: string, day: string): SavedNote {
     question: file.question === undefined ? undefined : str(file.question),
     document: {
       version: 1,
+      ...(progress && {demoProgress: progress}),
       ...(privateNote ? { localOnly: true as const } : {}),
       ...(board ? {board} : {}),
       ...(assets ? { assets } : {}),

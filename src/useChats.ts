@@ -1,6 +1,7 @@
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
 import { localOnly } from "./excerpts";
 import { imageQuestion, pageAnswer, snapshotThread, type PageViews } from "./pageAnswers";
+import { shareCapture } from "./demoProgress";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
   grounding,
@@ -318,6 +319,7 @@ export function useChats(
       return;
     const messages = thread.messages.slice();
     messages[index] = { ...original, knowledge };
+    shareCapture(original, messages[index]);
     const views = pageViews.get(original);
     if (views) pageViews.set(messages[index], views);
     if (draft.page?.source === original) edit({ page: { ...draft.page, source: messages[index] } });

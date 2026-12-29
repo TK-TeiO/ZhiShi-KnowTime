@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import { StudyContent as MessageBody } from "./StudyContent";
 import { PageSession } from "./PageLab";
+import { DemoLesson } from "./DemoSession";
 import { imageQuestion } from "./pageAnswers";
 import { AskLibrary, GroundedAnswer } from "./KnowledgeBaseView";
 import { noteRequest } from "./knowledgeBase";
@@ -523,6 +524,7 @@ export function ChatSpace({
                 ) : null}
                 {comparison && <Comparison parts={comparison} owner={m.originId || current.id+":"+i}
                   original={messages[i-1]?.role==="user" ? messages[i-1].text : undefined}/>}
+                <DemoLesson.Provider value={mine ? null : m}>
                 {!mine && m.evidence ? (
                   <GroundedAnswer
                     text={m.text}
@@ -547,6 +549,7 @@ export function ChatSpace({
                 ) : (
                   body && <MessageBody text={body} />
                 )}
+                </DemoLesson.Provider>
               </div>
               {!mine && m.knowledge && (
                 <AnswerTags

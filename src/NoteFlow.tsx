@@ -4,7 +4,9 @@ import { useContext, useRef, useState, useEffect, type RefObject } from "react";
 import { resizePair, unpackLayout, type Layout } from "./noteLayout";
 import type { Assets } from "./richBlocks";
 import { StudyContent } from "./StudyContent";
-import { pageCells } from "./noteFormat";
+import { DemoPage } from "./DemoSession";
+import { pageCells, parseBody } from "./noteFormat";
+import type { DemoProgress } from "./demoProgress";
 import { PanelsTopLeft } from "lucide-react";
 import "./columns.css";
 export function laneStyle(widths: number[]) {
@@ -174,6 +176,7 @@ export function QuestionPair({index,question,children}:{
 
 export function NoteFlow({
   part,
+  progress,
   text,
   layout,
   assets,
@@ -181,6 +184,7 @@ export function NoteFlow({
   mark,
 }: {
   part?:number;
+  progress?: DemoProgress;
   text: string;
   layout?: Layout;
   assets?: Assets;
@@ -196,10 +200,18 @@ export function NoteFlow({
   if ((!stored || (!write && part===undefined && widths.length===1)) && !mark)
     return <TextChange.Provider value={write?s=>write(part!,s):undefined}>
       <div data-prose-page={write?part:undefined} data-note-page={part}>
-        <StudyContent excerpt={excerpt} text={text} assets={assets} />
+        <DemoPage.Provider value={{page: part, progress}}>
+          <StudyContent excerpt={excerpt} text={text} assets={assets} />
+        </DemoPage.Provider>
       </div>
     </TextChange.Provider>;
   const cells = pageCells(text, layout);
+  let offset = 0;
+  const starts = new Map(cells.map(cell => {
+    const start = offset;
+    if (cell.kind === "interactive") offset += parseBody(cell.source).clips.length;
+    return [cell.id, start] as const;
+  }));
   const multi = widths.length > 1;
   return (
     <>
@@ -225,7 +237,9 @@ export function NoteFlow({
                       const next=packLayout(cells.map(cell=>cell.id===c.id?{...cell,source:s}:cell),widths);
                       write(part!,next.text,next.layout);
                     }:undefined}>
-                      <StudyContent excerpt={excerpt} text={c.source} assets={assets} />
+                      <DemoPage.Provider value={{page: part, offset: starts.get(c.id), progress}}>
+                        <StudyContent excerpt={excerpt} text={c.source} assets={assets} />
+                      </DemoPage.Provider>
                     </TextChange.Provider>
                   </div>
                 ))}

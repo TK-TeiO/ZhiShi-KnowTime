@@ -1,11 +1,12 @@
 {
   "name": "zhishi-desktop",
   "private": true,
-  "version": "0.56.1",
+  "version": "0.57.0",
   "type": "module",
   "scripts": {
     "test": "node --experimental-strip-types test/verify.mjs",
-    "test:unit": "node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs",
+    "test:unit": "node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs demoProgress.test.mjs nativeDemoState.test.mjs programReplay.test.mjs",
+    "test:resume": "node --experimental-strip-types test/demo-resume.mjs",
     "test:desktop": "node --experimental-strip-types test/verify.mjs --desktop --reuse --native-only",
     "verify": "node --experimental-strip-types test/verify.mjs --desktop",
     "verify:live": "node --experimental-strip-types test/verify.mjs --desktop --live",

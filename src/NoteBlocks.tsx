@@ -45,6 +45,7 @@ import {
 } from "./richBlocks";
 import "./richNotes.css";
 import { SmartUI } from "./SmartUI";
+import { DemoBoundary, DemoPage } from "./DemoSession";
 import { StudyContent } from "./StudyContent";
 import { Divider, laneStyle, LaneJump } from "./NoteFlow";
 import {
@@ -128,7 +129,11 @@ export function DemoDeck({
           </button>
         )}
       </div>
-      <SmartUI key={item.fence} spec={item.spec} />
+      <DemoPage.Provider value={{page}}>
+        <DemoBoundary key={item.fence} spec={item.spec} slot={item.slot ?? 0}>
+          <SmartUI spec={item.spec} />
+        </DemoBoundary>
+      </DemoPage.Provider>
     </div>
   );
 }

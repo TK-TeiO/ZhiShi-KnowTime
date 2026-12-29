@@ -1,0 +1,20 @@
+.demo-bookmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+  font-size: 13px;
+}
+.demo-bookmark button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border: 1px solid currentColor;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--accent, #177663);
+}
+.demo-bookmark button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.demo-bookmark small { opacity: .76; font-size: 12px; }

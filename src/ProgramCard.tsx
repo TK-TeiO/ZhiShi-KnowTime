@@ -5,12 +5,35 @@ import { fitProgram } from "./programFit";
 import "./program.css";
 import { dependencies, libraries } from "./offlineLibraries.ts";
 import { offlineHint } from "./programFormat";
+import {
+  captureAction, readProgramSnapshot, recordProgram, replayTick,
+  type CaptureProblem, type ProgramSnapshot,
+} from "./programReplay";
 import threeLicense from "../node_modules/three/LICENSE?raw";
 import chartLicense from "../node_modules/chart.js/LICENSE.md?raw";
 import colorLicense from "../node_modules/@kurkle/color/LICENSE.md?raw";
 import matterLicense from "../node_modules/matter-js/LICENSE?raw";
 
 const licenses = {three: threeLicense, orbit: "", chart: chartLicense + "\n" + colorLicense, matter: matterLicense};
+
+type Progress = "idle" | "restoring" | "restored" | "paused" | "fallback" | CaptureProblem;
+type Playback = {
+  saved?: ProgramSnapshot;
+  publish?: (value?: ProgramSnapshot) => void;
+  report: (p: Progress) => void;
+  fallback: () => void;
+  resume: { current: () => void };
+};
+const notices: Record<Progress, string> = {
+  idle: "",
+  restoring: "正在恢复演示…",
+  restored: "已恢复保存时的操作",
+  paused: "已恢复，动画已暂停",
+  fallback: "无法恢复上次操作，已从头运行。",
+  private: "为保护隐私，手填内容和本次进度不随笔记保存。演示仍可重开。",
+  gesture: "暂不支持保存这次手势，重开笔记将从头演示。",
+  limit: "操作记录超出上限，重开笔记将从头演示。",
+};
 
 // This document is constant. Even CSS and attributes pass through the
 // mirror; the script itself only ever reaches QuickJS in the worker.
@@ -23,6 +46,7 @@ function connect(
   state: (s: string) => void,
   onScale: (percent: number) => void,
   onModeChange: () => void,
+  playback: Playback,
   scene?:typeof import("./sceneView.ts").createScene,
 ) {
   const doc = frame.contentDocument!;
@@ -42,6 +66,16 @@ function connect(
     timer = 0,
     guard = 0;
   const events: unknown[] = [];
+  const { saved, publish, report } = playback;
+  const seed = saved?.seed ?? (Math.floor(Math.random() * 0xffffffff) + 1);
+  const journal = publish && recordProgram(seed, saved, publish, report);
+  let restoring = !!saved, paused = false, active = false, next = 0, deadline = 0;
+  playback.resume.current = () => {
+    if (!paused || closed) return;
+    paused = false;
+    report("idle");
+    schedule();
+  };
   function finish() {
     closed = true;
     clearTimeout(timer);
@@ -54,12 +88,19 @@ function connect(
     fit.dispose();
   }
   function failed() {
+    if (closed) return;
     finish();
     onScale(100);
+    if (restoring) {
+      playback.fallback();
+      return;
+    }
+    publish?.(undefined);
+    report("idle");
     state("error");
   }
   function schedule(ms = 0) {
-    if (closed || !visible || busy) return;
+    if (closed || !visible || busy || paused) return;
     clearTimeout(timer);
     timer = window.setTimeout(
       tick,
@@ -67,7 +108,7 @@ function connect(
     );
   }
   function tick() {
-    if (closed || busy || !visible) return;
+    if (closed || busy || !visible || paused) return;
     busy = true;
     try {
       const starting = !worker;
@@ -83,6 +124,23 @@ function connect(
           if (closed) return;
           try {
             const wake = view.render(data);
+            active = wake >= 0;
+            if (restoring && saved) {
+              // Let the worker advance one recorded step per reply. The guest
+              // and its watchdog keep the same per-step budgets as live play.
+              if (!deadline) deadline = performance.now() + 4000;
+              if (performance.now() > deadline) throw Error("replay timeout");
+              if (next < saved.ticks.length) {
+                tick();
+                return;
+              }
+              restoring = false;
+              paused = active;
+              state("ready");
+              fit.rendered();
+              report(paused ? "paused" : "restored");
+              return;
+            }
             state("ready");
             fit.rendered();
             if (!last) last = performance.now();
@@ -93,20 +151,24 @@ function connect(
           }
         };
       }
-      const now = performance.now();
-      if (last) clock += Math.max(0, now - last);
-      if (!starting) last = now;
       const width = frame.clientWidth;
-      worker.postMessage(
-        starting
-          ? { html, theme, width, time: 0 }
-          : {
-              width,
-              time: clock,
-              events: events.splice(0),
-              boxes: measure ? view.boxes() : undefined,
-            },
-      );
+      if (starting) {
+        worker.postMessage({ html, theme, width, time: 0, seed });
+      } else {
+        const boxes = measure ? view.boxes() : undefined;
+        if (restoring && saved) {
+          const packet = replayTick(saved.ticks[next++], view.element);
+          clock = packet.time;
+          worker.postMessage({ ...packet, boxes, width });
+        } else {
+          const now = performance.now();
+          if (last) clock += Math.max(0, now - last);
+          last = now;
+          const time = Math.round(clock);
+          journal?.frame(time, active);
+          worker.postMessage({ width, time, events: events.splice(0), boxes });
+        }
+      }
       measure = starting;
       guard = window.setTimeout(failed, starting ? 6500 : 1600);
     } catch {
@@ -114,11 +176,15 @@ function connect(
     }
   }
   function input(ev: Event) {
-    if (closed || !ev.target || events.length >= 48) return;
+    if (closed || restoring || !ev.target || events.length >= 48) return;
     const el = ev.target as HTMLInputElement;
     const id = el === doc.body ? 0 : view.id(el);
     if (id === undefined) return;
     const p = ev as PointerEvent;
+    if (paused) {
+      if (!["click", "input", "change", "pointerdown", "keydown"].includes(ev.type)) return;
+      playback.resume.current();
+    }
     if (scene && el.localName === "canvas" && p.type === "pointerdown") {
       if (p.isTrusted) el.setPointerCapture(p.pointerId);
       ev.preventDefault();
@@ -139,6 +205,7 @@ function connect(
       events.length > 8
     )
       return;
+    journal?.accept(captureAction(id, el, ev.type, p.buttons));
     events.push({
       name: ev.type,
       id,
@@ -210,10 +277,12 @@ function Preview({
   html,
   onScale,
   onModeChange,
+  playback,
 }: {
   html: string;
   onScale: (percent: number) => void;
   onModeChange: () => void;
+  playback: Playback;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [status, set] = useState("loading");
@@ -252,6 +321,7 @@ function Preview({
                   set,
                   onScale,
                   onModeChange,
+                  playback,
                   scene,
                 );
               } catch {
@@ -264,8 +334,23 @@ function Preview({
     </>
   );
 }
-export function ProgramCard({ html }: { html: string }) {
-  const [generation, restart] = useState(1);
+export function ProgramCard({ html, saved, onSnapshot }: {
+  html: string;
+  saved?: ProgramSnapshot;
+  onSnapshot?: (value: ProgramSnapshot | undefined) => void;
+}) {
+  const [baseline] = useState(() => readProgramSnapshot(saved));
+  const [run, restart] = useState({ generation: 1, saved: baseline });
+  const { generation } = run;
+  const [progress, report] = useState<Progress>(baseline ? "restoring" : "idle");
+  const resume = useRef(() => {});
+  const sink = useRef(onSnapshot);
+  sink.current = onSnapshot;
+  function begin(snapshot?: ProgramSnapshot, failed = false) {
+    sink.current?.(snapshot);
+    report(failed ? "fallback" : snapshot ? "restoring" : "idle");
+    restart(previous => ({ generation: previous.generation + 1, saved: snapshot }));
+  }
   const [code, toggle] = useState(false);
   const bundled = dependencies(html);
   const hint=offlineHint(html);
@@ -280,9 +365,20 @@ export function ProgramCard({ html }: { html: string }) {
           html={html}
           onScale={setScale}
           onModeChange={() => setOriginal(false)}
+          playback={{
+            saved: run.saved,
+            publish: onSnapshot ? value => sink.current?.(value) : undefined,
+            report, resume, fallback: () => begin(undefined, true),
+          }}
         />
       ) : (
         <div className="program-message">演示已停止</div>
+      )}
+      {generation !== 0 && progress !== "idle" && (
+        <div className="program-progress" data-search-ignore role="status">
+          {notices[progress]}
+          {progress === "paused" && <button type="button" onClick={() => resume.current()}>继续演示</button>}
+        </div>
       )}
       <div className="program-actions" data-search-ignore>
         <span>
@@ -300,12 +396,13 @@ export function ProgramCard({ html }: { html: string }) {
           </button>
         )}
         {generation !== 0 && (
-          <button type="button" onClick={() => restart(0)}>
+          <button type="button" onClick={() => restart({generation: 0, saved: undefined})}>
             <Square />
             停止
           </button>
         )}
-        <button type="button" onClick={() => restart((n) => n + 1)}>
+        {baseline && <button type="button" onClick={() => begin(baseline)}>回到保存时</button>}
+        <button type="button" onClick={() => begin()} title="从头运行演示">
           <RotateCcw />
           重新运行
         </button>

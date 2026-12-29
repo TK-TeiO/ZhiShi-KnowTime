@@ -114,6 +114,14 @@
   gap: 1px;
   margin-left: auto;
 }
+.si-head button.si-resume {
+  display: inline-flex;
+  align-items: center;
+  color: var(--si-teal);
+  background: var(--si-sea);
+  padding: 5px 9px;
+  font-size: 12px;
+}
 .si-body button svg {
   width: 16px;
   height: 16px;

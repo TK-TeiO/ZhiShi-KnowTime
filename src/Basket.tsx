@@ -14,6 +14,7 @@ import { copyPieces } from "./excerptPaste";
 import { pieceFor, roles, origins, roundPieces, samePiece, referenceUrl,
   titleFor, type Piece, type Excerpt } from "./excerpts";
 import { StudyContent } from "./StudyContent";
+import { DemoPage } from "./DemoSession";
 import { readableNote } from "./noteTree";
 import "./excerpts.css";
 
@@ -233,7 +234,7 @@ export function BasketPanel({ basket: b, web, pasteSource, notes, messages, view
             {caption && <details className="ex-preview">
               <summary>{caption}</summary>
               {p.question && <strong>{p.question}</strong>}
-              <div className="nb-markdown"><StudyContent text={p.answer}/></div>
+              <div className="nb-markdown"><DemoPage.Provider value={{progress: p.demoProgress}}><StudyContent text={p.answer}/></DemoPage.Provider></div>
             </details>}
             {p.picture && p.excerpt.imageAfter && <img src={p.picture} alt="收到的图片"/>}
             <details className="ex-info">

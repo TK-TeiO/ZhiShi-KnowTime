@@ -231,13 +231,32 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     }
     let pet=await wake();
     const measure=async()=>Math.round((await pet.locator(".pet-frame").boundingBox()).width);
+    // The app saves the new size before WebView2 finishes moving its window.
+    // The pointer uses screen coordinates, while Playwright moves relative to
+    // the window. Let the previous placement settle before starting a drag.
+    const settled=async()=>pet.evaluate(async()=>{
+      let prior="",stable=0;
+      for(let i=0;i<60;i++){
+        await new Promise(resolve=>requestAnimationFrame(resolve));
+        const state=[screenX,screenY,innerWidth,innerHeight].join(",");
+        if(state===prior)stable++;else stable=0;
+        if(stable>=5)return {x:screenX,y:screenY};
+        prior=state;
+      }
+      throw Error("桌宠窗口还在移动");
+    });
     const drag=async(corner,delta,cancel=false)=>{
+      const origin=await settled();
       const grip=pet.locator('[data-corner="'+corner+'"]');
       const box=await grip.boundingBox();
       await pet.mouse.move(box.x+9,box.y+9);
       await pet.mouse.down();
-      await pet.mouse.move(box.x+9+(corner.endsWith("e")?delta:-delta),
-        box.y+9+(corner.startsWith("s")?delta:-delta));
+      const x=box.x+9+(corner.endsWith("e")?delta:-delta);
+      const y=box.y+9+(corner.startsWith("s")?delta:-delta);
+      await pet.mouse.move(x,y);
+      const after=await settled();
+      if(origin.x!==after.x||origin.y!==after.y)
+        await pet.mouse.move(x+origin.x-after.x,y+origin.y-after.y);
       if(cancel)await pet.keyboard.press("Escape");
       await pet.mouse.up();
     };
@@ -409,13 +428,15 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await image.waitFor();
     assert.ok(await image.evaluate(img=>img.complete&&img.naturalWidth===450&&img.naturalHeight===75));
     await page.locator(".katex").first().waitFor();
-    assert.equal(await page.getByLabel("演示进度").first().inputValue(),"1");
-    await button(page,"下一步").first().click();
+    assert.equal(await page.getByLabel("演示进度").first().inputValue(),"2");
     await button(page,"播放").first().click();
     await page.getByText("FIFO 淘汰 1，LRU 淘汰 2。",{exact:true}).first().waitFor();
     await snap(page,"重开的笔记 · 第 3 步对照淘汰页");
     await button(page,"重置演示").first().click();
     assert.equal(await page.getByLabel("演示进度").first().inputValue(),"1");
+    await button(page,"回到保存处").first().click();
+    assert.equal(await page.getByLabel("演示进度").first().inputValue(),"2");
+    await button(page,"记住当前进度").waitFor({state:"hidden"});
     assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);
     await saveExample(original);

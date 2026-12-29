@@ -232,6 +232,7 @@ export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneF
     render,
     dispose:()=>{for(const scene of scenes.values())scene.dispose();scenes.clear()},
     id: (e: Element) => ids.get(e),
+    element: (id: number) => elements.get(id),
     boxes: () =>
       Array.from(elements)
         .slice(0, 150)

@@ -42,7 +42,7 @@ export function ExcerptDeck({doc, jump, question, children, active}: {
   const content = (p: StudyPage, i: number, direct=false) => <div key={i} className="ex-material">
     {(p.excerpt!.source === "内置问答" || p.excerpt!.role === "问答") && <h3>{direct?<QuestionText index={i} value={p.question}/>:p.question}</h3>}
     {!p.excerpt?.imageAfter && picture(p)}
-    {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow part={direct?i:undefined} layout={p.layout} text={p.answer} assets={doc.assets}/>}
+    {(p.answer !== "见原图" && p.answer !== "待补图") && <NoteFlow part={direct?i:undefined} progress={direct?undefined:p.demoProgress} layout={p.layout} text={p.answer} assets={doc.assets}/>}
     {p.excerpt?.imageAfter && picture(p)}
   </div>;
   const groupAt = new Map<number, typeof rows>();

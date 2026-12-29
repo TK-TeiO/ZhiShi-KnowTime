@@ -1,13 +1,19 @@
 // Trusted bootstrap text evaluated only INSIDE the per-card QuickJS instance.
 // All virtual nodes and user callbacks stay there. Only JSON leaves the VM.
 export const installGuest = String.raw`
-(function (dom, html, width, theme) {
+(function (dom, html, width, theme, seed) {
   const {parseHTML,Element,Event,HTMLElement,HTMLCanvasElement,HTMLInputElement,HTMLSelectElement} = dom;
   const document = parseHTML(html).document;
   document.documentElement.dataset.theme=theme;
   const scripts = [...document.querySelectorAll("script")];
   const code = scripts.map(n=>n.textContent).join("\n;\n");
   scripts.forEach(n=>n.remove());
+  // Only simulated data (shuffle, examples etc.) uses this local seed.
+  // Reopening a saved exercise must start with the same initial example.
+  if(seed) Math.random=()=>{
+    seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;
+    return (seed>>>0)/4294967296;
+  };
   const ids = new WeakMap(), boxes = new Map(), contexts = new WeakMap();
   let nodes=new Map(), counter=0, clock=0, serial=0, drawing=[], gradient=0;
   const idOf=n=>{if(!ids.has(n))ids.set(n,++counter);return ids.get(n)};
@@ -172,6 +178,7 @@ export function guestSource(
   html: string,
   width: number,
   theme: string,
+  seed = 0,
 ) {
   const preamble = `globalThis.Intl={NumberFormat:class{constructor(_,opts){this.digits=opts?.maximumFractionDigits??3}format(val){return String(+Number(val).toFixed(this.digits))}}};
         globalThis.atob=s=>{
@@ -201,6 +208,8 @@ export function guestSource(
     width +
     "," +
     JSON.stringify(theme) +
+    "," +
+    (seed >>> 0) +
     ")"
   );
 }

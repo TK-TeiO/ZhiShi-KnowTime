@@ -34,7 +34,9 @@ import {
 import { native, uid, type Entry } from "./model";
 import { DemoDeck, NoteEditor } from "./NoteBlocks";
 import { emptyGrid, gridSource, pasteGrid, usedAssets, type Assets } from "./richBlocks";
-import { demoIndex, recoverableDemos } from "./noteFormat";
+import { demoIndex, recoverableDemos, checkedProgress, parseBody } from "./noteFormat";
+import { DemoNotebook } from "./DemoSession";
+import { demoSource, rememberDemo, type DemoPoint } from "./demoProgress";
 import { roundPreview, roundOutline } from "./chatReading";
 import { exportNotebookFile } from "./NoteFiles";
 import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
@@ -291,8 +293,8 @@ function ReaderView({
   const onBoard = canvas && !panel;
   const [editing, edit] = useState(!!inline && !note.id && !imported && !canvas);
   const { demos, marked, extra: pageDemos } = useMemo(
-    () => demoIndex(text, doc.pages),
-    [text, doc.pages],
+    () => demoIndex(text, doc.pages, doc.demoProgress),
+    [text, doc.pages, doc.demoProgress],
   );
   // 摘录在阅读区单独渲染，追加前已有的问答演示仍保留在正文。
   const extra = pageDemos.filter((d) =>
@@ -396,6 +398,7 @@ function ReaderView({
     links.some((l, i) => !sameLink(l, originalLinks[i])) ||
     doc.board !== original.board ||
     doc.layout !== original.layout ||
+    doc.demoProgress !== original.demoProgress ||
     text !== note.text ||
     question !== (note.question || "") ||
     !!hidden.length ||
@@ -408,6 +411,7 @@ function ReaderView({
           p.question !== before.question ||
           p.layout !== before.layout ||
           p.answer !== before.answer ||
+          p.demoProgress !== before.demoProgress ||
           !sameItems(p.tags, before.tags)
         );
       }));
@@ -566,10 +570,21 @@ function ReaderView({
     saveRules();
     save(saved, stayOpen);
   }
+  function bookmark(page: number, point: DemoPoint) {
+    setDoc(old => {
+      const mirror = old.pages.length === 1 && !!note.question && [text, old.pages[0].answer].every(body => {
+        const clip = parseBody(body).clips[point.slot];
+        return clip && demoSource(clip.spec) === point.source;
+      });
+      return rememberDemo(old, page, point, mirror);
+    });
+  }
   function prepare(): Entry {
-    const pages = doc.pages.map((p, i) =>
-      hidden.includes(i) ? { ...p, picture: undefined } : p,
-    );
+    const pages = doc.pages.map((p, i) => {
+      const next = hidden.includes(i) ? { ...p, picture: undefined } : p;
+      return p.demoProgress && p.answer !== original.pages[i]?.answer
+        ? {...next, demoProgress: checkedProgress(p.answer, p.demoProgress)} : next;
+    });
     return {
       ...note,
       id: permanentId,
@@ -577,6 +592,7 @@ function ReaderView({
       question: question.trim() || undefined,
       document: {
         ...doc,
+        ...(doc.demoProgress && text !== note.text ? {demoProgress: checkedProgress(text, doc.demoProgress)} : {}),
         ...(doc.board ? {board:{...doc.board,view:camera.current??doc.board.view,scroll:sourceTop.current}} : {}),
         assets: usedAssets(text, pages, assets),
         title: doc.title.trim() || "未命名笔记",
@@ -657,6 +673,7 @@ function ReaderView({
   const content = (
     <EditHistory.Provider value={auto?session.actions:null}>
     <NoteEditing.Provider value={inline&&!panel&&!editing?direct:null}>
+    <DemoNotebook.Provider value={{doc, remember: auto && !editing && !typing ? bookmark : undefined}}>
     <div className="ks-shell" ref={shell}>
       <div className="ks-top">
         {canGoBack && (
@@ -1211,7 +1228,7 @@ function ReaderView({
           {note.id ? "保存修改" : "保存笔记"}
         </button></>}
       </div>
-    </div></NoteEditing.Provider></EditHistory.Provider>
+    </div></DemoNotebook.Provider></NoteEditing.Provider></EditHistory.Provider>
   );
   if (inline) return <div className="ks-reader kn-reader">{content}</div>;
   return (

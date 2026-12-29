@@ -41,7 +41,7 @@ self.onmessage = async ({ data }) => {
       vm.runtime.setInterruptHandler(() => performance.now() > deadline);
       deadline = performance.now() + 1300;
       const source = run(
-        guestSource(virtualSource, data.html, data.width, data.theme),
+        guestSource(virtualSource, data.html, data.width, data.theme, data.seed),
         true,
       );
       if(offline){

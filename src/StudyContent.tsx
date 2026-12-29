@@ -11,7 +11,8 @@ import { mathText, photoData, type Assets } from "./richBlocks";
 import { Equation } from "./Equation";
 import { NoteImage } from "./NoteImage";
 import { SmartUI } from "./SmartUI";
-import { readDiagram } from "./diagramSpec";
+import { DemoBoundary } from "./DemoSession";
+import { readDiagram, type Diagram } from "./diagramSpec";
 import { StudyCode } from "./StudyCode";
 import "./knowledge.css";
 
@@ -93,6 +94,7 @@ function ReadLink({href,children}:{href?:string;children?:ReactNode}){
   </span>;
 }
 const Pictures=createContext<Assets|undefined>(undefined);
+const placements = new WeakMap<import("hast").Element, {spec: Diagram; slot: number}>();
 function StablePre({node,children}:import("react-markdown").ExtraProps & {children?:ReactNode}){
   const assets=useContext(Pictures);
   const code = node?.children[0];
@@ -117,11 +119,8 @@ function StablePre({node,children}:import("react-markdown").ExtraProps & {childr
         />
       );
   }
-  const spec = readDiagram(
-    String(language ?? "").slice("language-".length),
-    raw.value,
-  );
-  if (spec) return <SmartUI key={raw.value} spec={spec} />;
+  const placement = node && placements.get(node);
+  if (placement) return <DemoBoundary key={raw.value} {...placement}><SmartUI spec={placement.spec} /></DemoBoundary>;
   // mdast-util-to-hast 为非空代码补了一个换行，只去掉这一个。
   return (
     <StudyCode
@@ -133,6 +132,22 @@ function StablePre({node,children}:import("react-markdown").ExtraProps & {childr
 
 function paragraphOffsets(){
   return (tree:import("hast").Root)=>{
+    // Count actual diagrams in Markdown source order, including lists and
+    // quotations. React may render the same component more than once.
+    let slot = 0;
+    function visit(parent: import("hast").Root | import("hast").Element) {
+      for (const node of parent.children) {
+        if (node.type !== "element") continue;
+        if (node.tagName !== "pre") { visit(node); continue; }
+        const code = node.children[0];
+        if (code?.type !== "element" || code.tagName !== "code" || code.children[0]?.type !== "text") continue;
+        const classes = code.properties.className;
+        const lang = Array.isArray(classes) ? classes.find(s => String(s).startsWith("language-")) : undefined;
+        const spec = readDiagram(String(lang ?? "").slice(9), code.children[0].value);
+        if (spec) placements.set(node, {spec, slot: slot++});
+      }
+    }
+    visit(tree);
     for(const node of tree.children){
       if(node.type!=="element"||node.position?.start.offset===undefined)continue;
       if(/^(p|h[1-6]|blockquote|ul|ol)$/.test(node.tagName))

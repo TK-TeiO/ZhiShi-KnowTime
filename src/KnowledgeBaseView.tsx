@@ -365,6 +365,7 @@ export function SourcePage({
           ))}
         <NoteFlow
           text={page ? page.answer : note.text}
+          progress={page ? page.demoProgress : d.demoProgress}
           layout={page ? page.layout : d.layout}
           assets={d.assets}
           mark={p.ref.block}

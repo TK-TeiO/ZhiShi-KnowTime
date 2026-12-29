@@ -1,4 +1,5 @@
 import { retainDemos } from "./noteFormat.ts";
+import { captured, type DemoProgress } from "./demoProgress.ts";
 import { roundOutline } from "./chatReading.ts";
 import { plainProse } from "./noteProse.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
@@ -12,6 +13,7 @@ import {
 } from "./conversations.ts";
 
 export type StudyPage = {
+  demoProgress?: DemoProgress;
   excerpt?: import('./excerpts').Excerpt;
   layout?: import("./noteLayout").Layout;
   tags?: string[];
@@ -22,6 +24,7 @@ export type StudyPage = {
   missing?: boolean;
 };
 export type StudyDocument = {
+  demoProgress?: DemoProgress;
   board?: import('./noteBoard').Board;
   localOnly?: true;
   layout?: import("./noteLayout").Layout;
@@ -186,9 +189,11 @@ export function collectPages(
       (reply.at === undefined
         ? undefined
         : "legacy:" + JSON.stringify([thread.id, i, reply.at]));
+    const demoProgress = captured(reply);
     pages.push({
       question: question?.text || "回答 " + (i + 1),
       answer: reply.text,
+      ...(demoProgress && {demoProgress}),
       tags: normalizeTags(knowledge.tags),
       ...(originId ? { originId } : {}),
       ...(picture
@@ -242,8 +247,10 @@ export function collectPages(
     summary?.text.replace(/^\s*#\s+[^\n]+\n+/, "").trim() ||
     roundOutline(pages);
   const originIds = pages.flatMap((p) => (p.originId ? [p.originId] : []));
+  const demoProgress = summary && captured(summary);
   const document: StudyDocument = {
     version: 1,
+    ...(demoProgress && {demoProgress}),
     title,
     section: "",
     pages,

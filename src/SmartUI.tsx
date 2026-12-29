@@ -36,6 +36,9 @@ import type { Sequence } from "./studyPages";
 import "./smartUI.css";
 import { ProgramCard } from "./ProgramCard";
 import { PageReplacement } from "./PageLab";
+import { useDemoState } from "./DemoSession";
+import type { ProgramSnapshot } from "./programReplay";
+import { maxQuantity, playbackSpeeds, readNativeSnapshot, type NativeSnapshot } from "./nativeDemoState";
 
 const formatValue = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 4,
@@ -52,12 +55,14 @@ function Frame({
   title,
   summary,
   extra,
+  resume,
   persistent,
   children,
 }: {
   title: string;
   summary: string;
   extra?: ReactNode;
+  resume?: ReactNode;
   persistent?: boolean;
   children: ReactNode | ((collapse: () => void) => ReactNode);
 }) {
@@ -107,6 +112,7 @@ function Frame({
             {extra}
           </div>
         )}
+        {resume}
         <div data-search-ignore className="si-actions">
           <button
             type="button"
@@ -172,23 +178,56 @@ function Frame({
   );
 }
 
+function useNativeControls<T extends NativeSnapshot>(
+  spec: Diagram,
+  defaults: T,
+  pause?: () => void,
+) {
+  const { saved, onSnapshot, inNote } = useDemoState<NativeSnapshot>();
+  // Keep the saved point fixed while experimenting, including across changes
+  // to the host's draft. Saving a new bookmark remounts this view.
+  const [start] = useState(() => readNativeSnapshot(saved, spec) as T | undefined);
+  const [view, update] = useState(start ?? defaults);
+  const previous = useRef(view);
+  useLayoutEffect(() => {
+    if (view === previous.current) return;
+    previous.current = view;
+    onSnapshot?.(view);
+  }, [view, onSnapshot]);
+  const resume = inNote && start && (
+    <button
+      className="si-resume"
+      type="button"
+      data-search-ignore
+      onClick={() => { pause?.(); update(start); }}
+    >
+      <RotateCcw />回到保存处
+    </button>
+  );
+  return [view, update, resume] as const;
+}
+
 function ProcessView({
   spec,
 }: {
   spec: Extract<Diagram, { kind: "steps" | "tcp" }>;
 }) {
   const tcp = spec.kind === "tcp";
-  const [seeds, change] = useState(() =>
-    tcp ? [spec.client, spec.server] : [0, 0],
+  const [playing, play] = useState(false);
+  const [view, update, resume] = useNativeControls<Extract<NativeSnapshot, { kind: "steps" | "tcp" }>>(
+    spec,
+    tcp
+      ? { kind: "tcp", client: spec.client, server: spec.server, loss: false, index: 0, speed: 1 }
+      : { kind: "steps", index: 0, speed: 1, expanded: false },
+    () => play(false),
   );
-  const [loss, setLoss] = useState(false);
+  const { index, speed } = view;
+  const seeds = view.kind === "tcp" ? [view.client, view.server] : [0, 0];
+  const loss = view.kind === "tcp" && view.loss;
+  const expanded = view.kind === "steps" && view.expanded;
   const s: Sequence = tcp ? handshake(seeds[0], seeds[1], loss) : spec.sequence;
-  const [index, setIndex] = useState(0),
-    [playing, play] = useState(false),
-    [speed, rate] = useState(1);
   const step = s.steps[index],
     last = s.steps.length - 1;
-  const [expanded, showAll] = useState(false);
   const long = s.steps.length > 8;
   const inRows = !s.left && s.steps.some((x) => x.cells?.length);
   const moves = inRows
@@ -232,7 +271,7 @@ function ProcessView({
       if (document.hidden) play(false);
     };
     const time = setTimeout(
-      () => setIndex((i) => Math.min(last, i + 1)),
+      () => update((v) => ({ ...v, index: Math.min(last, v.index + 1) })),
       (tcp ? 3900 : 2400) / speed,
     );
     document.addEventListener("visibilitychange", stop);
@@ -240,10 +279,10 @@ function ProcessView({
       clearTimeout(time);
       document.removeEventListener("visibilitychange", stop);
     };
-  }, [index, last, playing, speed, tcp]);
+  }, [index, last, playing, speed, tcp, update]);
   function jump(i: number) {
     play(false);
-    setIndex(Math.min(last, Math.max(0, i)));
+    update({ ...view, index: Math.min(last, Math.max(0, i)) });
   }
   const summary = [
     spec.title,
@@ -262,7 +301,7 @@ function ProcessView({
   ]
     .filter(Boolean)
     .join("\n");
-  const options = tcp ? (
+  const options = view.kind === "tcp" ? (
     <div className="si-switch" role="group" aria-label="握手情形">
       {["正常握手", "最后的 ACK 丢失"].map((name, i) => (
         <button
@@ -270,8 +309,8 @@ function ProcessView({
           key={name}
           aria-pressed={loss === !!i}
           onClick={() => {
-            setLoss(!!i);
-            jump(last);
+            play(false);
+            update({ ...view, loss: !!i, index: last });
           }}
         >
           {name}
@@ -285,7 +324,7 @@ function ProcessView({
         <button
           type="button"
           aria-expanded={expanded}
-          onClick={() => showAll((v) => !v)}
+          onClick={() => update({ ...view, expanded: !expanded })}
         >
           {expanded ? "收起" : "展开全部"}
         </button>
@@ -293,7 +332,7 @@ function ProcessView({
     </div>
   ) : undefined;
   return (
-    <Frame title={spec.title} summary={summary} extra={options}>
+    <Frame title={spec.title} summary={summary} extra={options} resume={resume}>
       <div
         className="si-process"
         onKeyDown={(e) => {
@@ -477,7 +516,7 @@ function ProcessView({
               type="button"
               className="primary"
               onClick={() => {
-                if (index === last) setIndex(0);
+                if (index === last) update({ ...view, index: 0 });
                 play(!playing);
               }}
             >
@@ -509,22 +548,23 @@ function ProcessView({
           <select
             aria-label="播放速度"
             value={speed}
-            onChange={(e) => rate(+e.target.value)}
+            onChange={(e) => update({ ...view, speed: +e.target.value })}
           >
-            {[0.5, 1, 1.5, 2].map((n) => (
+            {playbackSpeeds.map((n) => (
               <option key={n} value={n}>
                 {n}×
               </option>
             ))}
           </select>
-          {tcp && (
+          {view.kind === "tcp" && (
             <button
               type="button"
               onClick={() => {
-                change([
-                  Math.floor(Math.random() * 490) + 10,
-                  Math.floor(Math.random() * 490) + 500,
-                ]);
+                update({
+                  ...view,
+                  client: Math.floor(Math.random() * 490) + 10,
+                  server: Math.floor(Math.random() * 490) + 500,
+                });
                 play(false);
               }}
               aria-label="换一组初始序号"
@@ -540,8 +580,9 @@ function ProcessView({
 }
 
 function ScaleView({ spec }: { spec: Extract<Diagram, { kind: "scale" }> }) {
-  const [qty, update] = useState(spec.base);
-  const max = Math.max(12, spec.base * 5);
+  const [{ qty }, set, resume] = useNativeControls(spec, { kind: "scale", qty: spec.base });
+  const update = (qty: number) => set({ kind: "scale", qty });
+  const max = maxQuantity(spec.base);
   const rows = scaleAmounts(spec, qty);
   const summary = [
     spec.title,
@@ -552,7 +593,7 @@ function ScaleView({ spec }: { spec: Extract<Diagram, { kind: "scale" }> }) {
     ),
   ].join("\n");
   return (
-    <Frame title={spec.title} summary={summary}>
+    <Frame title={spec.title} summary={summary} resume={resume}>
       <div className="si-quantity">
         <div>
           <small>
@@ -622,9 +663,16 @@ function PlotView({
   spec: Extract<Diagram, { kind: "compare" | "trend" }>;
 }) {
   const { values, labels, unit } = spec;
-  const [selected, pick] = useState(values.length - 1);
-  const [sorted, sort] = useState(false);
   const trend = spec.kind === "trend";
+  const [view, update, resume] = useNativeControls<Extract<NativeSnapshot, { kind: "compare" | "trend" }>>(
+    spec,
+    trend ? { kind: "trend", selected: values.length - 1 } : { kind: "compare", sorted: false },
+  );
+  const selected = view.kind === "trend" ? view.selected : values.length - 1;
+  const sorted = view.kind === "compare" && view.sorted;
+  const pick = (i: number) => {
+    if (i !== selected) update({ kind: "trend", selected: i });
+  };
   function pointAt(e: React.PointerEvent<HTMLDivElement>) {
     const b = e.currentTarget.getBoundingClientRect();
     if (b.width)
@@ -659,13 +707,13 @@ function PlotView({
     hi === lo ? 50 : 94 - (88 * (values[i] - lo)) / (hi - lo);
   const diff = values[selected] - values[selected ? selected - 1 : 0];
   const extra = trend ? undefined : (
-    <button type="button" aria-pressed={sorted} onClick={() => sort(!sorted)}>
+    <button type="button" aria-pressed={sorted} onClick={() => update({ kind: "compare", sorted: !sorted })}>
       <ArrowDownWideNarrow />
       {sorted ? "原顺序" : "降序"}
     </button>
   );
   return (
-    <Frame title={spec.title} summary={summary} extra={extra}>
+    <Frame title={spec.title} summary={summary} extra={extra} resume={resume}>
       {trend ? (
         <div className="si-trend">
           <div className="si-reading" aria-live="polite">
@@ -778,14 +826,18 @@ function PlotView({
     </Frame>
   );
 }
+function ProgramView({ spec }: { spec: Extract<Diagram, { kind: "program" }> }) {
+  const { saved, onSnapshot } = useDemoState<ProgramSnapshot>();
+  return (
+    <Frame persistent title={spec.title} summary={spec.html}>
+      <ProgramCard key={spec.html} html={spec.html} saved={saved} onSnapshot={onSnapshot} />
+    </Frame>
+  );
+}
+
 export function SmartUI({ spec }: { spec: Diagram }) {
   if (spec.kind === "page-replacement") return <PageReplacement spec={spec} Frame={Frame} />;
-  if (spec.kind === "program")
-    return (
-      <Frame persistent title={spec.title} summary={spec.html}>
-        <ProgramCard key={spec.html} html={spec.html} />
-      </Frame>
-    );
+  if (spec.kind === "program") return <ProgramView spec={spec} />;
   if (spec.kind === "steps" || spec.kind === "tcp")
     return <ProcessView spec={spec} />;
   if (spec.kind === "scale") return <ScaleView spec={spec} />;

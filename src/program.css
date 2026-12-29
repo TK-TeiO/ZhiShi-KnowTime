@@ -79,6 +79,26 @@
   text-align: center;
   font-size: 14px;
 }
+.program-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.program-progress button {
+  color: var(--green);
+  background: var(--mint);
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  font: inherit;
+  padding: 3px 9px;
+}
+.program-progress button:hover { color: var(--ink); }
 .program-actions {
   display: flex;
   align-items: center;

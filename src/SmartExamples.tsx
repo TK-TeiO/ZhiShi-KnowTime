@@ -4,7 +4,10 @@ import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
 import { bubbleExample } from "./programSample";
+import { timingExample } from "./timingSample";
 import { PageSession } from "./PageLab";
+import { DemoLesson } from "./DemoSession";
+import { captured } from "./demoProgress";
 import { savePageViews, type PageViews } from "./pageAnswers";
 
 const originalPages = { frames: 3, references: [1,2,3,1,4,2,5,1,4,5] };
@@ -16,6 +19,14 @@ const samples = [
     question: "3 个页框，依次访问 1、2、3、1、4、2、5、1、4、5。比较 FIFO 与 LRU，再改成 4 个页框试试。",
     spec: { kind: "page-replacement", ruleVersion: 1, ...originalPages, algorithms: ["FIFO","LRU"],
       view: { ...originalPages, step: 4 } },
+  },
+  {
+    name: "同步与异步",
+    section: "计算机/操作系统",
+    title: "同步与异步 · 同一份工作要花多久？",
+    question: "读文件、画表格和填入数据，哪些事可以同时做？",
+    spec: undefined,
+    program: timingExample,
   },
   {
     name: "烘焙配方",
@@ -159,10 +170,11 @@ export function Examples({
   }, []);
   const [index, choose] = useState(0);
   const views = useRef<PageViews>(new Map()).current;
+  const [owners] = useState(() => samples.map(() => ({})));
   const { section, title, question, spec } = samples[index];
   const text =
     spec === undefined
-      ? bubbleExample
+      ? samples[index].program ?? bubbleExample
       : spec
         ? [
             "~~~zhishi-ui",
@@ -198,10 +210,12 @@ export function Examples({
         ))}
       </div>
       <PageSession.Provider value={{ read: key => views.get(key), change: (key, view) => views.set(key, view) }}>
-        <StudyContent key={index} text={text} />
+        <DemoLesson.Provider value={owners[index]}>
+          <StudyContent key={index} text={text} />
+        </DemoLesson.Provider>
       </PageSession.Provider>
       <footer>
-        <small>本机示例 · 数据仅作演示，不调用模型</small>
+        <small>{samples[index].program ? "试试调到 7 秒，前进 3 步再存笔记" : "本机示例 · 数据仅作演示，不调用模型"}</small>
         <button
           className="primary"
           onClick={() => {
@@ -212,7 +226,7 @@ export function Examples({
               kind: "知识笔记",
               text: savePageViews(text, views),
               question,
-              document: { version: 1, title, section, pages: [] },
+              document: { version: 1, title, section, pages: [], demoProgress: captured(owners[index]) },
             });
           }}
         >
