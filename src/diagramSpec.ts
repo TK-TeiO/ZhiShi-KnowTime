@@ -1,4 +1,5 @@
 import { readProgram, type Program } from "./programFormat.ts";
+import { readPages, type PageSpec } from "./pageReplacement.ts";
 
 type Step = {
   label: string;
@@ -92,6 +93,7 @@ export type Handshake = {
   server: number;
 };
 export type Diagram =
+  | PageSpec
   | Program
   | { kind: "steps"; sequence: Sequence; title: string }
   | Scale
@@ -119,6 +121,7 @@ export function readDiagram(lang: string, raw: string): Diagram | undefined {
   if (!raw.includes('"zhishi"')) return;
   try {
     const data = JSON.parse(raw);
+    if (data?.kind === "page-replacement") return readPages(data);
     if (data?.zhishi !== 1 || !label(data.title, 120)) return;
     const { kind, title, unit } = data;
     switch (kind) {

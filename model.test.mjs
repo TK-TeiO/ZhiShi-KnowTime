@@ -4604,3 +4604,164 @@ test("离线提示区分内嵌资源、外部依赖和联网接口，不在提�
   assert(!hint.includes("example.org"));
   assert.match(offlineHint('<script type="module"></script>'),/模块加载/);
 });
+
+import { simulatePages, initialView, pageSummary, parseReferences } from "./src/pageReplacement.ts";
+import { pageAnswer, snapshotThread, savePageViews, imageQuestion } from "./src/pageAnswers.ts";
+
+const pagingExample = {
+  zhishi:1, kind:"page-replacement", title:"页面置换", frames:3,
+  references:[1,2,3,1,4,2,5,1,4,5], algorithms:["FIFO","LRU"],
+};
+const pagingBlock = (extra={}) => "~~~zhishi-ui\n"+JSON.stringify({...pagingExample,...extra})+"\n~~~";
+const pagingQuestion = "3 个页框，访问序列为 1、2、3、1、4、2、5、1、4、5。FIFO 和 LRU 有何差异？";
+
+test("页面置换 · 命中不改物理位置，换出由顺序决定，空页框也计缺页",()=>{
+  for(const [frames,policy,faults,out] of [[3,"FIFO",6,1],[3,"LRU",8,2],[4,"FIFO",6,null],[4,"LRU",5,null]]){
+    const rows=simulatePages({...pagingExample,frames},policy);
+    assert.deepEqual(rows[4].slots,rows[3].slots);
+    assert.deepEqual(rows[4].order,policy==="FIFO"?[1,2,3]:[2,3,1]);
+    assert.equal(rows[5].out,out);
+    assert.equal(rows[5].faults,4);
+    assert.equal(rows[5].hits,1);
+    assert.equal(rows[6].hit,policy==="FIFO"||frames===4);
+    assert.equal(rows[6].out,policy==="LRU"&&frames===3?3:null);
+    assert.equal(rows[10].faults,faults);
+    assert.equal(rows[10].hits,10-faults);
+    rows.forEach((row,index)=>{
+      assert.equal(row.hits+row.faults,index);
+      assert.equal(row.slots.length,frames);
+      assert.deepEqual(new Set(row.slots.filter(n=>n!==null)),new Set(row.order));
+      assert.equal(row.order.length,new Set(row.order).size);
+      if(index&&row.hit)assert.deepEqual(row.slots,rows[index-1].slots);
+    });
+  }
+});
+
+test("页面置换 · 连续访问、淘汰页号 0、单页框与边界，逐步比对独立的时间戳算法",()=>{
+  assert.deepEqual(parseReferences("0 0，1、1 → 20,2"),[0,0,1,1,20,2]);
+  for(const text of ["0,,1","0.2","1e2","1 -2"," ","10000","0 ".repeat(129)])assert.equal(parseReferences(text),undefined);
+  for(const frames of [0,-1,1.2,13])assert.throws(()=>simulatePages({frames,references:[1]},"FIFO"),RangeError);
+  const references=Array.from({length:128},(_,i)=>i<2?0:i===127?9999:(i*i+3*i)%19);
+  for(const frames of [1,2,3,5,12])for(const policy of ["FIFO","LRU"]){
+    const active=new Map();
+    const rows=simulatePages({frames,references},policy);
+    for(const [i,page] of references.entries()){
+      const hit=active.has(page);
+      let victim=null;
+      if(!hit&&active.size===frames){
+        victim=[...active.keys()].sort((a,b)=>active.get(a)-active.get(b))[0];
+        active.delete(victim);
+      }
+      if(!hit||policy==="LRU")active.set(page,i);
+      assert.equal(rows[i+1].hit,hit);
+      assert.equal(rows[i+1].out,victim);
+      assert.deepEqual(rows[i+1].order,[...active.keys()].sort((a,b)=>active.get(a)-active.get(b)));
+    }
+  }
+});
+
+test("页面置换 · 提取完整条件、保留讲解、指出明确冲突，文字模式和旧演示不追加",()=>{
+  const reply="第5步 FIFO 换出 2。第5步 LRU 换出 2。";
+  const built=pageAnswer(pagingQuestion,reply);
+  assert.ok(built.startsWith(reply));
+  assert.match(built,/第 5 步 FIFO 本机结果为「缺页 · 换出 1」/);
+  assert.doesNotMatch(built,/第 5 步 LRU 本机结果/);
+  const spec=parseBody(built).clips[0].spec;
+  assert.deepEqual(initialView(spec),{frames:3,references:pagingExample.references,step:0});
+  assert.deepEqual(spec,parseBody(pageAnswer(pagingQuestion,reply+"\n\n"+pagingBlock())).clips[0].spec);
+  assert.equal(pageAnswer(pagingQuestion,reply+"\n\n"+pagingBlock(),"text"),reply);
+  assert.equal(pageAnswer("FIFO 与 LRU 的区别是什么？",reply),reply);
+  const old="旧版\n~~~zhishi-steps\n{}\n~~~";
+  assert.equal(pageAnswer(pagingQuestion,old),old);
+  assert.equal(pageAnswer("FIFO 队列的实现",reply),reply);
+  const conflict=parseBody(pageAnswer(pagingQuestion,pagingBlock({frames:5}))).clips[0].spec;
+  assert.deepEqual(conflict.confirm,["frames"]);
+  assert.equal(initialView(conflict),undefined);
+  const image=parseBody(pageAnswer(imageQuestion,pagingBlock({frames:null,references:[0,0,1]}),"auto",true)).clips[0].spec;
+  assert.equal(image.frames,undefined);
+  assert.deepEqual(image.references,[0,0,1]);
+});
+
+test("页面置换 · 无效字段、预填结果和不支持的口径不能运行，未知版本只保留可读内容",()=>{
+  const raw=pagingBlock({script:"not executable",frames:200,results:[1,2,3]});
+  const spec=parseBody(pageAnswer(imageQuestion,raw)).clips[0].spec;
+  assert.equal(initialView(spec),undefined);
+  assert.ok(!("script" in spec)&&!("results" in spec));
+  for(const q of ["初始内存中有页面 1","不计首次装入","OPT 算法","CLOCK"]){
+    const blocked=parseBody(pageAnswer(pagingQuestion+q,pagingBlock())).clips[0].spec;
+    assert.ok(blocked.unsupported);
+    assert.equal(initialView(blocked),undefined);
+  }
+  assert.ok(parseBody(pagingBlock({algorithms:["FIFO","OPT"]})).clips[0].spec.unsupported);
+  const newer=pagingBlock({ruleVersion:2})+"\n\n原有摘要仍可读";
+  assert.equal(parseBody(newer).clips.length,0);
+  assert.equal(savePageViews(newer),newer);
+  assert.equal(parseBody(pagingBlock({ruleVersion:1,view:{frames:1,references:[0],step:2}})).clips.length,0);
+});
+
+test("页面置换 · 按题型给出短提示，当前试算只在原轮次被允许发送时附加",()=>{
+  const guide=buildPrompt([],pagingQuestion,"").prompt;
+  assert.match(guide,/page-replacement/);
+  assert.doesNotMatch(guide,/zhishi-app|<script>/);
+  assert.ok(guide.length<buildPrompt([],"画一个时钟","").prompt.length);
+  assert.doesNotMatch(buildPrompt([],pagingQuestion,"",true,undefined,undefined,{mode:"text"}).prompt,/page-replacement/);
+  const given=buildPrompt([],imageQuestion,"",true,undefined,undefined,{image:true}).prompt;
+  assert.match(given,/page-replacement/);
+  assert.doesNotMatch(given,/1、2、3、1、4/);
+  const history=[{role:"user",text:pagingQuestion},{role:"assistant",text:pagingBlock()}];
+  const info=pageSummary(pagingExample,{frames:4,references:pagingExample.references,step:5},false);
+  const page={info,index:1};
+  const follow=(turns,include=true,ref="")=>buildPrompt(turns,"为什么不换？",ref,include,undefined,undefined,{page});
+  const turns=contextTurns(history);
+  assert.ok(follow(turns).pageNote.includes(info));
+  assert.match(follow(turns).prompt,/4 个页框.*第 5 步访问 4/);
+  assert.equal(follow(turns,false).pageNote,"");
+  assert.equal(follow(turns,true,"外部资料").pageNote,"");
+  assert.equal(follow([]).pageNote,"");
+  assert.equal(follow(contextTurns([{...history[0],viaNotes:true},history[1]])).pageNote,"");
+  assert.equal(follow(contextTurns([...history,{role:"user",text:"题".repeat(99999)}])).pageNote,"");
+});
+
+test("页面置换 · 保存变式不改原对话，笔记导出再导入还原步号、原始条件和可读摘要",()=>{
+  const user={role:"user",text:pagingQuestion,originId:"demo"};
+  const answer={role:"assistant",text:"原解\n\n"+pagingBlock(),originId:"demo",at:25};
+  const thread={id:"paging",messages:[user,answer],title:"示例"};
+  const spec=parseBody(answer.text).clips[0].spec;
+  const view={frames:4,references:pagingExample.references,step:5};
+  const views=new WeakMap([[answer,new Map([[JSON.stringify(spec),view]])]]);
+  const copy=snapshotThread(thread,views);
+  assert.equal(copy.messages[0],user);
+  assert.doesNotMatch(answer.text,/"view"/);
+  const note=collectPages(copy,"2026-02-01",1,true);
+  const loaded=decodeNote(encodeNote({...note,document:{...note.document,title:"演算"}}),note.day);
+  const demos=demoIndex(loaded.text,loaded.document.pages).demos;
+  assert.equal(demos.length,1);
+  assert.equal(demos[0].spec.frames,3);
+  assert.deepEqual(initialView(demos[0].spec),view);
+  assert.match(loaded.text,/LRU 缺页 · 装入空位.*全程缺页 5、命中 5/);
+  assert.deepEqual(recoverableDemos({...note,id:"n"},{threads:[thread]}),[]);
+});
+
+test("页面置换 · 流式接收时等条件核对完成，明确全程结论与本机不一致才提醒",()=>{
+  const answer="FIFO 全程缺页 7 次，LRU 缺页 8 次。";
+  assert.deepEqual(previewText(answer+"\n"+pagingBlock()),{text:answer,diagram:true});
+  const text=pageAnswer(pagingQuestion.replace("个页框","个空页框"),answer);
+  assert.match(text,/FIFO 本机全程缺页 6 次/);
+  assert.doesNotMatch(text,/LRU 本机全程/);
+  assert.equal(initialView(parseBody(text).clips[0].spec).frames,3);
+  assert.equal(parseBody(pageAnswer("2 个页框，依次访问 0、1、0，演示 LRU。","简短解答")).clips[0].spec.algorithms.join(),"LRU");
+});
+
+test("页面置换 · 初始为空后面的访问串不能被当成预装页",()=>{
+  for(const start of ["初始为空，访问串为","初始为空，访问序列：","初始 3 个空页框，访问串为"]){
+    const text=pageAnswer("FIFO 和 LRU，3 个页框，"+start+" 1,2,3。","说明");
+    assert.deepEqual(initialView(parseBody(text).clips[0].spec),{frames:3,references:[1,2,3],step:0});
+  }
+  for(const start of ["初始内存中有页面 0","初始页框为 [1,2]","初始为 1、2","初始已装入 3"]){
+    const text=pageAnswer("FIFO 和 LRU，3 个页框，"+start+"，访问串为 1,2,3。","说明");
+    assert.equal(parseBody(text).clips[0].spec.unsupported,true);
+  }
+  const invalid=parseBody(pageAnswer(pagingQuestion,pagingBlock({frames:99}))).clips[0].spec;
+  assert.deepEqual(invalid.confirm,["frames"]);
+  assert.equal(initialView(invalid),undefined);
+});

@@ -177,9 +177,12 @@ export function recoverableDemos(
     note.document?.pages.map((p) => p.originId).filter(Boolean),
   );
   const extra: Clip[] = [];
+  const original = (spec: Diagram) => JSON.stringify(
+    spec.kind === "page-replacement" ? { ...spec, view: undefined } : spec,
+  );
   const known = new Set(
     demoIndex(note.text, note.document?.pages ?? []).demos.map((d) =>
-      JSON.stringify(d.spec),
+      original(d.spec),
     ),
   );
   for (let i = 0; i < thread.messages.length && i <= src.messageIndex; i++) {
@@ -198,7 +201,7 @@ export function recoverableDemos(
     )
       continue;
     for (const clip of parseBody(message.text).clips) {
-      const id = JSON.stringify(clip.spec);
+      const id = original(clip.spec);
       if (!known.has(id)) {
         known.add(id);
         extra.push(clip);

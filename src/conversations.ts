@@ -2,6 +2,7 @@ import { memoryInstruction } from "./memory.ts";
 import type { Knowledge } from "./answerKnowledge";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { readProgram } from "./programFormat.ts";
+import { isPageQuestion, pageHint } from "./pageAnswers.ts";
 
 export type AnswerMode = "auto" | "text" | "demo";
 export type DeepSeekEffort = "low" | "high" | "max";
@@ -214,7 +215,7 @@ function compactAnswer(message: Message) {
   compactCache.set(message, {source:text, short});
   return short;
 }
-type ContextTurn = { json: string; count: number; size: number; compact?: {json: string; size: number} };
+type ContextTurn = { json: string; count: number; size: number; lastIndex: number; compact?: {json: string; size: number} };
 export function contextTurns(history: Message[]) {
   const turns: ContextTurn[] = [];
   let end = history.length;
@@ -227,7 +228,7 @@ export function contextTurns(history: Message[]) {
     }
     const items = history.slice(i, end);
     const json = items.map(encode).join(",") + ",";
-    const turn: ContextTurn = { json, count: end - i, size: bytes(json) };
+    const turn: ContextTurn = { json, count: end - i, size: bytes(json), lastIndex: end - 1 };
     if (items.some(m => compactAnswer(m) !== m.text)) {
       const short = items.map(m => encode({ role: m.role, text: compactAnswer(m) })).join(",") + ",";
       if (short.length < json.length) turn.compact = {json: short, size: bytes(short)};
@@ -244,7 +245,8 @@ export function buildPrompt(
   includeHistory = true,
   personal?: string,
   noteGuide?: string,
-  options: { mode?: AnswerMode; fullPrograms?: boolean } = {},
+  options: { mode?: AnswerMode; fullPrograms?: boolean; image?: boolean;
+    page?: { index: number; info: string } } = {},
 ) {
   const action = noteGuide ? undefined : studyIntent(question);
   // 本次请求独有的标记，防止历史、提问中的示例被识别为模型建议。
@@ -263,7 +265,8 @@ export function buildPrompt(
     : mode === "demo" ? "这次请给出可直接操作的离线演示，先讲清结论和推导，再附演示。\n" : "";
   const prefix = intro + (noteGuide ?? instructions(question, action)) + format;
   const context = "\n资料：" + reference + "\n当前对话：[";
-  const suffix = encode({ role: "user", text: question.trim() }) + "]";
+  const ending = (extra: string) => encode({ role: "user", text: question.trim() + extra }) + "]";
+  let suffix = ending("");
   let remaining = promptLimit - bytes(prefix) - bytes(context) - bytes(suffix);
   const parts: string[] = [];
   let count = 0;
@@ -279,7 +282,22 @@ export function buildPrompt(
     }
   }
   // 先保留原有问题、资料和可发送的完整轮次，预算紧张时仅做本机提炼。
-  const visual = !action && !preferText && remaining >= bytes(visualHint) ? visualHint : "";
+  let pageNote = "";
+  if (options.page && !action && !noteGuide && !reference && !options.image &&
+      turns.slice(0, parts.length).some(t => t.lastIndex === options.page!.index)) {
+    const note = "\n\n【当前页面置换试算，以此条件为准】\n" + options.page.info;
+    const updated = ending(note);
+    const extra = bytes(updated) - bytes(suffix);
+    if (remaining >= extra) {
+      pageNote = note;
+      suffix = updated;
+      remaining -= extra;
+    }
+  }
+  const guide = pageNote && mode !== "demo" ? "\n针对本次试算解释当前步骤，无需重复生成演示。\n"
+    : pageNote || isPageQuestion(question) ? pageHint
+    : options.image ? visualHint + "\n例外，题图中的页面置换优先遵守以下规则。" + pageHint : visualHint;
+  const visual = !action && !preferText && remaining >= bytes(guide) ? guide : "";
   const hint =
     remaining >= bytes(visual) + bytes(knowledgeHint) ? knowledgeHint : "";
   const style =
@@ -297,6 +315,7 @@ export function buildPrompt(
       : "";
   return {
     usesMemory: !!memory,
+    pageNote,
     savedBytes,
     knowledgeMarker,
     action: action === "note" && !includeHistory ? undefined : action,

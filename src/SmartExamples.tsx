@@ -4,8 +4,19 @@ import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
 import { bubbleExample } from "./programSample";
+import { PageSession } from "./PageLab";
+import { savePageViews, type PageViews } from "./pageAnswers";
 
+const originalPages = { frames: 3, references: [1,2,3,1,4,2,5,1,4,5] };
 const samples = [
+  {
+    name: "页面置换",
+    section: "计算机/操作系统",
+    title: "第 5 步，FIFO 和 LRU 各换出哪一页？",
+    question: "3 个页框，依次访问 1、2、3、1、4、2、5、1、4、5。比较 FIFO 与 LRU，再改成 4 个页框试试。",
+    spec: { kind: "page-replacement", ruleVersion: 1, ...originalPages, algorithms: ["FIFO","LRU"],
+      view: { ...originalPages, step: 4 } },
+  },
   {
     name: "烘焙配方",
     section: "生活/烘焙",
@@ -147,6 +158,7 @@ export function Examples({
     return () => el.close();
   }, []);
   const [index, choose] = useState(0);
+  const views = useRef<PageViews>(new Map()).current;
   const { section, title, question, spec } = samples[index];
   const text =
     spec === undefined
@@ -185,7 +197,9 @@ export function Examples({
           </button>
         ))}
       </div>
-      <StudyContent key={index} text={text} />
+      <PageSession.Provider value={{ read: key => views.get(key), change: (key, view) => views.set(key, view) }}>
+        <StudyContent key={index} text={text} />
+      </PageSession.Provider>
       <footer>
         <small>本机示例 · 数据仅作演示，不调用模型</small>
         <button
@@ -196,7 +210,7 @@ export function Examples({
               id: "",
               day: today,
               kind: "知识笔记",
-              text,
+              text: savePageViews(text, views),
               question,
               document: { version: 1, title, section, pages: [] },
             });

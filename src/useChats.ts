@@ -1,5 +1,6 @@
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
 import { localOnly } from "./excerpts";
+import { imageQuestion, pageAnswer, snapshotThread, type PageViews } from "./pageAnswers";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
   grounding,
@@ -83,6 +84,7 @@ type Draft = {
   fullPrograms: boolean;
   skipThinking: boolean;
   answerMode: AnswerMode;
+  page?: { source: Message; info: string; label: string };
 };
 const empty: Draft = {
   skipProfile: false,
@@ -96,6 +98,7 @@ const empty: Draft = {
   fullPrograms: false,
   skipThinking: false,
   answerMode: "auto",
+  page: undefined,
 };
 
 // 草稿、待发截图和本次分享选择只保留在内存里，按会话隔离。
@@ -110,6 +113,7 @@ export function useChats(
     current = activeChat(book);
   const savedImages = useMemo(() => savedPictures(current, d.notes), [current, d.notes]);
   const reading = useRef(new Map<string, ReadPosition>());
+  const pageViews = useRef(new WeakMap<Message, PageViews>()).current;
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // 同步占用会话，拦下同一次渲染里的双击。React 只读取不可变的快照。
   const active = useRef(new Map<string, Pending>());
@@ -163,7 +167,7 @@ export function useChats(
     setDrafts((all) => {
       const next = { ...(all[id] ?? empty), ...change };
       next.choice =
-        next.q || next.image || next.imageRequest || next.shareUntil
+        next.q || next.image || next.imageRequest || next.shareUntil || next.page
           ? (next.choice ?? choice)
           : undefined;
       return { ...all, [id]: next };
@@ -309,6 +313,9 @@ export function useChats(
       return;
     const messages = thread.messages.slice();
     messages[index] = { ...original, knowledge };
+    const views = pageViews.get(original);
+    if (views) pageViews.set(messages[index], views);
+    if (draft.page?.source === original) edit({ page: { ...draft.page, source: messages[index] } });
     changeThread(thread.id, { messages });
   }
   const turns = useMemo(
@@ -379,7 +386,8 @@ export function useChats(
     )
       return;
     // 独立提炼请求不读取、发送或重置输入框内的草稿、图片和附带资料。
-    const outgoing = summary ? { ...empty, q: summary } : draft;
+    const outgoing = summary ? { ...empty, q: summary }
+      : draft.image && !draft.q.trim() ? { ...draft, q: imageQuestion } : draft;
     if (
       active.current.has(current.id) ||
       draft.imageRequest ||
@@ -417,7 +425,7 @@ export function useChats(
       originId,
       role: "user",
       ...(evidence ? { viaNotes: true } : {}),
-      text: outgoing.q.trim(),
+      text: outgoing.q.trim() + (plan.pageNote ?? ""),
       at: Date.now(),
       ...(outgoing.image ? { imageAttached: true } : {}),
     };
@@ -504,7 +512,8 @@ export function useChats(
             ...(evidence ? { evidence } : {}),
             originId,
             knowledge,
-            text,
+            text: summary || evidence || createDraft || plan.action ? text
+              : pageAnswer(outgoing.q, text, draft.answerMode, !!outgoing.image),
             at,
             serviceLabel,
             firstTextMs,
@@ -550,6 +559,8 @@ export function useChats(
     profile,
     editKnowledge,
     reading: reading.current,
+    pageViews,
+    snapshot: () => snapshotThread(current, pageViews),
     pending,
     waiting,
     stop,

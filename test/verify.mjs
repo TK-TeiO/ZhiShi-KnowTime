@@ -131,14 +131,14 @@ async function modelServer(){
       if(state.mode==="reject"){res.writeHead(400,headers);res.end("模拟问答失败");return}
       const source=prompt.includes("本次是查阅笔记");
       const follow=prompt.includes("多一个页框会怎样");
-      const qa=source||follow||prompt.includes("408 页面置换对照");
+      const qa=source||follow||state.answer||prompt.includes("408 页面置换对照");
       const data=qa?{本轮:[]}:JSON.parse(prompt.split("\n").at(-1));
       const count=data.本轮.filter(t=>t.role==="我").length;
       const variant=prompt.includes("改变条件的新题");
       const result=count===0?"继续":variant?"独立正确":count===1?"继续":"讲清";
       const reply=variant?(count?"核对通过，淘汰 1 和 3。":"访问 1、2、3、1、2、4 时两种算法各淘汰谁？"):
         count===0?"我把 FIFO 和 LRU 弄混了。命中时怎么排？":count===1?"两条队列都挪吗？":"第四次访问后 FIFO 仍是 1、2、3，LRU 为 2、3、1。";
-      const content=source?"第 5 步无需淘汰【1】。":follow?followupAnswer:qa?exampleAnswer:state.mode==="invalid"?"{}":JSON.stringify({reply,result,reason:"命中后只更新 LRU。",hint:false});
+      const content=state.answer||(source?"第 5 步无需淘汰【1】。":follow?followupAnswer:qa?exampleAnswer:state.mode==="invalid"?"{}":JSON.stringify({reply,result,reason:"命中后只更新 LRU。",hint:false}));
       if(state.mode==="delay")await new Promise(r=>setTimeout(r,1200));
       const chunk=JSON.stringify({choices:[{delta:{content}}]});
       res.writeHead(200,{...headers,"Content-Type":"text/event-stream"});
@@ -152,6 +152,13 @@ async function modelServer(){
 }
 async function saveExample(note){
   // Only the synthetic offline scenario reaches here. Live model output remains outside the file.
+  if(note.text.includes('"page-replacement"')){
+    const payload=encodeNote({...note,document:{...note.document,title:"验证示例 · 第 5 步为什么没有换出页？"}});
+    const reopened=decodeNote(payload,note.day);
+    assert.match(reopened.text,/保存时的演算/);
+    await writeFile(resolve(out,"验证示例-页面置换四页框.zsn"),payload);
+    return;
+  }
   const payload=encodeNote({...note,document:{...note.document,title:"验证示例 · 408 页面置换"}});
   const reopened=decodeNote(payload,note.day);
   assert.ok(reopened.document.pages.some(p=>p.picture&&p.answer.includes("FIFO 淘汰 1，LRU 淘汰 2。")));

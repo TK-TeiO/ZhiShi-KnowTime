@@ -1,4 +1,5 @@
 import {blank,shift} from "./model.ts";
+import {simulatePages} from "./pageReplacement.ts";
 import {cardRevision,reconcile,type Lesson} from "./growth.ts";
 import type {Card} from "./recall.ts";
 
@@ -56,21 +57,9 @@ export function evaluate(input:{
 
 // The offline walkthrough is a three-frame queue, so a wrong rule visibly changes the result.
 export function simulate(sequence:number[],refresh:boolean){
-  const queue:number[]=[];
-  const steps:string[]=[];
-  let out=0;
-  for(const p of sequence){
-    const i=queue.indexOf(p);
-    if(i<0){
-      if(queue.length===3)out=queue.shift()!;
-      queue.push(p);
-    }else if(refresh){
-      queue.splice(i,1);
-      queue.push(p);
-    }
-    steps.push(queue.join(" "));
-  }
-  return {out,steps};
+  if(!sequence.length)return {out:0,steps:[]};
+  const rows=simulatePages({frames:3,references:sequence},refresh?"LRU":"FIFO").slice(1);
+  return {out:rows.filter(row=>row.out!==null).at(-1)?.out??0,steps:rows.map(row=>row.order.join(" "))};
 }
 export const demoSeq=[1,2,3,1,4], variation=[1,2,3,1,2,4];
 export function demonstrate(fifo:boolean,lru:boolean){

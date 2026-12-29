@@ -37,6 +37,8 @@ import {
   Shield,
 } from "lucide-react";
 import { StudyContent as MessageBody } from "./StudyContent";
+import { PageSession } from "./PageLab";
+import { imageQuestion } from "./pageAnswers";
 import { AskLibrary, GroundedAnswer } from "./KnowledgeBaseView";
 import { noteRequest } from "./knowledgeBase";
 import { AnswerTags } from "./AnswerTags";
@@ -210,6 +212,8 @@ export function ChatSpace({
   const addingImage = !!draft.imageRequest;
   const share = !!shareUntil;
   const { messages } = current;
+  const page = draft.page;
+  const question = image && !q.trim() ? imageQuestion : q;
   const folder = chats.book.folders.find((f) => f.id === current.folder);
   const input = useRef<HTMLTextAreaElement>(null),
     history = useRef<HTMLDivElement>(null);
@@ -242,10 +246,11 @@ export function ChatSpace({
       ? profile.guide(q)
       : undefined;
   const plan = useMemo(
-    () => buildPrompt(chats.turns, q, reference, includeHistory, personal, undefined, {
-      mode: draft.answerMode, fullPrograms: draft.fullPrograms,
+    () => buildPrompt(chats.turns, question, reference, includeHistory, personal, undefined, {
+      mode: draft.answerMode, fullPrograms: draft.fullPrograms, image: !!image,
+      page: page && !noteRequest(q) ? { index: messages.indexOf(page.source), info: page.info } : undefined,
     }),
-    [chats.turns, q, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms],
+    [chats.turns, question, q, image, page, messages, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms],
   );
   const canChooseSource = includeHistory && !plan.action && chats.turns.some(t => t.compact);
   const omitted = messages.length - plan.count;
@@ -423,7 +428,7 @@ export function ChatSpace({
       return;
     }
     if (noteRequest(q)) return consult();
-    if (addingImage || !q.trim() || plan.tooLarge || noNoteContext || !editable)
+    if (addingImage || !question.trim() || plan.tooLarge || noNoteContext || !editable)
       return;
     searchFor();
     toggleScope(false);
@@ -496,6 +501,21 @@ export function ChatSpace({
                     evidence={m.evidence}
                     notes={chats.notes}
                   />
+                ) : !mine && m.text.includes('"page-replacement"') ? (
+                  <PageSession.Provider value={{
+                    read: key => chats.pageViews.get(m)?.get(key),
+                    change: (key, view) => {
+                      const views = chats.pageViews.get(m) ?? new Map();
+                      views.set(key, view);
+                      chats.pageViews.set(m, views);
+                    },
+                    ask: (info, label) => {
+                      edit({ page: { source: m, info, label } });
+                      requestAnimationFrame(() => input.current?.focus());
+                    },
+                  }}>
+                    <MessageBody text={m.text} />
+                  </PageSession.Provider>
                 ) : (
                   <MessageBody text={m.text} />
                 )}
@@ -832,6 +852,13 @@ export function ChatSpace({
                   ))}
                 </div>
               )}
+              {!waiting && page && <div className="pr-attachment">
+                <details>
+                  <summary>{plan.pageNote ? "追问已选步骤 · " + page.label : "本次不附试算，请检查历史范围与附件"}</summary>
+                  {page.info}
+                </details>
+                <button aria-label="移除试算" onClick={() => edit({ page: undefined })}><X /></button>
+              </div>}
               {!waiting && <div className="chat-options" role="group" aria-label="本轮回答选项">
                 <ChatThinking chats={chats} input={input} />
                 {!plan.action && !noteRequest(q) && !syncAction &&
@@ -869,6 +896,7 @@ export function ChatSpace({
                   placeholder={
                     waiting
                       ? "回答生成中…"
+                      : image ? "输入问题，或直接发送让 AI 读图讲题"
                       : messages.length
                         ? "继续追问…"
                         : "输入问题，Enter 发送，Shift + Enter 换行"
@@ -985,7 +1013,7 @@ export function ChatSpace({
                       disabled={
                         waiting ||
                         addingImage ||
-                        !q.trim() ||
+                        !question.trim() ||
                         (!syncAction && (plan.tooLarge || noNoteContext))
                       }
                       onClick={send}

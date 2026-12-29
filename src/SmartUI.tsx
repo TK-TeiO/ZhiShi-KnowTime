@@ -35,6 +35,7 @@ import {
 import type { Sequence } from "./studyPages";
 import "./smartUI.css";
 import { ProgramCard } from "./ProgramCard";
+import { PageReplacement } from "./PageLab";
 
 const formatValue = new Intl.NumberFormat("zh-CN", {
   maximumFractionDigits: 4,
@@ -58,7 +59,7 @@ function Frame({
   summary: string;
   extra?: ReactNode;
   persistent?: boolean;
-  children: ReactNode;
+  children: ReactNode | ((collapse: () => void) => ReactNode);
 }) {
   const [wide, expand] = useState(false);
   const [copied, status] = useState<"ok" | "manual" | "idle">("idle");
@@ -139,7 +140,7 @@ function Frame({
           <textarea readOnly ref={fallback} value={summary} />
         </label>
       )}
-      {children}
+      {typeof children === "function" ? children(() => expand(false)) : children}
     </>
   );
   return (
@@ -778,6 +779,7 @@ function PlotView({
   );
 }
 export function SmartUI({ spec }: { spec: Diagram }) {
+  if (spec.kind === "page-replacement") return <PageReplacement spec={spec} Frame={Frame} />;
   if (spec.kind === "program")
     return (
       <Frame persistent title={spec.title} summary={spec.html}>
