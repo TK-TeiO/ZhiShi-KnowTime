@@ -3,6 +3,7 @@ import {Languages} from "lucide-react";
 import {call, native} from "./model";
 import {getSpeech, type SpeechProfile} from "./Dictation";
 import {PracticeExample, PracticeSwitch} from "./English";
+import {MossSettings} from "./MossSettings";
 
 const defaultUrl = "https://api.openai.com/v1/audio/transcriptions";
 const defaultModel = "gpt-transcribe";
@@ -41,8 +42,9 @@ export function SpeechSettings() {
   }
   return <section className="ai-service speech-settings" aria-label="英语练习与语音输入">
     <div className="ai-heading"><Languages/><h2>英语练习与语音输入</h2></div>
-    <div className="en-options"><PracticeSwitch/><PracticeSwitch auto/></div>
-    <p>开启后，知识问答默认用中文答疑。用英文提问时，当前模型会先猜测本意，纠正拼写和表达。关闭后跟随提问语言。示范由本机英语声音朗读，不给发音打分。</p>
+    <div className="en-options"><PracticeSwitch/></div>
+    <p>开启后，知识问答默认用中文答疑。英文提问时先猜测本意，纠正拼写和表达。关闭后跟随提问语言。只按文字纠正，不给发音打分。</p>
+    <MossSettings/>
     <PracticeExample/>
     <div className="voice-line"><strong>单次语音输入</strong><span>{!native?"仅桌面版":current?"转写 API":current===null?"本机千问":"待检查"}</span></div>
     {current&&<small className="voice-host">{current.endpoint} · {current.model}</small>}

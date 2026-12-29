@@ -749,6 +749,26 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     mock.answer=undefined;
     assert.deepEqual(faults,[]);
   });
+  await step("未连接 MOSS 时保留文字练习，点词不调用系统声音或问答账户",async()=>{
+    const count=mock.requests.length;
+    await button(page,"设置").click();
+    await button(page,"桌宠与语音").click();
+    const section=page.locator(".speech-settings");
+    if(await page.evaluate(()=>window.isTauri===true)){
+      const moss=section.getByRole("group",{name:"MOSS 英语朗读"});
+      await moss.getByText("未连接",{exact:true}).waitFor();
+      assert.equal(await moss.getByLabel("MOSS API Key").getAttribute("type"),"password");
+      assert.ok(await button(moss,"验证并连接").isDisabled());
+      assert.equal(await moss.getByRole("switch").count(),0);
+    }
+    await section.locator(".en-example summary").click();
+    await section.locator('button[title="听单词 moon"]').click();
+    await section.locator(".en-card [role=alert]").filter({hasText:"MOSS"}).waitFor();
+    await button(section,"慢读 0.75×").click();
+    await section.locator(".en-card [role=alert]").filter({hasText:"MOSS"}).waitFor();
+    assert.equal(mock.requests.length,count);
+    assert.deepEqual(faults,[]);
+  });
   await step("智谱文字模式拦截截图，手动切换看图后保留问题、截图和各自的开关",async()=>{
     const sends=mock.requests.length;
     await button(page,"知识问答").click();

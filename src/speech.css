@@ -100,6 +100,43 @@ dialog.voice-dialog::backdrop { background: #0e242a56; }
   color: var(--green); background: var(--mint); text-decoration: underline;
 }
 .en-audio button { padding: 4px 9px; }
+.moss-settings { margin-bottom: 15px; }
+.moss-settings .voice-line > svg { color: var(--green); }
+.moss-controls,.moss-connect {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  margin-bottom: 12px;
+}
+.moss-controls { grid-template-columns: minmax(155px, 1fr) minmax(0, 2fr); }
+.review .moss-controls label,.review .moss-connect label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  gap: 5px;
+  font-size: 13px;
+}
+.moss-controls select,.moss-connect input { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.moss-connect small,.moss-connect button:not(.primary) { grid-column: 1/-1; justify-self: start; }
+.moss-demo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+  background: var(--soft);
+}
+.moss-demo [lang=en] { font-size: 16px; line-height: 1.5; }
+.moss-demo button { flex-shrink: 0; white-space: nowrap; }
+.moss-settings > small { display: block; line-height: 1.6; margin: 8px 0; }
+.moss-links button { background: transparent; padding-inline: 0; margin-right: 10px; }
+.moss-links:empty { display:none; }
+@media(max-width: 780px) {
+  .moss-controls,.moss-connect { grid-template-columns: minmax(0,1fr); }
+}
 @media(max-width:1100px) {
   .composer button.voice-trigger.file span { display: none; }
   .composer .chat-share { font-size: 12px; }

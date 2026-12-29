@@ -10,6 +10,7 @@ mod github;
 mod local_protection;
 mod official;
 mod mcp_setup;
+mod moss;
 mod note_recovery;
 mod pet_codex;
 mod private_store;
@@ -606,7 +607,8 @@ fn main() {
             voice_input,
             speech::speech_profile,
             speech::transcribe_clip,
-            speech::read_english,
+            moss::moss_profile,
+            moss::read_english,
             codex_status,
             test_codex,
             chat_models::chat_codex_models,

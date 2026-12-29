@@ -9,6 +9,34 @@ import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {englishQuestion,readCoaching,insertSpeech} from "./src/englishPractice.ts";
+import {PracticeAudio} from "./src/mossAudio.ts";
+
+test("MOSS 正常速度和慢读合用一次合成，单词独立，换声音后不串音",async()=>{
+  const cache=new PracticeAudio();
+  let requests=0;
+  const make=async()=>new ArrayBuffer(++requests);
+  const [normal,slow]=await Promise.all([cache.get("one","Look up.",make),cache.get("one","Look up.",make)]);
+  assert.equal(normal,slow);
+  assert.equal(await cache.get("one","Look up.",make),normal);
+  assert.equal(requests,1);
+  assert.equal((await cache.get("one","Look",make)).byteLength,2);
+  assert.equal((await cache.get("two","Look",make)).byteLength,3);
+  cache.clear();
+  assert.equal((await cache.get("two","Look",make)).byteLength,4);
+});
+
+test("MOSS 缓存有字节上限，失败能重试，清除后迟到的结果不会写回",async()=>{
+  const cache=new PracticeAudio(6,2);
+  const make=async()=>new ArrayBuffer(4);
+  const a=await cache.get("v","moon",make);
+  await cache.get("v","sun",make);
+  assert.notEqual(await cache.get("v","moon",make),a);
+  await assert.rejects(cache.get("v","earth",async()=>{throw Error("offline")}));
+  const earlier=cache.get("v","earth",make);
+  cache.clear();
+  const late=await earlier;
+  assert.notEqual(await cache.get("v","earth",make),late);
+});
 
 test("英语练习识别中英混说和英文问题，忽略代码、中文里的型号和引用",()=>{
   for(const q of ["How can I rember this?", "I think 我懂了，but could you give me another example?","Hello!", "Is it FIFO?","could you 跟我说一下","diffrent"])

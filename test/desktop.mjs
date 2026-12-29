@@ -14,6 +14,8 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
   const copy=join(root,"zhishi-ui-test.exe");
   const library=join(root,"知时数据"), dbFile=join(library,"zhishi.sqlite3");
   const env={...process.env};
+  // Never expose a real TTS account to the disposable test window.
+  for(const name of Object.keys(env))if(name.toUpperCase()==="MOSSTTS_API_KEY")delete env[name];
   let child,browser;
   const close=async()=>{
     if(browser)await browser.close().catch(()=>{});
@@ -75,7 +77,7 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
       }
       finally{db.close()}
     };
-    await run(start,read);
+    await run(start,read,library);
   }finally{
     await close();
     await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:250});
