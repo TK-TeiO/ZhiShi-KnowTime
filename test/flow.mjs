@@ -1,0 +1,257 @@
+import assert from "node:assert/strict";
+import {setTimeout as delay} from "node:timers/promises";
+import {blank,date} from "../src/model.ts";
+import {demoBook} from "../src/teaching.ts";
+const question="408 页面置换对照。3 个页框，访问 1、2、3、1、4，逐步演示 FIFO 和 LRU。";
+export const exampleAnswer=[
+  "命中已有页后，FIFO 保持顺序，LRU 更新访问次序。命中率 $1/5$。",
+  "~~~zhishi-steps",
+  JSON.stringify({title:"页面置换 · 三个页框",steps:[
+    {label:"装入前三页",detail:"队列都是 1、2、3。",cells:["1","2","3"]},
+    {label:"再次命中 1",detail:"LRU 更新为 2、3、1，FIFO 保持原序。",cells:["2","3","1"]},
+    {label:"访问 4",detail:"FIFO 淘汰 1，LRU 淘汰 2。",cells:["3","1","4"]}
+  ]}),
+  "~~~"
+].join("\n");
+
+export function fixture(endpoint){
+  const d=demoBook(date());
+  d.items.unshift(blank().items[0]);
+  d.autoPet=false;
+  d.notes=[{id:"untouched",day:date(),text:"禁止发送的虚构手记",kind:"手记"}];
+  if(endpoint)Object.assign(d,{provider:"api",model:"fixture",endpoint});
+  return d;
+}
+const button=(base,name)=>base.getByRole("button",{name,exact:typeof name==="string"});
+async function until(read,predicate,reason){
+  for(let i=0;i<75;i++){
+    const d=await read();
+    if(d&&predicate(d))return d;
+    await delay(80);
+  }
+  throw Error(reason);
+}
+const getBook=d=>d.growth.find(b=>b.bookId==="example");
+
+export async function exercise({start,read,mock,step,snap,saveExample,live=false}){
+  let page,dialog;
+  const faults=[];
+  async function open(){
+    page=await start();
+    page.setDefaultTimeout(6500);
+    page.on("pageerror",e=>faults.push(e.name));
+    page.on("requestfailed",req=>{
+      if(/\/Formula-[\w-]+\.(css|js)$/.test(req.url()))faults.push("公式资源未能载入");
+    });
+    dialog=page.locator(".growth-dialog");
+    await page.locator(".growth-strip").waitFor();
+  }
+  const click=name=>button(dialog,name).click();
+  const show=()=>page.locator(".growth-strip").click();
+  async function modelResult(){
+    await dialog.locator('.teach-feed, .teach-footer [role="alert"]').first().waitFor({timeout:live?99000:9000});
+    if(await dialog.locator('.teach-footer [role="alert"]').count())
+      throw Error("讲题请求未通过 · "+(await dialog.locator('.teach-footer [role="alert"]').innerText()).slice(0,90));
+  }
+  if(live){
+    await step("真实 Codex · 虚构卡片提问与追问",async()=>{
+      await open();await show();await click("检测学习成果");
+      assert.match(await dialog.locator(".teach-start").innerText(),/Codex/);
+      await click("开始检测");await modelResult();
+      const input=dialog.locator(".teach-footer textarea");
+      await input.fill("命中已有页面时 FIFO 不变，LRU 把它移到队尾。请按这个规则试一次。");
+      await click("发送");
+      await dialog.locator('.teach-turn:nth-child(3), .teach-footer [role="alert"]').first().waitFor({timeout:99000});
+      await modelResult();
+      assert.match(await dialog.locator(".teach-turn").last().innerText(),/FIFO|LRU|队尾|命中|装入/i);
+      await snap(page,"真实服务 · 虚构题的文字交流");
+      assert.deepEqual(faults,[]);
+    });
+    return;
+  }
+
+  await step("新建计划书选择 Kimi，切回千问并检查学习记录",async()=>{
+    await open();
+    await button(page,"新建").click();
+    const form=page.locator(".dialog form");
+    await form.locator('[name="name"]').fill("成为软件工程师");
+    assert.equal(await form.locator(".growth-choice option").count(),25);
+    await form.locator(".growth-choice select").selectOption("kimi-q");
+    await button(form,"保存").click();
+    await page.locator(".growth-strip").filter({hasText:"Kimi"}).waitFor();
+    await page.getByLabel("选择计划书").selectOption("example");
+    await show();
+    assert.match(await dialog.locator(".growth-counts").innerText(),/48分钟[\s\S]*18分钟[\s\S]*2 \/ 4/);
+    await snap(page,"本书两天累计 48 分钟，完成 2 项任务");
+    assert.equal(mock.requests.length,0);
+  });
+  await step("示例纠正错误规则，退出不影响原库",async()=>{
+    await click(/体验考研示例/);await click("检测学习成果");await click("开始检测");
+    await click("按我的规则演算");
+    await dialog.getByText(/分别淘汰 1 和 1/).waitFor();
+    await dialog.getByLabel(/LRU 命中后/).selectOption("1");
+    await click("按我的规则演算");
+    await dialog.getByText(/分别淘汰 1 和 2/).waitFor();
+    await snap(page,"修正命中规则，伙伴按新顺序重算");
+    await click("结束并看小结");await click("只留小结");await click("返回");
+    assert.equal(getBook(await read()).lessons.length,1);
+    assert.equal(mock.requests.length,0);
+  });
+  await step("异常回复、手动停止与重试均不提前写卡",async()=>{
+    await click("检测学习成果");
+    assert.match(await dialog.locator(".teach-start").innerText(),/fixture/);
+    assert.equal(mock.requests.length,0);
+    mock.mode="invalid";
+    await click("开始检测");
+    await dialog.getByText(/缺少提问或核对字段/).waitFor();
+    mock.mode="delay";
+    await click("开始检测");
+    await until(read,()=>mock.requests.length===2,"未收到延时请求");
+    await click("停止");await dialog.getByText(/已停止/).waitFor();
+    mock.mode="ok";
+    assert.equal((await read()).reviewCards[0].attempts,0);
+    assert.equal(getBook(await read()).lessons.length,1);
+  });
+  await step("主动讲题、追问和小结，原卡次数及到期日不变",async()=>{
+    const prior=(await read()).reviewCards;
+    await click("开始检测");await modelResult();
+    const input=dialog.locator(".teach-footer textarea");
+    await input.fill("命中就挪到队尾");
+    assert.equal(mock.requests.length,3);
+    await click("发送");await dialog.getByText(/两条队列都挪/).waitFor();
+    await input.fill("只移动 LRU，FIFO 保持装入顺序。");
+    await input.press("Control+Enter");
+    await dialog.getByText(/第四次访问后/).waitFor();
+    assert.equal(mock.requests.length,5);
+    for(const p of mock.requests)assert.doesNotMatch(p,/禁止发送的虚构手记|考研复习|demo-card|成为软件工程师|已讲清原理/);
+    await snap(page,"模拟问答 · 按解释演示，允许纠正");
+    await click("结束并看小结");
+    await dialog.getByLabel(/已核对/).check();
+    await click("只留小结");
+    const saved=await until(read,d=>getBook(d).lessons.length===2,"小结未保存");
+    assert.deepEqual(saved.reviewCards,prior);
+    assert.equal(getBook(saved).lessons[0].outcome,"已讲清");
+  });
+  await step("隔日独立变式、证据核对与本人授勋",async()=>{
+    await click("检测学习成果");await dialog.getByLabel("怎么练").selectOption("做变式");
+    await click("开始检测");await modelResult();
+    await dialog.locator(".teach-footer textarea").fill("1，3");await click("发送");
+    await dialog.getByLabel(/首次独立做对/).check();
+    await dialog.getByText(/将记为「独立变式」/).waitFor();
+    await click("只留小结");
+    await click(/张卡符合/);
+    assert.equal(getBook(await read()).awards.length,1);
+    await snap(page,"核对练习依据，尚未自动授勋");
+    await click("核对并授勋");await button(page,"确认授勋").click();
+    await until(read,d=>getBook(d).pin==="teach/demo-card","未展示专题徽章");
+    await click("颁发学士帽");await button(page,"确认并颁发学士帽").click();
+    await until(read,d=>getBook(d).pin?.startsWith("goal/"),"未保存学士帽");
+    await dialog.locator(".growth-choice select").selectOption("kimi-q");
+    const d=await until(read,d=>getBook(d).lookId==="kimi-q","换人未保存");
+    assert.equal(getBook(d).awards.length,3);
+    assert.equal(getBook(d).awards[0].lookId,"qwen-q");
+    await click("关闭");
+  });
+  await step("重开保留成果，复习卡独立自评一次并撤回",async()=>{
+    await open();
+    await page.locator('.petLink .growth-pin[title="学士帽"]').waitFor();
+    assert.match(await page.locator(".growth-strip").innerText(),/Kimi.*[\s\S]*3 件纪念/);
+    assert.equal(await dialog.count(),0);
+    assert.equal(mock.requests.length,7);
+    await snap(page,"重开后 Kimi 接续本书，保留 3 件纪念");
+    await page.locator(".mr-today").click();
+    await button(page,"讲给伙伴").click();
+    await dialog.getByLabel("由谁核对").selectOption("自己核对");
+    await click("开始检测");
+    await dialog.locator(".teach-footer textarea").fill("按最后使用时间淘汰。");
+    await click("提交并核对");await dialog.locator(".teach-end textarea").fill("再看最近使用时间。");
+    await click("存小结并回原卡自评");
+    await button(page,"会了").click();
+    await until(read,d=>d.reviewCards[0].attempts===1,"自评未写入");
+    await button(page,"撤回上一题").click();
+    await until(read,d=>d.reviewCards[0].attempts===0,"自评撤回失败");
+    await button(page,"关闭记忆卡").click();
+    assert.equal(mock.requests.length,7);
+    assert.deepEqual(faults,[]);
+  });
+  await step("计时中切换计划书，当前伙伴和记录归属保持不变",async()=>{
+    const books=page.getByLabel("选择计划书");
+    await show();
+    await dialog.locator(".growth-choice select").selectOption("qwen-q");
+    await until(read,d=>getBook(d).lookId==="qwen-q","换人未保存");
+    await click("关闭");
+    await button(page,"开始专注").click();
+    const before=await until(read,d=>!!d.active,"计时未启动");
+    const engineer=before.items.find(t=>t.name==="成为软件工程师");
+    await books.selectOption(engineer.id);
+    await page.locator('.petLink [data-look="qwen-q"]').waitFor();
+    assert.match(await page.locator(".growth-strip").innerText(),/Kimi/);
+    await delay(1120);
+    await button(page,"结束").click();
+    const after=await until(read,d=>!d.active,"计时未保存");
+    assert.ok(after.logs.some(l=>l.sessionId===before.active.sessionId&&l.bookId==="example"&&l.end-l.start>=1000));
+    await books.selectOption("example");
+    await page.locator('.pb-item:not(.pb-done) .pb-check').first().click();
+    await page.locator('.pb-item:not(.pb-done) .pb-check').first().click();
+    await until(read,d=>getBook(d).awards.some(a=>a.key==="chapter"),"章节书签未解锁");
+  });
+  await step("内置问答 · 原题图、公式和演示一起保存，重开后离线播放与重置",async()=>{
+    await button(page,"知识问答").click();
+    const picture=await page.evaluate(()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=450;canvas.height=75;
+      const ctx=canvas.getContext("2d");
+      ctx.font="22px sans-serif";
+      ctx.textAlign="center";
+      [1,2,3,1,4].forEach((value,i)=>{
+        ctx.fillStyle=i===3?"#226c58":"#e4f1e9";
+        ctx.fillRect(i*90,0,86,75);
+        ctx.fillStyle=i===3?"white":"#243f37";
+        ctx.fillText(String(value),i*90+43,45);
+      });
+      return canvas.toDataURL();
+    });
+    await page.locator('.composer input[type="file"]').setInputFiles({
+      name:"pages.png",mimeType:"image/png",buffer:Buffer.from(picture.split(",")[1],"base64")
+    });
+    await page.locator(".remove-shot img").waitFor();
+    await page.locator('textarea[placeholder^="输入问题"]').fill(question);
+    await button(page,"发送").click();
+    await page.locator(".si-play").first().waitFor();
+    await button(page,"下一步").click();
+    await page.getByText(/LRU 更新为 2、3、1/).first().waitFor();
+    await snap(page,"模拟的内置回答 · 第 2 步命中 1");
+    await button(page,"存为笔记").click();
+    await button(page,"保存笔记").click();
+    const saved=await until(read,d=>d.notes.some(n=>n.kind==="知识笔记"),"未生成知识笔记");
+    const original=saved.notes.find(n=>n.kind==="知识笔记");
+    assert.ok(mock.attachment===picture,"模拟服务收到的原题图发生变化");
+    assert.ok(original.document.pages.some(p=>p.picture===picture),"原题图没有逐字节保存");
+    assert.ok(JSON.stringify(original).includes("FIFO 淘汰 1，LRU 淘汰 2。"));
+    assert.ok(JSON.stringify(original).includes("408 页面置换对照"));
+    assert.ok(JSON.stringify(original).includes("$1/5$"));
+    const sends=mock.requests.length;
+    await open();
+    mock.close();
+    await page.context().setOffline(true);
+    await button(page,"知识笔记").click();
+    await page.locator(".kn-row").first().click();
+    try{await page.locator(".si-play").first().waitFor()}
+    catch(e){if(faults.length)throw Error(faults.join(" · "));throw e}
+    assert.ok((await read()).notes.find(n=>n.id===original.id).document.pages.some(p=>p.picture===picture));
+    const image=page.locator(".ks-originals img").first();
+    await image.waitFor();
+    assert.ok(await image.evaluate(img=>img.complete&&img.naturalWidth===450&&img.naturalHeight===75));
+    await page.locator(".katex").first().waitFor();
+    assert.equal(await page.getByLabel("演示进度").first().inputValue(),"1");
+    await button(page,"下一步").first().click();
+    await button(page,"播放").first().click();
+    await page.getByText("FIFO 淘汰 1，LRU 淘汰 2。",{exact:true}).first().waitFor();
+    await snap(page,"重开的笔记 · 第 3 步对照淘汰页");
+    await button(page,"重置演示").first().click();
+    assert.equal(await page.getByLabel("演示进度").first().inputValue(),"1");
+    assert.equal(mock.requests.length,sends);
+    assert.deepEqual(faults,[]);
+    await saveExample(original);
+  });
+}

@@ -613,7 +613,25 @@ fn main() {
                     .build()?;
                 return Ok(());
             }
+            // The test runner copies the candidate to its own empty directory. A flag on
+            // a normal installation must never hide the user's window or select a test DB.
+            let test_window = env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--test-window"));
+            if test_window {
+                if env::current_exe()?.file_name() != Some(std::ffi::OsStr::new("zhishi-ui-test.exe"))
+                    || std::fs::read(dir.join("storage.path"))? != b"."
+                    || !dir.join("zhishi.sqlite3").is_file()
+                {
+                    return Err("请使用独立的验证副本".into());
+                }
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(300));
+                    handle.exit(2);
+                });
+            }
             WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .visible(!test_window)
+                .focused(!test_window)
                 .data_directory(dir.join("WebView"))
                 .on_page_load(|_, payload| {
                     #[cfg(windows)]

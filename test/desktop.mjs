@@ -1,0 +1,74 @@
+import {spawn} from "node:child_process";
+import {once} from "node:events";
+import {mkdtemp, mkdir, writeFile, copyFile, readFile, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {setTimeout as delay} from "node:timers/promises";
+import {chromium} from "playwright-core";
+
+// Only the disposable copy receives a debugging port. Never attach to an existing window,
+// a fixed port, a normal browser, or a user's learning library.
+export async function desktop(exe, data, run) {
+  const {DatabaseSync}=await import("node:sqlite");
+  const root=await mkdtemp(join(tmpdir(),"zhishi-ui-"));
+  const copy=join(root,"zhishi-ui-test.exe");
+  const library=join(root,"知时数据"), dbFile=join(library,"zhishi.sqlite3");
+  let child,browser;
+  const close=async()=>{
+    if(browser)await browser.close().catch(()=>{});
+    browser=null;
+    if(child?.pid&&child.exitCode===null&&child.signalCode===null){
+      const done=once(child,"exit");
+      child.kill();
+      await done;
+    }
+    child=null;
+  };
+  const start=async()=>{
+    await close();
+    const profile=await mkdtemp(join(root,"profile-"));
+    child=spawn(copy,["--test-window"],{
+      cwd:root,windowsHide:true,stdio:"ignore",
+      env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"}
+    });
+    await once(child,"spawn");
+    const deadline=Date.now()+25000;
+    while(Date.now()<deadline){
+      if(child.exitCode!==null)throw Error("验证程序提前退出 "+child.exitCode);
+      const portInfo=await readFile(join(profile,"EBWebView","DevToolsActivePort"),"utf8").catch(()=>"");
+      const match=portInfo.match(/^(\d+)\r?\n(\/devtools\/browser\/[a-f0-9-]+)/i);
+      if(match){
+        browser=await chromium.connectOverCDP("ws://127.0.0.1:"+match[1]+match[2],{timeout:10000});
+        const context=browser.contexts()[0];
+        const page=context.pages()[0]??await context.waitForEvent("page",{timeout:10000});
+        await page.waitForURL(/^https?:\/\/tauri\.localhost\/(?:index\.html)?$/,{timeout:15000});
+        return page;
+      }
+      await delay(120);
+    }
+    throw Error("隔离 WebView2 未在限时内就绪");
+  };
+  try{
+    await copyFile(exe,copy);
+    await mkdir(library);
+    await writeFile(join(library,"storage.path"),".");
+    const db=new DatabaseSync(dbFile);
+    try{
+      db.exec("PRAGMA journal_mode=WAL; CREATE TABLE journal(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL)");
+      db.prepare("INSERT INTO journal VALUES(1,1,?)").run(JSON.stringify(data));
+    }finally{db.close()}
+    const read=()=>{
+      const db=new DatabaseSync(dbFile,{readOnly:true});
+      try{
+        db.exec("PRAGMA busy_timeout=5000");
+        return JSON.parse(db.prepare("SELECT body FROM journal WHERE id=1").get().body);
+      }
+      finally{db.close()}
+    };
+    await run(start,read);
+  }finally{
+    await close();
+    await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:250});
+  }
+}

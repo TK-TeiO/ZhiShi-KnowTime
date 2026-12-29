@@ -30,10 +30,8 @@ jobs:
       - name: Test
         shell: pwsh
         run: |
-          node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs
-          if ($LASTEXITCODE) { throw "Model tests failed" }
-          npm run build
-          if ($LASTEXITCODE) { throw "Frontend build failed" }
+          npm test
+          if ($LASTEXITCODE) { throw "Frontend build or regression failed" }
           foreach ($file in Get-ChildItem -LiteralPath dist -File -Recurse -Force) {
             $name = [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $file.FullName).Replace('\', '/')
             if ($name -cnotmatch '^(index\.html|assets/[^/]+\.(css|js|woff2?|ttf|png))$') {
