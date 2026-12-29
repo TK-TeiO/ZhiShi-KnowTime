@@ -1,14 +1,15 @@
 import {createContext, useContext, useEffect, useState} from "react";
 import {call, native} from "./model";
-import {chatOnly, customReady, defaultService, serviceName, type ServiceConfig} from "./serviceConfig";
+import {chatProviders, credentialTab, customReady, defaultAI, defaultService, learningService, serviceName, textOnly,
+  type ChatSettings, type LearningTask, type NoteRoute, type ServiceConfig} from "./serviceConfig";
 import {filingKey} from "./collectionAI";
 
-export type NoteProvider="follow"|"codex"|"deepseek"|"api";
+export type NoteProvider=NoteRoute;
 export type FilingChoice="ai"|"local";
-type Routes={current:ServiceConfig; settings:ServiceConfig; withKey:boolean};
+type Routes={current:ServiceConfig; settings:ChatSettings; withKey:boolean};
 export const NoteRoutes=createContext<Routes>({current:defaultService(),settings:defaultService(),withKey:false});
 const preference="zhishi.filing.provider.v1";
-const choices:NoteProvider[]=["follow","codex","deepseek","api"];
+const choices:NoteProvider[]=["default","follow",...chatProviders];
 
 export function pinnedProvider():NoteProvider {
   try {
@@ -19,8 +20,7 @@ export function pinnedProvider():NoteProvider {
 }
 
 export function noteService(routes:Routes,selected:NoteProvider):ServiceConfig {
-  if(selected==="follow")return routes.current;
-  return {provider:selected,model:routes.settings.model,endpoint:routes.settings.endpoint};
+  return learningService(routes.settings,routes.current,selected);
 }
 
 export function destination(service:ServiceConfig) {
@@ -32,7 +32,7 @@ export function destination(service:ServiceConfig) {
       return name+" · "+url.origin;
     } catch {return "";}
   }
-  return ["codex","deepseek"].includes(service.provider)?name:"";
+  return chatProviders.some(p=>p===service.provider)?name:"";
 }
 
 // A pinned provider is independent of the last chat. Keep the previous per-destination
@@ -51,25 +51,27 @@ export async function rememberFiling(choice:FilingChoice, selected:NoteProvider,
   localStorage.setItem(preference,choice==="local"?"local":selected);
 }
 
-export function useNoteService(initial:NoteProvider="follow"){
+export function useNoteService(initial?:NoteProvider,task:LearningTask="notes",image=false){
   const routes=useContext(NoteRoutes);
-  const [selected,select]=useState(initial);
-  const [deep,ready]=useState<boolean>();
+  const [selected,select]=useState(initial ?? routes.settings.aiRoutes?.[task] ?? "follow");
+  const [verified,ready]=useState<{id:string;ok:boolean}>();
   const service=noteService(routes,selected);
+  const id=credentialTab(service.provider);
+  const official=id!=="api" && id!=="codex" && id!=="none";
   useEffect(()=>{
-    if(service.provider!=="deepseek" || !native)return;
+    if(!official || !native)return;
     let live=true;
     ready(undefined);
-    void call<boolean>("provider_status",{scope:"chat",provider:"deepseek"}).then(ok=>{if(live)ready(!!ok);})
-      .catch(()=>{if(live)ready(false);});
+    void call<boolean>("provider_status",{scope:"chat",provider:id}).then(ok=>{if(live)ready({id,ok});})
+      .catch(()=>{if(live)ready({id,ok:false});});
     return ()=>{live=false;};
-  },[service.provider]);
-  const issue=service.provider==="api" && !customReady(service,routes.withKey?"present":"")
-    ? "请先在「设置 → AI 问答 → 自定义 API」填写地址、模型和本次密钥。本机接口可免密钥。"
-    : service.provider==="deepseek" && native && deep!==true
-      ? deep===undefined?"正在检查 DeepSeek 配置…":"请先在「设置 → AI 问答 → DeepSeek 官方」配置密钥。"
-      : chatOnly(service.provider)?serviceName(service.provider,service)+" 当前仅用于知识问答，请为笔记另选服务。"
-      : !destination(service)?"请先配置问答服务。":"";
+  },[id,official]);
+  const issue=image && textOnly(service.provider) ? "所选模型只支持文字，请换用看图模型或移除题图。"
+    : service.provider==="api" && !customReady(service,routes.withKey?"present":"")
+    ? "请在「AI 服务中心 → 我的服务」配置自定义 API。本机接口可免密钥。"
+    : official && native && (verified?.id!==id || !verified.ok)
+      ? verified?.id!==id?"正在检查配置…":"请先在「AI 服务中心 → 我的服务」连接 "+serviceName(service.provider,service)+"。"
+      : !destination(service)?"请先选择模型，或在「AI 服务中心」设置默认 AI。":"";
   return {selected,select,service,issue,current:routes.current,settings:routes.settings};
 }
 
@@ -80,10 +82,9 @@ export function NoteServicePicker({route,label,disabled=false}:{
     <label><span>{label}</span>
       <select aria-label={label} disabled={disabled} value={route.selected}
         onChange={e=>route.select(e.currentTarget.value as NoteProvider)}>
+        <option value="default">跟随默认 · {serviceName(defaultAI(route.settings).provider,route.settings)}</option>
         <option value="follow">跟随当前问答 · {serviceName(route.current.provider,route.current)}</option>
-        <option value="codex">Codex CLI</option>
-        <option value="deepseek">{serviceName("deepseek",route.settings)}</option>
-        <option value="api">自定义 API · {route.settings.model.trim() || "待配置"}</option>
+        {chatProviders.map(p=><option key={p} value={p}>{p==="api"?"自定义 API · ":""}{serviceName(p,route.settings)}</option>)}
       </select>
     </label>
     {route.issue ? <small role="status">{route.issue}</small> :

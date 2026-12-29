@@ -201,7 +201,7 @@ export function usePrivateTraits(book: ChatBook, logs?: Log[]) {
         action: "清除并关闭",
         danger: true,
         message:
-          "将清除问答和学习记忆、旧版个人资料和相关设置，并关闭学习记忆。桌宠记忆在「桌宠与语音」中单独管理。原有对话、笔记和计时记录都会保留。",
+          "将清除问答和学习记忆、旧版个人资料和相关设置，并关闭学习记忆。桌宠记忆在「桌宠与陪伴」中单独管理。原有对话、笔记和计时记录都会保留。",
       })
     )
       change(emptyTraits, "all");

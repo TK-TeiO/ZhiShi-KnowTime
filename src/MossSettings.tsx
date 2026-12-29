@@ -1,3 +1,4 @@
+import {setVoiceRoutes} from "./voiceRoutes";
 import {useEffect, useState} from "react";
 import {Headphones, KeyRound, RefreshCw, Volume2} from "lucide-react";
 import {call, native} from "./model";
@@ -11,7 +12,7 @@ const models = [
   ["moss-tts-2.0-pro-preview","2.0 Pro Preview"],
 ];
 
-export function MossSettings() {
+export function MossSettings({onChange}:{onChange:(state:MossState,added:boolean)=>void}) {
   const [state,setState]=useState<MossState>();
   const [editing,edit]=useState(false);
   const [input,enter]=useState("");
@@ -41,8 +42,11 @@ export function MossSettings() {
     const args = action==="save" ? {key:input.trim()} : action==="choose" && profile ?
       {voice:profile.voice,model:profile.model,auto:profile.auto,...choice} : {};
     try {
+      if (!profile && (action==="save" || action==="env")) setVoiceRoutes({tts:"off",english:"default"});
       const next=await call<MossState>("moss_profile",{action,rev:profile?.rev,...args});
       setState(next);
+      if(action==="clear") setVoiceRoutes({tts:"off",english:"default"});
+      onChange(next,!profile && !!next.profile);
       enter("");edit(false);
       report(action==="choose"?"已保存在本机。":action==="clear"?"已断开 MOSS。":
         "已获取 "+next.profile?.voices.length+" 个英文音色。点「试听」听当前声音。");
@@ -50,7 +54,7 @@ export function MossSettings() {
     finally{wait(false);}
   }
 
-  if(!native)return <p>请在知时桌面版的「桌宠与语音」里连接 MOSS 英语朗读。</p>;
+  if(!native)return <p>请在知时桌面版的「AI 服务中心」里连接 MOSS 英语朗读。</p>;
   const groups=profile?[...new Set(profile.voices.map(v=>v.accent+v.gender))]:[];
   return <div className="moss-settings" role="group" aria-label="MOSS 英语朗读">
     <div className="voice-line">

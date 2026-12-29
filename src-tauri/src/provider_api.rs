@@ -86,6 +86,17 @@ impl Provider {
         }
     }
 
+    // Sharing only selects a credential. Pet cancellation, effort and fixed hosts
+    // still use the original request context.
+    pub fn credential_scope(self, scope: &str, shared_deepseek: bool) -> R<&str> {
+        self.key_name(scope)?;
+        match (self, scope, shared_deepseek) {
+            (Self::DeepSeek, "pet", true) => Ok("chat"),
+            (_, _, false) => Ok(scope),
+            _ => Err("此服务不支持共用该凭据。".into()),
+        }
+    }
+
     fn key_file(self, scope: &str) -> R<PathBuf> {
         Ok(data_dir().map_err(err)?.join(self.key_name(scope)?))
     }
@@ -314,6 +325,10 @@ mod tests {
     }
     #[test]
     fn scoped_credentials() {
+        assert_eq!(Provider::DeepSeek.credential_scope("pet", true).unwrap(), "chat");
+        assert_eq!(Provider::DeepSeek.credential_scope("pet", false).unwrap(), "pet");
+        assert!(Provider::Kimi.credential_scope("pet", true).is_err());
+        assert!(Provider::DeepSeek.credential_scope("chat", true).is_err());
         assert_eq!(Provider::DeepSeek.key_name("chat").unwrap(), "deepseek.dpapi");
         assert_ne!(Provider::DeepSeek.key_name("pet").unwrap(), Provider::DeepSeek.key_name("chat").unwrap());
         assert!(Provider::DeepSeek.key_name("").is_err());

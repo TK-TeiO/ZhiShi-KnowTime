@@ -70,12 +70,12 @@ export function OfficialSettings({
   async function clear() {
     if (
       !(await ask({
-        title: `清除${scope === "pet" ? "桌宠" : "知识问答"}的 ${name} 密钥？`,
+        title: `清除${scope === "pet" ? "桌宠独立账户" : "共用账户"}的 ${name} 密钥？`,
         subject: name,
         icon: LockKeyhole,
         action: "清除密钥",
         danger: true,
-        message: (provider === "glm" ? "两款智谱 Flash 模型都会停用。" : "只移除这一处的密钥。")
+        message: (provider === "glm" ? "两款智谱 Flash 模型都会停用。" : "使用该账户的功能将暂时无法调用。")
           + "其他配置和学习记录会保留，服务商处的密钥仍然有效。",
       }))
     )
@@ -159,13 +159,13 @@ export function OfficialSettings({
         )}
       </form>
       {provider === "glm" ? <>
-        <small>智谱两款共用一把密钥，仅用于知识问答。文字题选 4.7，截图题选 4.6V。保存后在问答顶部切换。</small>
+        <small>两款模型共用一把密钥。文字题选 4.7，截图题选 4.6V。保存后在功能分配或问答顶部切换。</small>
         <small>每次验证会向 4.7 发送「仅回复 OK」，占用一次请求。不会发送你的对话、笔记或图片。</small>
       </> : provider === "openrouter" ? <>
-        <small>请用 OpenRouter 的密钥。仅用于 GLM-5.3 免费文字问答，限流或不可用时停下，不切换到付费模型。</small>
+        <small>请用 OpenRouter 的密钥。仅用于 GLM-5.3 免费文字模型，限流或不可用时停下，不切换到付费模型。</small>
         <small>验证只检查密钥和免费型号。提问时，文字会经 OpenRouter 转给模型提供方。</small>
       </> : <small>
-        本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}
+        本密钥仅供{scope === "pet" ? "桌宠" : "选择这个账户的功能"}
         使用。验证只查询官方模型列表。问答按 {name}
         账户单独计费，密钥不写入学习记录或导出文件。
       </small>}

@@ -189,6 +189,7 @@ async fn ask(
     kimi_effort: Option<String>,
     glm_thinking: Option<bool>,
     openrouter_effort: Option<String>,
+    shared_deepseek: Option<bool>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -258,6 +259,7 @@ async fn ask(
     request
         .api(ask_api(
             scope, provider, endpoint, model, key, prompt, image, send, effort,
+            shared_deepseek.unwrap_or(false),
         ))
         .await
 }
@@ -272,6 +274,7 @@ async fn ask_api(
     image: String,
     send: Option<Notify>,
     effort: Option<String>,
+    shared_deepseek: bool,
 ) -> R<String> {
     let official = if provider == "api" {
         None
@@ -281,7 +284,8 @@ async fn ask_api(
     // Never use an address supplied by the webview with a stored credential.
     let (endpoint, model, auth) = if let Some(api) = official {
         api.check_input(!image.is_empty())?;
-        (api.endpoint(), api.model(), api.auth(&scope)?)
+        let credentials = api.credential_scope(&scope, shared_deepseek)?;
+        (api.endpoint(), api.model(), api.auth(credentials)?)
     } else {
         (
             endpoint.as_str(),
@@ -818,6 +822,7 @@ mod tests {
                 }
             })),
             None,
+            false,
         ));
         server.join().unwrap();
         assert_eq!(reply.unwrap(), "上下");
@@ -873,6 +878,7 @@ mod tests {
             "data:image/png;base64,AA==".into(),
             None,
             None,
+            false,
         ));
         assert_eq!(result.unwrap(), "测试回答");
         server.join().unwrap();

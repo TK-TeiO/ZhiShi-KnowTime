@@ -189,7 +189,8 @@ async function web(){
   const mock=await modelServer();
   let server,browser;
   try{
-    server=await preview({preview:{host:"127.0.0.1",port:0,open:false},logLevel:"error"});
+    // The Windows ephemeral range can contain ports blocked by Chromium.
+    server=await preview({preview:{host:"127.0.0.1",port:4173,strictPort:false,open:false},logLevel:"error"});
     const url="http://127.0.0.1:"+server.httpServer.address().port;
     browser=await chromium.launch({channel:"msedge",headless:true});
     const context=await browser.newContext({viewport:{width:1180,height:790},locale:"zh-CN"});
@@ -203,6 +204,35 @@ async function web(){
     },fixture(mock.endpoint));
     const page=await context.newPage();
     await run(async()=>{await page.goto(url);return page},()=>page.evaluate(()=>JSON.parse(localStorage.getItem("zhishi-v1")).body),mock);
+    await step("空白学习库不指定厂商，先写草稿再连接服务也能继续",async()=>{
+      // Reopen an empty journal in the disposable browser, with no real key.
+      const blank=await context.newPage();
+      blank.setDefaultTimeout(7000);
+      const click=name=>blank.getByRole("button",{name,exact:true}).click();
+      const sends=mock.requests.length;
+      await blank.addInitScript(()=>localStorage.setItem("zhishi-v1",JSON.stringify({revision:0,body:null})));
+      await blank.goto(url);
+      await click("知识问答");
+      await blank.locator(".servicePick").filter({hasText:"未选择模型"}).waitFor();
+      const draft=blank.locator(".composer textarea");
+      await draft.fill("虚构练习 · 比较两个算法");
+      await click("发送");
+      await blank.getByRole("alert").filter({hasText:"内容还没有发送"}).waitFor();
+      await click("配置问答服务");
+      await click("本地模型");
+      await click("配置本机接口");
+      await blank.getByLabel("Chat Completions 完整地址").fill(mock.endpoint);
+      await blank.getByLabel("模型名称",{exact:true}).fill("fixture");
+      await click("保存接口");
+      await click("设为默认");
+      await click("功能分配");
+      await snap(blank,"新用户 · 配置一次，各项跟随默认");
+      await click("完成");
+      await blank.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
+      assert.equal(await draft.inputValue(),"虚构练习 · 比较两个算法");
+      assert.equal(mock.requests.length,sends);
+      await blank.close();
+    });
   }finally{await browser?.close();await server?.close();mock.close()}
 }
 async function windows(){

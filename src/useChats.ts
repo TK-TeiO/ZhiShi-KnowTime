@@ -15,6 +15,7 @@ import { readKnowledge, type Knowledge } from "./answerKnowledge";
 import type { ReadPosition } from "./chatReading";
 import { rememberPicture, savedPictures } from "./studyPages";
 import {
+  customReady,
   modelChoice,
   type ChatSettings,
   type ModelChoice,
@@ -170,7 +171,7 @@ export function useChats(
       const next = { ...(all[id] ?? empty), ...change };
       next.choice =
         next.q || next.image || next.imageRequest || next.shareUntil || next.page
-          ? (next.choice ?? choice)
+          ? (next.choice ?? (choice.provider==="none" ? undefined : choice))
           : undefined;
       return { ...all, [id]: next };
     });
@@ -396,6 +397,14 @@ export function useChats(
     const outgoing = summary ? { ...empty, q: summary }
       : draft.image && !draft.q.trim() ? { ...draft, q: imageQuestion } : draft;
     const requestService = options && "summary" in options && options.service ? options.service : service;
+    if (requestService.provider==="none") {
+      edit({error:"先在对话顶部选择模型，或到「AI 服务中心」设置默认 AI 模型。内容还没有发送。"});
+      return;
+    }
+    if(requestService.provider==="api" && !customReady(requestService,token)){
+      edit({error:"请在「AI 服务中心 → 我的服务」补全自定义接口、模型名和本次密钥。内容还没有发送。"});
+      return;
+    }
     if (
       active.current.has(current.id) ||
       (outgoing.image && textOnly(requestService.provider)) ||

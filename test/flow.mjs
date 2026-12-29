@@ -47,6 +47,11 @@ export function fixture(endpoint){
   return d;
 }
 const button=(base,name)=>base.getByRole("button",{name,exact:typeof name==="string"});
+async function account(base,name,linked=false){
+  if(await button(base,"返回列表").count())await button(base,"返回列表").click();
+  if(!linked)await button(base,"添加服务").click();
+  await button(base,name).click();
+}
 async function until(read,predicate,reason){
   for(let i=0;i<75;i++){
     const d=await read();
@@ -690,14 +695,26 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       assert.equal(mock.requests.length,count);
       assert.equal(mock.clips,0);
       await button(page,"设置").click();
-      await button(page,"桌宠与语音").click();
+      await button(page,"AI 服务中心").click();
+      await button(page,"我的服务").click();
+      await account(page,"转写 API");
       const section=page.locator(".speech-settings");
-      await section.getByText("本机千问",{exact:true}).waitFor();
+      await section.getByText("未配置",{exact:true}).waitFor();
       await button(section,"配置转写 API").click();
       await section.getByLabel("完整接口地址").fill(mock.endpoint+"/clip");
       await section.getByLabel("语音模型").fill("fixture-clip");
-      await button(section,"保存并使用转写 API").click();
-      await section.getByText("转写 API",{exact:true}).waitFor();
+      await button(section,"保存转写 API").click();
+      await button(page,"设为默认").click();
+      await button(page,"功能分配").click();
+      const asr=page.getByLabel("默认语音识别",{exact:true});
+      assert.equal(await asr.inputValue(),"api");
+      await asr.selectOption("local");
+      await button(page,"我的服务").click();
+      await button(page,"转写 API").waitFor();
+      await button(page,"功能分配").click();
+      assert.equal(await asr.inputValue(),"local");
+      await asr.selectOption("api");
+      await snap(page,"语音输入 · 保留本机和转写 API 两条路径");
       await button(page,"知识问答").click();
       await page.evaluate(async()=>{
         // A generated test signal only checks transport. Never open a real microphone.
@@ -769,10 +786,12 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     assert.equal(await card.count(),0);
     if(native) {
       await button(page,"设置").click();
-      await button(page,"桌宠与语音").click();
+      await button(page,"AI 服务中心").click();
+      await button(page,"我的服务").click();
+      await account(page,"转写 API",true);
       const section=page.locator(".speech-settings");
       await button(section,"清除配置并用本机听写").click();
-      await section.getByText("本机千问",{exact:true}).waitFor();
+      await section.getByText("未配置",{exact:true}).waitFor();
     }
     mock.answer=undefined;
     assert.deepEqual(faults,[]);
@@ -780,15 +799,18 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
   await step("未连接 MOSS 时保留文字练习，点词不调用系统声音或问答账户",async()=>{
     const count=mock.requests.length;
     await button(page,"设置").click();
-    await button(page,"桌宠与语音").click();
-    const section=page.locator(".speech-settings");
     if(await page.evaluate(()=>window.isTauri===true)){
-      const moss=section.getByRole("group",{name:"MOSS 英语朗读"});
+      await button(page,"AI 服务中心").click();
+      await button(page,"我的服务").click();
+      await account(page,"MOSS 英语朗读");
+      const moss=page.getByRole("group",{name:"MOSS 英语朗读"});
       await moss.getByText("未连接",{exact:true}).waitFor();
       assert.equal(await moss.getByLabel("MOSS API Key").getAttribute("type"),"password");
       assert.ok(await button(moss,"验证并连接").isDisabled());
       assert.equal(await moss.getByRole("switch").count(),0);
     }
+    await button(page,"学习与英语").click();
+    const section=page.locator(".speech-settings");
     await section.locator(".en-example summary").click();
     await section.locator('button[title="听单词 moon"]').click();
     await section.locator(".en-card [role=alert]").filter({hasText:"MOSS"}).waitFor();
@@ -845,11 +867,11 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       await config.getByText(/仅回复 OK/).waitFor();
       await snap(page,"智谱两款模型共用密钥，验证只发固定测试");
       await secret.fill("local-only-fixture");
-      await button(config,"OpenRouter").click();
+      await account(config,"OpenRouter");
       assert.equal(await config.getByLabel("OpenRouter API Key").inputValue(),"");
       await config.getByText("z-ai/glm-5.3:free",{exact:true}).waitFor();
       await snap(page,"OpenRouter · 免费型号与发送范围");
-      await button(config,"智谱 GLM").click();
+      await account(config,"智谱 GLM");
       assert.equal(await secret.inputValue(),"");
       await button(config,"完成").click();
     }
@@ -895,21 +917,61 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       assert.equal(await secret.inputValue(),"");
       await button(config,"完成").click();
       await button(page,"设置").click();
-      await button(page,"AI 问答").click();
-      const section=page.locator("#chat-service");
-      await button(section,"Kimi 官方").click();
+      await button(page,"AI 服务中心").click();
+      await button(page,"我的服务").click();
+      const section=page.locator(".sc-center");
+      await account(section,"Kimi 官方");
       const input=section.getByLabel("Kimi API Key");
       assert.equal(await input.getAttribute("type"),"password");
       await section.getByText("api.moonshot.cn",{exact:true}).waitFor();
       await input.fill("local-only-fixture");
-      await button(section,"DeepSeek 官方").click();
+      await account(section,"DeepSeek 官方");
       assert.equal(await section.getByLabel("DeepSeek API Key").inputValue(),"");
-      await button(section,"Kimi 官方").click();
+      await account(section,"Kimi 官方");
       assert.equal(await input.inputValue(),"");
-      assert.equal(await button(page.locator("#pet-service"),"Kimi 官方").count(),0);
-      assert.equal(await button(page.locator("#pet-service"),"智谱 GLM").count(),0);
-      assert.equal(await button(page.locator("#pet-service"),"OpenRouter").count(),0);
+      await button(section,"功能分配").click();
+      assert.equal(await section.locator('#pet-service option:is([value="kimi"],[value="glm"],[value="openrouter"])').count(),0);
     }
+    assert.equal(mock.requests.length,sends);
+    assert.deepEqual(faults,[]);
+  });
+  await step("服务中心共用模型、保留旧选择且不改写已有对话",async()=>{
+    const sends=mock.requests.length;
+    await button(page,"设置").click();
+    await button(page,"AI 服务中心").click();
+    await button(page,"功能分配").click();
+    const center=page.locator(".sc-center");
+    const field=name=>center.getByRole("combobox",{name,exact:true});
+    assert.equal(await field("默认 AI 模型").inputValue(),"");
+    assert.equal(await field("知识问答").inputValue(),"api");
+    assert.equal(await field("笔记整理").inputValue(),"follow");
+    await field("默认 AI 模型").selectOption("api");
+    await button(center,"一键跟随默认").click();
+    await button(page.getByRole("alertdialog"),"确认跟随").click();
+    for(const name of ["知识问答","桌宠对话","笔记整理","AI 制卡","学习成果检测"])
+      assert.equal(await field(name).inputValue(),"default");
+    const frames=center.locator("#pet-service input[type=checkbox]");
+    assert.ok(!await frames.isChecked());
+    await field("AI 制卡").selectOption("api");
+    await field("默认 AI 模型").selectOption("");
+    assert.equal(await field("AI 制卡").inputValue(),"api");
+    assert.equal(await field("学习成果检测").inputValue(),"default");
+    await field("默认 AI 模型").selectOption("api");
+    await until(read,d=>d.aiRoutes?.ai==="api"&&d.aiRoutes?.assessment==="default"&&
+      d.aiRoutes?.cards==="api"&&d.aiRoutes?.pet==="default"&&d.newChatMode==="default","模型分配没有保存");
+    await snap(page,"AI 服务中心 · 功能分配和三个默认项");
+    await field("英语朗读").scrollIntoViewIfNeeded();
+    await snap(page,"语音分配 · 语音输入与英语朗读分开设置");
+    await button(center,"我的服务").click();
+    await button(center,"自定义 API").waitFor();
+    await snap(page,"我的服务 · 只列已配置账户");
+    await button(center,"本地模型").click();
+    await center.getByText("本机听写",{exact:true}).waitFor();
+    await snap(page,"本地模型 · 区分听写和朗读");
+    await button(page,"知识问答").click();
+    await page.locator(".servicePick").filter({hasText:"Kimi"}).waitFor();
+    await button(page,"新对话").first().click();
+    await page.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
     assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);
   });

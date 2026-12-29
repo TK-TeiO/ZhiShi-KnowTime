@@ -1,3 +1,4 @@
+import {resolveVoice, voiceRoutes} from "./voiceRoutes";
 import { useSyncExternalStore } from "react";
 import { call, native } from "./model";
 import { listening } from "./audioTap";
@@ -63,7 +64,9 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
     const interrupted = () => playback !== ticket || listening() || document.hidden ||
       (automatic && (!settings.enabled || !document.hasFocus()));
     if (interrupted() || (automatic && !profile?.auto)) return done();
-    if (!profile) return done("请先到「设置 → 桌宠与语音 → MOSS 英语朗读」连接账户。");
+    if (owner!=="moss-settings" && resolveVoice(voiceRoutes(),false,!!profile).english!=="moss")
+      return done(automatic?undefined:"请在「AI 服务中心 → 功能分配」为英语朗读选择 MOSS。");
+    if (!profile) return done("请先到「AI 服务中心 → 我的服务」连接 MOSS 英语朗读。");
     try { checkSecrets(phrase); }
     catch { return done("可能含有密钥或密码，已暂停云端朗读。"); }
     const wav = await recordings.get(profile.rev,phrase,() =>

@@ -1285,6 +1285,10 @@ test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与�
 });
 
 import {
+  assignedPet,
+  defaultAI,
+  freshRouting,
+  learningService,
   chatOnly,
   credentialTab,
   textOnly,
@@ -1299,6 +1303,51 @@ import {
   serviceArgs,
   threadService,
 } from "./src/serviceConfig.ts";
+import {resolveVoice} from "./src/voiceRoutes.ts";
+
+test("服务中心首次使用不选厂商，默认、最近、固定与历史模型互不覆盖",()=>{
+  const d={...defaultService(),...freshRouting(),lastChatModel:{provider:"kimi"}};
+  assert.equal(newChatService(d).provider,"none");
+  assert.equal(defaultAI(d).provider,"none");
+  d.aiRoutes.ai="deepseek";
+  assert.equal(newChatService(d).provider,"deepseek");
+  assert.equal(newChatService({...d,newChatMode:"recent"}).provider,"kimi");
+  assert.equal(newChatService({...d,newChatMode:"fixed"}).provider,"codex");
+  assert.equal(threadService(d,{provider:"glm"}).provider,"glm");
+  assert.equal(learningService(d,{provider:"kimi"},"follow").provider,"kimi");
+  assert.equal(learningService(d,{provider:"kimi"},"default").provider,"deepseek");
+  assert.equal(learningService(d,{provider:"kimi"},"openrouter").provider,"openrouter");
+  d.aiRoutes.ai="untrusted";
+  assert.equal(newChatService(d).provider,"none");
+});
+
+test("共用仅引用指定的账户，独立桌宠配置和画面授权保留且不会套给新接口",()=>{
+  const d={...defaultService(),provider:"api",endpoint:"http://localhost:1234/v1",model:"fixture"};
+  const pet={...defaultService(),provider:"deepseek",deepseekFrames:true,apiFrames:true};
+  assert.equal(serviceArgs("pet",assignedPet(d,pet),"").sharedDeepseek,undefined);
+  d.aiRoutes={pet:"default",ai:"deepseek"};
+  const shared=assignedPet(d,pet);
+  assert.equal(petFrames(shared),false);
+  assert.deepEqual(serviceArgs("pet",shared,"discard"),{
+    provider:"deepseek",scope:"pet",sharedDeepseek:true,endpoint:"",model:"",key:"",
+  });
+  assert.equal(serviceArgs("chat",shared,"").sharedDeepseek,undefined);
+  d.aiRoutes.ai="api";
+  assert.equal(assignedPet(d,pet).endpoint,d.endpoint);
+  assert.equal(petFrames(assignedPet(d,pet)),false);
+  d.aiRoutes.ai="kimi";
+  assert.equal(assignedPet(d,pet).provider,"none");
+  assert.equal(pet.deepseekFrames,true);
+});
+
+test("语音识别和朗读可独立跟随、单独关闭且兼容已有配置",()=>{
+  assert.deepEqual(resolveVoice({},false,false),{asr:"local",tts:"off",input:"local",english:"off"});
+  assert.deepEqual(resolveVoice({},true,true),{asr:"api",tts:"moss",input:"api",english:"moss"});
+  assert.deepEqual(resolveVoice({asr:"local",tts:"off"},true,true),
+    {asr:"local",tts:"off",input:"local",english:"off"});
+  assert.deepEqual(resolveVoice({asr:"api",input:"local",tts:"moss",english:"off"},true,true),
+    {asr:"api",tts:"moss",input:"local",english:"off"});
+});
 
 test("桌宠优先使用低思考看图模型，显式默认和知识问答不受影响", () => {
   const models = [{ id: "gpt-6.2-sol", efforts: ["low", "medium"] }];

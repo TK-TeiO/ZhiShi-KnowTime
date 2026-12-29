@@ -310,11 +310,11 @@ export const LiveCompanion = memo(function LiveCompanion({
     el.showModal();
     if (!session.current && currentService.current.kind === "deepseek") {
       setKeyState("正在检查桌宠密钥…");
-      void call<boolean>("provider_status", { scope: "pet", provider: "deepseek" })
+      void call<boolean>("provider_status", { scope: currentService.current.sharedDeepseek ? "chat" : "pet", provider: "deepseek" })
         .then((ok) =>
-          setKeyState(ok ? "" : "请先在桌宠服务中验证并保存 DeepSeek 密钥。"),
+          setKeyState(ok ? "" : "请先在「AI 服务中心 → 我的服务」连接选中的 DeepSeek 账户。"),
         )
-        .catch(() => setKeyState("无法读取桌宠密钥，请在桌宠服务中重新验证。"));
+        .catch(() => setKeyState("无法读取密钥，请在「AI 服务中心」中重新验证。"));
     }
   }
   function hide() {

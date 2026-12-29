@@ -27,13 +27,53 @@ export type ServiceConfig = {
   apiFrames?: boolean;
   deepseekFrames?: boolean;
   petCodex?: PetCodex;
+  // 只由本次桌宠分配产生，不把凭据写入学习库。
+  sharedDeepseek?: boolean;
 };
+export type ModelId = typeof chatProviders[number];
+export type LearningTask = "notes" | "cards" | "assessment";
+export type NoteRoute = "default" | "follow" | ModelId;
+export type Assignments = {
+  ai?: ModelId;
+  // 未指定时沿用旧版独立的桌宠配置。
+  pet?: "default" | "codex" | "api" | "deepseek";
+  sharedApiFrames?: boolean;
+  sharedDeepseekFrames?: boolean;
+} & Partial<Record<LearningTask, NoteRoute>>;
 export type ModelChoice = { provider: string; apiModel?: string };
 export type ChatSettings = ServiceConfig & {
   // provider / model 保留固定选择，与最近使用的模型分开存储。
-  newChatMode?: "recent" | "fixed";
+  newChatMode?: "recent" | "fixed" | "default";
   lastChatModel?: ModelChoice;
+  aiRoutes?: Assignments;
 };
+
+export function freshRouting(): Pick<ChatSettings, "newChatMode" | "aiRoutes"> {
+  return {newChatMode:"default",aiRoutes:{
+    pet:"default",notes:"default",cards:"default",assessment:"default",
+  }};
+}
+
+export function defaultAI(d:ChatSettings):ServiceConfig {
+  const id = d.aiRoutes?.ai;
+  return {provider:id && chatProviders.includes(id) ? id : "none",endpoint:d.endpoint,model:d.model};
+}
+
+export function learningService(d:ChatSettings,current:ServiceConfig,choice:NoteRoute):ServiceConfig {
+  if(choice==="follow") return current;
+  if(choice==="default") return defaultAI(d);
+  return {provider:chatProviders.includes(choice)?choice:"none",model:d.model,endpoint:d.endpoint};
+}
+
+export function assignedPet(d:ChatSettings, saved:ServiceConfig):ServiceConfig {
+  const target=d.aiRoutes?.pet;
+  if (!target) return {...saved,sharedDeepseek:false};
+  const id=target==="default" ? defaultAI(d).provider : target;
+  const provider=["api","codex","deepseek"].includes(id) ? id : "none";
+  return {...saved,provider,sharedDeepseek:provider==="deepseek",
+    deepseekFrames:d.aiRoutes?.sharedDeepseekFrames===true,
+    ...(provider==="api" ? {endpoint:d.endpoint,model:d.model,apiFrames:d.aiRoutes?.sharedApiFrames===true} : {})};
+}
 
 // 只记住模型标识。请求地址和凭据始终取自当前配置。
 export function modelChoice({
@@ -44,6 +84,8 @@ export function modelChoice({
 }
 
 export function newChatService(d: ChatSettings): ServiceConfig {
+  if (d.newChatMode==="default") return defaultAI(d);
+  if (d.newChatMode==="recent" && !d.lastChatModel && d.aiRoutes) return defaultAI(d);
   const last = d.newChatMode === "fixed" ? undefined : d.lastChatModel;
   return {
     provider: last?.provider ?? d.provider,
@@ -88,7 +130,7 @@ export function initChatPreferences(d: ChatSettings, book: ChatBook) {
   return {
     chat: { ...book, threads },
     newChatMode: d.newChatMode ?? "recent",
-    lastChatModel: lastChatModel ?? modelChoice(d),
+    lastChatModel: lastChatModel ?? (d.aiRoutes ? undefined : modelChoice(d)),
   };
 }
 export const defaultService = (): ServiceConfig => ({
@@ -101,7 +143,7 @@ export const chatOnly = (id: string) => id === "kimi" || id === "glm" || id === 
 export const textOnly = (id: string) => id === "glm" || id === "openrouter";
 export const credentialTab = (id: string) => id === "glm-vision" ? "glm" : id;
 export const serviceName = (id: string, d: ServiceConfig) =>
-  id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
+  id === "none" ? "未选择模型" : id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
     : id === "kimi" ? "Kimi · K3.2 Flash"
     : id === "glm" ? "GLM-4.7-Flash · 文字"
     : id === "glm-vision" ? "GLM-4.6V-Flash · 看图"
@@ -135,6 +177,8 @@ export function serviceArgs(scope: ServiceScope, d: ServiceConfig, key: string) 
     endpoint: api ? d.endpoint.trim() : "",
     model: api ? d.model.trim() : "",
     key: api ? key.trim() : "",
+    ...(scope === "pet" && d.provider === "deepseek" && d.sharedDeepseek
+      ? { sharedDeepseek:true } : {}),
     ...(scope === "pet" && d.provider === "codex" && d.petCodex
       ? { petCodex: { model: d.petCodex.model, effort: d.petCodex.effort } }
       : {}),

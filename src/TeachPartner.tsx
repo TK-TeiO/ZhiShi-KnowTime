@@ -37,7 +37,7 @@ export function TeachPartner(props:Props){
   const [shareReview,share]=useState(false);
   const tasks=progress(d,bookId).tasks;
   const [source,setSource]=useState<Source>(sample?"本机演算":"AI 陪练");
-  const route=useNoteService();
+  const route=useNoteService(undefined,"assessment");
   const [round,play]=useState<Round>();
   const [mode,practice]=useState<Mode>("讲原理");
   const [msg,tell]=useState("");

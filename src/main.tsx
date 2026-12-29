@@ -91,7 +91,7 @@ import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
 import { NoteRoutes } from "./NoteServicePicker";
-import { FilingSettings } from "./CollectionFiling";
+import { ServiceCenter } from "./ServiceCenter";
 import { IntakeButton, manageInbox } from "./IntakeButton";
 import { compileNote, DuplicateIntake, type Intake } from "./noteIntake";
 import { AnswerModes } from "./AnswerModes";
@@ -109,6 +109,8 @@ import {
 import { Services } from "./Services";
 import {
   defaultService,
+  assignedPet,
+  freshRouting,
   initChatPreferences,
   petChoice,
   type PetModel,
@@ -117,8 +119,7 @@ import {
 import { loadPetMemory, petWrites } from "./petStore";
 import { MemoryControl } from "./PetMemoryPanel";
 import { petProvider } from "./liveProvider";
-import { VoiceSettings } from "./VoiceSettings";
-import { SpeechSettings } from "./SpeechSettings";
+import { LearningSettings } from "./SpeechSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
@@ -1066,12 +1067,12 @@ function App({ initial }: { initial: Data }) {
     ...(d.petService ?? defaultService()),
     petCodex: petChoice(petModels, d.petService?.petCodex),
   }), [d.petService, petModels]);
-  const liveService = React.useMemo(
-    () => petProvider(petConfig, petKey),
-    [petConfig, petKey],
-  );
+  const liveService = React.useMemo(() => {
+    const selected=assignedPet(d,petConfig);
+    return petProvider(selected,d.aiRoutes?.pet && selected.provider==="api" ? key : petKey);
+  }, [petConfig,petKey,key,d.aiRoutes,d.endpoint,d.model]);
   function configurePet() {
-    go(3, () => selectSettings(2));
+    go(3, () => selectSettings(1));
     expand(false);
     requestAnimationFrame(() => {
       document
@@ -1087,8 +1088,15 @@ function App({ initial }: { initial: Data }) {
     setToken: secret,
     clearError: () => fail(""),
   };
+  const center = {
+    chat:services,current:chats.service,petModels,
+    pet:{
+      d:petConfig,busy:liveActive,token:petKey,setToken:setPetKey,clearError:()=>{},
+      patch:(fields:Partial<ServiceConfig>)=>patch({petService:{...(ref.current.petService??defaultService()),...fields}}),
+    },
+  };
   return (
-    <NoteRoutes.Provider value={{current:chats.service,settings:{provider:d.provider,model:d.model,endpoint:d.endpoint},withKey:!!key.trim()}}>
+    <NoteRoutes.Provider value={{current:chats.service,settings:{provider:d.provider,model:d.model,endpoint:d.endpoint,aiRoutes:d.aiRoutes},withKey:!!key.trim()}}>
     <div
       className={"shell" + (webMode ? " qa-web" : "") + (webWide ? " qa-wide" : "")}
       data-scheme={
@@ -1482,6 +1490,7 @@ function App({ initial }: { initial: Data }) {
                   {...services}
                   d={chats.service}
                   patch={chats.configure}
+                  center={<ServiceCenter {...center} fromChat/>}
                 />
               }
               screenshot={screenshot}
@@ -1636,30 +1645,9 @@ function App({ initial }: { initial: Data }) {
                   choose={() => choosePet("default")}
                 />
                 {settingsPage === 2 && <MemoryControl />}
-                {settingsPage === 2 && <><SpeechSettings/><VoiceSettings/></>}
-                <Services
-                  settings
-                  scope="pet"
-                  d={petConfig}
-                  petModels={petModels}
-                  busy={liveActive}
-                  patch={(fields: Partial<ServiceConfig>) => {
-                    patch({
-                      petService: {
-                        ...(ref.current.petService ?? defaultService()),
-                        ...fields,
-                      },
-                    });
-                  }}
-                  token={petKey}
-                  setToken={setPetKey}
-                  clearError={() => {}}
-                />
               </div>
-              <div className="review" hidden={settingsPage !== 1}>
-                <Services {...services} settings />
-                {settingsPage===1 && <FilingSettings/>}
-              </div>
+              {settingsPage===1 && <ServiceCenter {...center}/>}
+              {settingsPage===5 && <LearningSettings/>}
               {settingsPage === 3 && (
                 <>
                   <TraitsSettings traits={traits} />
@@ -2256,7 +2244,7 @@ if (location.hash==="#card-examples") {
     .then((r) => {
       revision = r.revision;
       const { messages, chat, ...saved } = r.body ?? {};
-      const config = { ...blank(), ...saved };
+      const config = { ...blank(), ...(!r.body?freshRouting():{}), ...saved };
       committedNotes=config.notes;
       const prefs = initChatPreferences(config, loadChats(chat, messages));
       root.render(<App initial={{ ...config, ...prefs }} />);

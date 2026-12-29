@@ -36,7 +36,7 @@ export function RecallCreate({notes,noteId,day,token,mode,cards,accept,saveNote,
   const parts=useMemo(()=>checked?rows.filter(p=>checked.has(partId(p))):rows.slice(0,maxSources),[rows,checked]);
   const images=mode==="cards"?parts.filter(p=>imageFor(notes,p)):[];
   const picture=parts.findIndex(p=>partId(p)===photo);
-  const route=useNoteService();
+  const route=useNoteService(undefined,mode==="cards"?"cards":"notes",picture>=0);
   const [error,warn]=useState("");
   const [working,run]=useState(false);
   const active=useRef<AbortController|null>(null);

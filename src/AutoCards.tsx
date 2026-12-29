@@ -23,7 +23,7 @@ type Job={stop:boolean;active?:AbortController};
 const cancel=(job:Job)=>{job.stop=true;job.active?.abort()};
 
 export function AutoCards({notes,cards,marks=empty,day,noteId,token,pending,busy,accept}:Props){
-  const route=useNoteService();
+  const route=useNoteService(undefined,"cards");
   const [demo,sample]=useState(false);
   const [library,setLibrary]=useState<ScanNote[]>();
   const [scope,choose]=useState(marks.length?"changed":"all");

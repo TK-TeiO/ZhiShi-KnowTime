@@ -4,6 +4,7 @@ import { call, native } from "./model";
 import { ClipRecorder, encode } from "./audioTap";
 import { insertSpeech } from "./englishPractice";
 import { stopReading } from "./reading";
+import {resolveVoice, voiceRoutes} from "./voiceRoutes";
 import { uploadSeconds } from "./voiceVad";
 
 export type SpeechProfile = {endpoint:string; model:string};
@@ -137,11 +138,17 @@ function RecordingBar({recording,change,target,close}:Props & {recording:Recordi
     async function start(){
       if(!native) return fail("请在知时 Windows 版使用语音输入。这里也可以用 Win + H。");
       try{
-        const p=await getSpeech();
+        const config=voiceRoutes();
+        const useLocal=config.input==="local" || (config.input!=="api" && config.asr==="local");
+        const p=useLocal ? null : await getSpeech();
+        if(!p && resolveVoice(config,false,false).input==="api"){
+          if(!cancelled)fail("所选转写 API 尚未配置。请在「AI 服务中心」连接服务或选择本机千问。");
+          return;
+        }
         if (cancelled) return;
         route(p);
         if(!p && !(await call<{asr:boolean}>("voice_status")).asr){
-          if(!cancelled) fail("请到「设置 → 桌宠与语音」安装本机千问语音包，或设置转写 API。也可以在输入框按 Win + H。");
+          if(!cancelled) fail("请到「设置 → AI 服务中心 → 本地模型」安装本机千问语音包，或设置转写 API。也可以在输入框按 Win + H。");
           return;
         }
         if(cancelled) return;

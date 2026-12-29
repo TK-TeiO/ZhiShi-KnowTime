@@ -62,12 +62,6 @@
   z-index: 4;
 }
 #serviceOptions span { max-width: 27ch; }
-.review .chat-service-tabs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
-  gap: 6px;
-}
-.review .chat-service-tabs button { padding-inline: 6px; }
 .review .deepseekPrefs > small { display: block; margin-top: 7px; line-height: 1.6; }
 #serviceOptions button {
   display: flex;
@@ -90,7 +84,7 @@
   border: none;
   border-radius: 18px;
   padding: 0;
-  width: min(550px, 90vw);
+  width: min(750px, 92vw);
   max-height: 90vh;
   color: var(--ink);
   background: var(--surface);
@@ -176,56 +170,3 @@
   accent-color: var(--green);
 }
 .frame-setting small { display:block; margin-top:3px; color:var(--muted); }
-
-.model-modes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(245px, 100%), 1fr));
-  gap: 12px;
-}
-.review .model-modes label {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0;
-  padding: 15px;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-  border: 1px solid var(--edge);
-  border-radius: 13px;
-  cursor: pointer;
-}
-.model-modes label:hover,
-.model-modes label:has(:checked) {
-  border-color: var(--green);
-}
-.model-modes label:has(:checked) {
-  background: var(--mint);
-  color: var(--green);
-}
-.review .model-modes input[type="radio"] {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 3px 0 0;
-  padding: 0;
-  cursor: pointer;
-}
-.model-modes small {
-  display: block;
-  margin-top: 4px;
-  font-weight: 400;
-  font-size: 13px;
-}
-.review .model-fixed {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 16px 0 0;
-  white-space: nowrap;
-}
-.model-fixed select {
-  width: min(360px, 100%);
-  color: var(--ink);
-  text-overflow: ellipsis;
-}
