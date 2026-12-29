@@ -7,6 +7,9 @@ import { isPageQuestion, pageHint } from "./pageAnswers.ts";
 
 export type AnswerMode = "auto" | "text" | "demo";
 export type DeepSeekEffort = "low" | "high" | "max";
+export const kimiLevels = ["low", "medium", "high", "xhigh", "max"] as const;
+export type KimiEffort = (typeof kimiLevels)[number];
+export const kimiLevel = (value: unknown) => kimiLevels.find(level => level === value);
 export type ChatCodex = { model: string; effort: string };
 export function chatEffort(level?: DeepSeekEffort, skip = false) {
   if (skip) return { deepseekEffort: "off", label: "不思考" };
@@ -45,6 +48,7 @@ export type Thread = {
   provider?: string;
   apiModel?: string;
   deepseekEffort?: DeepSeekEffort;
+  kimiEffort?: KimiEffort;
   chatCodex?: ChatCodex;
   bookmarks?: number[];
 };
@@ -135,6 +139,7 @@ export function forkChat(t: Thread, index: number): Thread {
     provider: t.provider,
     apiModel: t.apiModel,
     deepseekEffort: t.deepseekEffort,
+    kimiEffort: t.kimiEffort,
     chatCodex: t.chatCodex,
     bookmarks: t.bookmarks?.filter((i) => i <= index),
     title: "分支 · " + headline(t).slice(0, 55),

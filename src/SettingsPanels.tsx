@@ -11,15 +11,19 @@ import { call, native } from "./model";
 import { ask } from "./PromptHost";
 import type { ServiceScope } from "./serviceConfig";
 
-export function DeepseekSettings({
+export function OfficialSettings({
+  provider,
   scope,
   busy,
   onSaved,
 }: {
+  provider: "deepseek" | "kimi";
   scope: ServiceScope;
   busy: boolean;
   onSaved: (available: boolean) => void;
 }) {
+  const kimi = provider === "kimi";
+  const name = kimi ? "Kimi" : "DeepSeek";
   const [value, setValue] = useState("");
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(native);
@@ -28,7 +32,7 @@ export function DeepseekSettings({
 
   useEffect(() => {
     if (!native) return;
-    call<boolean>("deepseek_status", { scope })
+    call<boolean>("provider_status", { provider, scope })
       .then(setSaved)
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
@@ -40,7 +44,7 @@ export function DeepseekSettings({
     setError("");
     const key = value.trim();
     try {
-      await call("verify_deepseek", { scope, key });
+      await call("verify_provider", { provider, scope, key });
       setSaved(true);
       onSaved(true);
       setValue("");
@@ -58,16 +62,13 @@ export function DeepseekSettings({
   async function clear() {
     if (
       !(await ask({
-        title:
-          scope === "pet"
-            ? "清除桌宠的 DeepSeek 密钥？"
-            : "清除知识问答的 DeepSeek 密钥？",
-        subject: "DeepSeek",
+        title: `清除${scope === "pet" ? "桌宠" : "知识问答"}的 ${name} 密钥？`,
+        subject: name,
         icon: LockKeyhole,
         action: "清除密钥",
         danger: true,
         message:
-          "只移除这一处的密钥。另一处配置和学习记录会保留，服务商处的密钥仍然有效。",
+          "只移除这一处的密钥。其他配置和学习记录会保留，服务商处的密钥仍然有效。",
       }))
     )
       return;
@@ -75,7 +76,7 @@ export function DeepseekSettings({
     setNotice("");
     setError("");
     try {
-      await call("remove_deepseek", { scope });
+      await call("remove_provider", { provider, scope });
       setSaved(false);
       onSaved(false);
       setValue("");
@@ -86,12 +87,12 @@ export function DeepseekSettings({
       setLoading(false);
     }
   }
-  if (!native) return <p>请在 Windows 桌面版中验证并保存 DeepSeek 密钥。</p>;
+  if (!native) return <p>请在 Windows 桌面版中验证并保存 {name} 密钥。</p>;
   return (
     <div className="deepseekPrefs">
       <div className="configLine">
-        <b>deepseek-flash</b>
-        <code>api.deepseek.com</code>
+        <b>{kimi ? "kimi-k3.2-flash" : "deepseek-flash"}</b>
+        <code>{kimi ? "api.moonshot.cn" : "api.deepseek.com"}</code>
         <span className="spacer" />
         <small>
           {saved ? "本机已加密保存" : loading ? "正在检查…" : "尚未保存密钥"}
@@ -108,7 +109,7 @@ export function DeepseekSettings({
           <LockKeyhole />
           <input
             aria-label={
-              scope === "pet" ? "桌宠 DeepSeek API Key" : "DeepSeek API Key"
+              `${scope === "pet" ? "桌宠 " : ""}${name} API Key`
             }
             type="password"
             autoComplete="new-password"
@@ -116,7 +117,7 @@ export function DeepseekSettings({
             placeholder={
               saved
                 ? "输入新密钥以替换，留空可测试连接"
-                : "粘贴 DeepSeek 官方 API Key"
+                : `粘贴 ${name} 官方 API Key`
             }
             value={value}
             onChange={(e) => {
@@ -151,9 +152,10 @@ export function DeepseekSettings({
       </form>
       <small>
         本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}
-        使用。验证只查询官方模型列表。问答按 DeepSeek
+        使用。验证只查询官方模型列表。问答按 {name}
         账户单独计费，密钥不写入学习记录或导出文件。
       </small>
+      {kimi && <small>在知识问答的模型菜单中选「Kimi · K3.2 Flash」。始终开启思考，默认低档，可在输入框旁调整。</small>}
       <Feedback notice={notice} error={error} />
     </div>
   );

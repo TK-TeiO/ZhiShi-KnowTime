@@ -3504,6 +3504,20 @@ import { previewText, replyBuffer, readBrowserChat } from "./src/replyStream.ts"
 import { chatEffort } from "./src/conversations.ts";
 import { chatReasoning, chooseCodex, cleanChatCodex } from "./src/chatReasoning.ts";
 
+test("Kimi 独立五档始终思考，不带上自定义地址、密钥或其他模型的开关", () => {
+  const service={provider:"kimi",endpoint:"https://example.invalid",model:"custom"};
+  assert.deepEqual(serviceArgs("chat",service,"sample"),{provider:"kimi",scope:"chat",model:"",endpoint:"",key:""});
+  const thread={title:"示例",messages:[],deepseekEffort:"max",provider:"kimi"};
+  for(const kimiEffort of ["low","medium","high","xhigh","max"]){
+    const branch=forkChat({...thread,kimiEffort},0);
+    assert.deepEqual(chatReasoning("kimi",branch,true,false).args,{kimiEffort});
+    assert.deepEqual(chatReasoning("deepseek",branch,false,false).args,{deepseekEffort:"max"});
+    assert.deepEqual(chatReasoning("kimi",branch,false,true).args,{});
+  }
+  for(const kimiEffort of [undefined,"off","invalid"])
+    assert.deepEqual(chatReasoning("kimi",{...thread,kimiEffort},true,false).args,{kimiEffort:"low"});
+});
+
 test("推理档位按所选模型提供，CLI 默认不会强塞档位",()=>{
   const a={id:"math",efforts:["low","medium","xhigh"],suggested:"medium"};
   assert.deepEqual(chooseCodex(a,"max"),{model:"math",effort:"medium"});

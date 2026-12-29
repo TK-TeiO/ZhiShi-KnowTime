@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Brain, Check, RefreshCw } from "lucide-react";
-import { chatEffort, type ChatCodex } from "./conversations";
+import { chatEffort, kimiLevel, kimiLevels, type ChatCodex } from "./conversations";
+import { effortNames } from "./serviceConfig";
 import { chooseCodex, cleanChatCodex, codexLabel, type CodexCatalog } from "./chatReasoning";
 import { call, native } from "./model";
 import type { Chats } from "./useChats";
@@ -39,6 +40,17 @@ function DeepSeekThinking({ chats, input }: Props) {
       </div>
     ) : <strong role="status">仅本次不思考，答完恢复{selected.label}思考</strong>}
   </>;
+}
+
+function KimiThinking({ chats }: Props) {
+  const { current } = chats;
+  return <label className="codex-option" title="Kimi K3.2 Flash 始终开启思考。高档适合难题，通常需要更多时间和额度。">
+    Kimi 思考
+    <select aria-label="Kimi 思考强度" value={kimiLevel(current.kimiEffort) ?? "low"}
+      onChange={e => chats.changeThread(current.id, { kimiEffort: kimiLevel(e.target.value) })}>
+      {kimiLevels.map(level => <option key={level} value={level}>{effortNames[level]}</option>)}
+    </select>
+  </label>;
 }
 
 function CodexThinking({ chats, input }: Props) {
@@ -104,6 +116,7 @@ function CodexThinking({ chats, input }: Props) {
 export function ChatThinking(props: Props) {
   switch (props.chats.service.provider) {
     case "deepseek": return <DeepSeekThinking {...props} />;
+    case "kimi": return <KimiThinking {...props} />;
     case "codex": return native ? <CodexThinking {...props} /> : null;
     default: return null;
   }

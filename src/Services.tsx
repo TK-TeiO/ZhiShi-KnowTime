@@ -13,7 +13,7 @@ import {
   type ServiceScope,
 } from "./serviceConfig";
 import { NewChatSettings } from "./NewChatSettings";
-import { DeepseekSettings } from "./SettingsPanels";
+import { OfficialSettings } from "./SettingsPanels";
 import "./services.css";
 
 type Login = "checking" | "ready" | "missing" | "signed_out" | "unknown";
@@ -24,7 +24,8 @@ const loginText: Record<Login, string> = {
   signed_out: "尚未登录，请在终端运行 codex login。",
   unknown: "无法确认登录状态，请重新检查。",
 };
-const options = ["codex", "deepseek", "api"];
+const labels = { codex: "本机 Codex", deepseek: "DeepSeek 官方", kimi: "Kimi 官方", api: "自定义 API" };
+const options = Object.keys(labels) as (keyof typeof labels)[];
 type Props = {
   d: ChatSettings;
   scope?: ServiceScope;
@@ -49,6 +50,8 @@ export function Services({
 }: Props) {
   const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
   const [deep, setDeep] = useState(false);
+  const [kimi, setKimi] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
   const [open, setOpen] = useState(false),
     [tab, setTab] = useState(() =>
       settings && scope === "chat" ? newChatService(d).provider : d.provider,
@@ -59,15 +62,16 @@ export function Services({
     trigger = useRef<HTMLButtonElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const pet = scope === "pet";
+  const providers = options.filter(p => !pet || p !== "kimi");
   const choice = pet ? d.petCodex : undefined;
   const efforts = choice ? petEfforts(petModels, choice.model) : [];
   const locked = busy || testing;
-  const ready = options.filter((p) =>
+  const ready = providers.filter((p) =>
     p === "codex"
       ? login === "ready"
       : p === "deepseek"
         ? deep
-        : customReady(d, token),
+        : p === "kimi" ? kimi : customReady(d, token),
   );
   const active = settings && pet ? d.provider : tab;
   async function refresh() {
@@ -76,10 +80,11 @@ export function Services({
     setLogin(await call<Login>("codex_status").catch(() => "unknown" as const));
   }
   function refreshKey() {
-    if (native)
-      void call<boolean>("deepseek_status", { scope })
-        .then(setDeep)
-        .catch(() => setDeep(false));
+    if (!native) return;
+    void call<boolean>("provider_status", { scope, provider: "deepseek" })
+      .then(setDeep).catch(() => setDeep(false));
+    if (!pet) void call<boolean>("provider_status", { scope, provider: "kimi" })
+      .then(setKimi).catch(() => setKimi(false));
   }
   useEffect(() => {
     void refresh();
@@ -117,6 +122,7 @@ export function Services({
   }
   function configure() {
     setOpen(false);
+    setConfiguring(true);
     setTab(d.provider);
     report("");
     dialog.current?.showModal();
@@ -139,7 +145,7 @@ export function Services({
     return (
       <>
         <div className="row tabs">
-          {options.map((p, i) => (
+          {providers.map(p => (
             <button
               key={p}
               className={active === p ? "on" : ""}
@@ -151,12 +157,13 @@ export function Services({
                 else setTab(p);
               }}
             >
-              {["本机 Codex", "DeepSeek 官方", "自定义 API"][i]}
+              {labels[p]}
             </button>
           ))}
         </div>
-        {active === "deepseek" ? (
-          <DeepseekSettings scope={scope} busy={locked} onSaved={setDeep} />
+        {active === "deepseek" || (active === "kimi" && !pet) ? (
+          <OfficialSettings key={active} provider={active} scope={scope} busy={locked}
+            onSaved={active === "kimi" ? setKimi : setDeep} />
         ) : active === "codex" ? (
           <>
             <div className="configLine">
@@ -383,7 +390,10 @@ export function Services({
         className="serviceDialog"
         ref={dialog}
         aria-label="配置问答服务"
-        onClose={refreshKey}
+        onClose={() => {
+          setConfiguring(false);
+          refreshKey();
+        }}
         onClick={(e) => {
           if (e.target === dialog.current) dialog.current?.close();
         }}
@@ -402,7 +412,7 @@ export function Services({
                 <X />
               </button>
             </header>
-            {prefs()}
+            {configuring && prefs()}
             <footer>
               <small>{active === "api" ? "接口地址和密钥由知识问答共用，模型名称按对话保存。" : "切换配置页不会改变当前问答服务。"}</small>
               <button onClick={() => dialog.current?.close()}>完成</button>

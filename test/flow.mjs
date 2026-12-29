@@ -25,6 +25,9 @@ export function fixture(endpoint){
     d.chat={selected:"initial",folders:[],threads:[
       {id:"initial",title:"",messages:[],updated:Date.now()},
       {id:"reasoning",title:"推理模型示例",provider:"codex",messages:[],updated:Date.now()},
+      {id:"kimi",title:"Kimi 思考档位示例",provider:"kimi",updated:Date.now(),
+        messages:[{role:"user",text:"模拟题 · 哪种算法会更新访问顺序？"},
+          {role:"assistant",text:"示例回答 · LRU 会在命中后调整顺序，FIFO 保持原顺序。"}]},
       {
       id:"controls",title:"演示与追问选项",provider:"deepseek",updated:Date.now(),
       messages:[{role:"user",text:"演示如何计数"},{role:"assistant",text:[
@@ -738,6 +741,45 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       await section.getByText("本机千问",{exact:true}).waitFor();
     }
     mock.answer=undefined;
+    assert.deepEqual(faults,[]);
+  });
+  await step("Kimi 知识问答有独立五档，切换配置不带出密钥",async()=>{
+    const sends=mock.requests.length;
+    await button(page,"知识问答").click();
+    await page.locator('.thread-link[title="Kimi 思考档位示例"]').click();
+    const level=page.getByLabel("Kimi 思考强度");
+    assert.equal(await level.inputValue(),"low");
+    assert.deepEqual(await level.locator("option").evaluateAll(items=>items.map(i=>i.value)),
+      ["low","medium","high","xhigh","max"]);
+    assert.equal(await page.getByRole("switch",{name:"深度思考"}).count(),0);
+    await level.selectOption("xhigh");
+    await until(read,d=>d.chat.threads.find(t=>t.id==="kimi")?.kimiEffort==="xhigh","Kimi 档位未保存");
+    await snap(page,"Kimi · 独立调整当前对话的思考强度");
+    if(await page.evaluate(()=>window.isTauri===true)){
+      await button(page,"配置问答服务").click();
+      const config=page.getByRole("dialog",{name:"配置问答服务"});
+      const secret=config.getByLabel("Kimi API Key");
+      await secret.fill("discard-on-close");
+      await button(config,"关闭配置").click();
+      await secret.waitFor({state:"detached"});
+      await button(page,"配置问答服务").click();
+      assert.equal(await secret.inputValue(),"");
+      await button(config,"完成").click();
+      await button(page,"设置").click();
+      await button(page,"AI 问答").click();
+      const section=page.locator("#chat-service");
+      await button(section,"Kimi 官方").click();
+      const input=section.getByLabel("Kimi API Key");
+      assert.equal(await input.getAttribute("type"),"password");
+      await section.getByText("api.moonshot.cn",{exact:true}).waitFor();
+      await input.fill("local-only-fixture");
+      await button(section,"DeepSeek 官方").click();
+      assert.equal(await section.getByLabel("DeepSeek API Key").inputValue(),"");
+      await button(section,"Kimi 官方").click();
+      assert.equal(await input.inputValue(),"");
+      assert.equal(await button(page.locator("#pet-service"),"Kimi 官方").count(),0);
+    }
+    assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);
   });
 }

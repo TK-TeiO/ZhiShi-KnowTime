@@ -1,5 +1,5 @@
 import type { Data, Entry, Item, Log } from "./model";
-import { loadChats, type Thread, type Folder, type Message } from "./conversations.ts";
+import { kimiLevel, loadChats, type Thread, type Folder, type Message } from "./conversations.ts";
 import { readBook, type PetBook, type Memory } from "./petMemory.ts";
 import { defaultService } from "./serviceConfig.ts";
 import { cleanChatCodex } from "./chatReasoning.ts";
@@ -43,7 +43,10 @@ function keyParts(k:string) {
 }
 // Only portable choices. A sync must never install an endpoint or grant local permissions.
 function provider(v:unknown) {
-  return v==="codex"||v==="deepseek"||v==="api"?v:undefined;
+  return v==="codex"||v==="deepseek"||v==="kimi"||v==="api"?v:undefined;
+}
+function petProvider(v:unknown) {
+  return v==="kimi"?undefined:provider(v);
 }
 function model(v:unknown) {
   return typeof v==="string" && /^[a-zA-Z0-9_.:/ -]{1,120}$/.test(v) && !v.includes("://") ? v : undefined;
@@ -60,7 +63,7 @@ function workspace({data:d,pet,traits}:Local) {
   return {book:d.book,task:d.task,selected,petEnabled:pet.enabled,paused:traits.paused,
     provider:provider(d.provider),model:model(d.model),newChatMode:d.newChatMode,
     lastChatModel:choice(d.lastChatModel),
-    petProvider:provider(service?.provider),petModel:model(service?.model),
+    petProvider:petProvider(service?.provider),petModel:model(service?.model),
     petCodex:service?.petCodex&&{model:model(service.petCodex.model),effort:model(service.petCodex.effort)}};
 }
 type Workspace=ReturnType<typeof workspace>;
@@ -69,7 +72,7 @@ function restorePreferences(data:Data,w:Workspace) {
   data.model=model(w.model)??data.model;
   if(w.newChatMode==="recent"||w.newChatMode==="fixed")data.newChatMode=w.newChatMode;
   data.lastChatModel=choice(w.lastChatModel)??data.lastChatModel;
-  const service=provider(w.petProvider);
+  const service=petProvider(w.petProvider);
   if(service&&!data.petService)data.petService={...defaultService(),provider:service,
     model:model(w.petModel)??defaultService().model,
     petCodex:w.petCodex?{model:model(w.petCodex.model)??"",effort:model(w.petCodex.effort)??""}:undefined};
@@ -106,7 +109,8 @@ function safeThread(t:Thread):Thread {
     && (!bookmarks||(Array.isArray(bookmarks)&&bookmarks.every(integer))));
   const deepseekEffort=t.deepseekEffort==="low"||t.deepseekEffort==="high"||t.deepseekEffort==="max"?t.deepseekEffort:undefined;
   const chatCodex=cleanChatCodex(t.chatCodex);
-  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,chatCodex,...choice(t)};
+  const kimiEffort=kimiLevel(t.kimiEffort);
+  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,kimiEffort,chatCodex,...choice(t)};
 }
 function pref(name:string,value:unknown) {
   switch(name){

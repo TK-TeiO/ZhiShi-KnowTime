@@ -310,7 +310,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     el.showModal();
     if (!session.current && currentService.current.kind === "deepseek") {
       setKeyState("正在检查桌宠密钥…");
-      void call<boolean>("deepseek_status", { scope: "pet" })
+      void call<boolean>("provider_status", { scope: "pet", provider: "deepseek" })
         .then((ok) =>
           setKeyState(ok ? "" : "请先在桌宠服务中验证并保存 DeepSeek 密钥。"),
         )

@@ -73,6 +73,7 @@ export function NewChatSettings({ config, disabled, patch, showTab }: Props) {
           >
             <option value="codex">{serviceName("codex", config)}</option>
             <option value="deepseek">{serviceName("deepseek", config)}</option>
+            <option value="kimi">{serviceName("kimi", config)}</option>
             <option value="api">
               自定义 API{config.model.trim() ? " · " + config.model.trim() : ""}
             </option>

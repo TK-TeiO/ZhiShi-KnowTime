@@ -284,7 +284,7 @@ mod tests {
         for url in [
             "http://example.org/asr",
             "https://example.org/v1?q=private",
-            "https://u:p@example.org/a",
+            "https://u:p@localhost/a",
             "file:///v1",
             "https://example.org/",
         ] {

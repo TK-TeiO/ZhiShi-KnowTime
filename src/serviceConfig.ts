@@ -98,6 +98,7 @@ export const defaultService = (): ServiceConfig => ({
 });
 export const serviceName = (id: string, d: ServiceConfig) =>
   id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
+    : id === "kimi" ? "Kimi · K3.2 Flash"
     : id === "api" ? d.model.trim() || "自定义 API" : "未识别的服务";
 
 export function customReady(d: ServiceConfig, key: string) {

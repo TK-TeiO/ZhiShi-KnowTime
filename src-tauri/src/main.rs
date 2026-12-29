@@ -5,7 +5,7 @@ mod chat_stream;
 mod coach;
 mod codex_reply;
 mod codex_stream;
-mod deepseek;
+mod provider_api;
 mod github;
 mod local_protection;
 mod official;
@@ -184,6 +184,7 @@ async fn ask(
     pet_codex: Option<Value>,
     chat_codex: Option<Value>,
     deepseek_effort: Option<String>,
+    kimi_effort: Option<String>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -243,9 +244,10 @@ async fn ask(
         let choice = if scope == "pet" { pet_codex } else { None };
         return run_codex(prompt, &image, request, choice, selected).await;
     }
+    let effort = if provider == "kimi" { kimi_effort } else { deepseek_effort };
     request
         .api(ask_api(
-            scope, provider, endpoint, model, key, prompt, image, send, deepseek_effort,
+            scope, provider, endpoint, model, key, prompt, image, send, effort,
         ))
         .await
 }
@@ -259,13 +261,17 @@ async fn ask_api(
     prompt: String,
     image: String,
     send: Option<Notify>,
-    deepseek_effort: Option<String>,
+    effort: Option<String>,
 ) -> R<String> {
-    if provider == "api" || provider == "deepseek" {
-        let official = provider == "deepseek";
+    if matches!(provider.as_str(), "api" | "deepseek" | "kimi") {
+        let official = if provider == "api" {
+            None
+        } else {
+            Some(provider_api::Provider::resolve(&provider)?)
+        };
         // Never use an address supplied by the webview with a stored credential.
-        let (endpoint, model, auth) = if official {
-            (deepseek::ENDPOINT, deepseek::MODEL, deepseek::auth(&scope)?)
+        let (endpoint, model, auth) = if let Some(api) = official {
+            (api.endpoint(), api.model(), api.auth(&scope)?)
         } else {
             (
                 endpoint.as_str(),
@@ -293,8 +299,9 @@ async fn ask_api(
             .build()
             .map_err(err)?;
         let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()});
-        if official && send.is_some() {
-            deepseek::apply_effort(&mut body, &scope, deepseek_effort.as_deref())?;
+        if let Some(api) = official {
+            let level = if send.is_some() { effort.as_deref() } else { None };
+            api.apply_effort(&mut body, &scope, level)?;
         }
         let mut r = client.post(url).json(&body);
         if !auth.is_empty() {
@@ -308,8 +315,8 @@ async fn ask_api(
             .await
             .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
         if !resp.status().is_success() {
-            if official {
-                return Err(deepseek::http_error(resp.status().as_u16()));
+            if let Some(api) = official {
+                return Err(api.http_error(resp.status().as_u16()));
             }
             return Err(format!(
                 "API 返回 {}，请检查地址、密钥与模型。",
@@ -598,9 +605,9 @@ fn main() {
             test_codex,
             chat_models::chat_codex_models,
             pet_codex::pet_models,
-            deepseek::deepseek_status,
-            deepseek::verify_deepseek,
-            deepseek::remove_deepseek,
+            provider_api::provider_status,
+            provider_api::verify_provider,
+            provider_api::remove_provider,
             github::github_hint,
             github::github_open,
             github::github_scan,

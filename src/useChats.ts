@@ -264,6 +264,7 @@ export function useChats(
         !t.messages.length &&
         !t.provider &&
         !t.deepseekEffort &&
+        !t.kimiEffort &&
         !t.chatCodex &&
         !drafts[t.id]?.skipThinking &&
         t.apiModel === undefined &&

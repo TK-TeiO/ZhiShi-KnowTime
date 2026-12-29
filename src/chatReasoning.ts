@@ -1,4 +1,4 @@
-import { chatEffort, type ChatCodex, type Thread } from "./conversations.ts";
+import { chatEffort, kimiLevel, type ChatCodex, type Thread } from "./conversations.ts";
 import { effortNames } from "./serviceConfig.ts";
 
 export type CodexModel = { id: string; efforts: string[]; suggested?: string | null };
@@ -26,6 +26,10 @@ export function chooseCodex(model: CodexModel, effort?: string | null): ChatCode
 }
 
 export function chatReasoning(provider: string, thread: Thread, skip: boolean, independent: boolean) {
+  if (!independent && provider === "kimi") {
+    const kimiEffort = kimiLevel(thread.kimiEffort) ?? "low";
+    return { args: { kimiEffort }, suffix: " · " + effortNames[kimiEffort] + "强度" };
+  }
   if (!independent && provider === "deepseek") {
     const { deepseekEffort, label } = chatEffort(thread.deepseekEffort, skip);
     return { args: { deepseekEffort }, suffix: " · " + label };
