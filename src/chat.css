@@ -861,6 +861,58 @@ main.chat-main {
   cursor: pointer;
 }
 .chat-options input { margin: 0; }
+.chat-effort {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--soft);
+}
+.chat-effort label {
+  position: relative;
+  display: block;
+  white-space: nowrap;
+}
+.chat-effort input[type="radio"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.chat-effort span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 3px 16px;
+  border-radius: 8px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.chat-effort span svg {
+  display: none;
+  width: 13px;
+  height: 13px;
+  margin-right: 3px;
+  stroke-width: 2.8;
+}
+.chat-effort input:hover + span { background: var(--mint); }
+.chat-effort input:checked + span {
+  background: var(--green);
+  color: var(--on-accent, white);
+  padding-inline: 8px;
+  font-weight: 600;
+}
+.chat-effort input:checked + span svg { display: block; }
+.chat-effort input[value="off"]:checked + span { background: #985018; color: white; }
+.chat-effort input:focus-visible + span {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
 .chat-options small { font-size: inherit; color: var(--green); }
 .chat-options strong { color: #984816; background: #fff1d9; border-radius: 6px; padding: 3px 7px; }
 .chat-timing, .chat-received {
@@ -874,6 +926,8 @@ main.chat-main {
 @container chat (max-width: 500px) {
   .chat-timing { margin-left: 0; }
   .chat-options { gap: 4px; margin-inline: 0; }
+  .chat-effort span { padding-inline: 12px; }
+  .chat-effort input:checked + span { padding-inline: 4px; }
 }
 .chat-bottom .composer textarea {
   display: block;

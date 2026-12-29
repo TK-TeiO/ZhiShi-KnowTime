@@ -23,9 +23,9 @@ export function fixture(endpoint){
   if(endpoint){
     Object.assign(d,{provider:"api",model:"fixture",endpoint,newChatMode:"fixed"});
     d.chat={selected:"initial",folders:[],threads:[
-      {id:"initial",title:"",messages:[],updated:2},
+      {id:"initial",title:"",messages:[],updated:Date.now()},
       {
-      id:"controls",title:"演示与追问选项",provider:"deepseek",updated:1,
+      id:"controls",title:"演示与追问选项",provider:"deepseek",updated:Date.now(),
       messages:[{role:"user",text:"演示如何计数"},{role:"assistant",text:[
         "每前进一步，计数加一。","~~~zhishi-app",
         "<html><head><title>计数器</title></head><body>示例按钮<button id='next'>计数</button><script>let i=0;document.getElementById('next').onclick=()=>document.getElementById('next').textContent=String(++i)</script></body></html>",
@@ -208,28 +208,43 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await page.locator('.pb-item:not(.pb-done) .pb-check').first().click();
     await until(read,d=>getBook(d).awards.some(a=>a.key==="chapter"),"章节书签未解锁");
   });
-  await step("思考强度按会话保存，临时选项重启后清除，切换不发请求",async()=>{
+  await step("单击切换思考强度不丢选区，方向键可操作，重开只保留长期选项",async()=>{
     const sends=mock.requests.length;
     await button(page,"知识问答").click();
     await page.locator('.thread-link[title="演示与追问选项"]').click();
-    const effort=()=>page.getByLabel("DeepSeek 思考强度");
+    const group=()=>page.getByRole("radiogroup",{name:"DeepSeek 思考强度"});
+    const effort=name=>group().getByRole("radio",{name,exact:true});
     const source=()=>page.getByLabel("附上演示源码");
-    assert.equal(await effort().inputValue(),"low");
-    await effort().selectOption("high");
+    assert.equal(await group().getByRole("radio").count(),3);
+    assert.ok(await effort("低强度思考").isChecked());
+    const draft=page.locator(".composer textarea");
+    await draft.fill("解释这道题的思路");
+    await draft.evaluate(el=>el.setSelectionRange(2,5));
+    await effort("高强度思考").click();
+    assert.ok(await effort("高强度思考").isChecked());
+    assert.deepEqual(await draft.evaluate(el=>[document.activeElement===el,el.selectionStart,el.selectionEnd,el.value]),
+      [true,2,5,"解释这道题的思路"]);
+    await effort("高强度思考").press("ArrowLeft");
+    assert.ok(await effort("低强度思考").isChecked());
+    await effort("低强度思考").press("ArrowRight");
+    assert.ok(await effort("高强度思考").isChecked());
     await until(read,d=>d.chat.threads.find(t=>t.id==="controls")?.deepseekEffort==="high","思考强度未保存");
     await page.getByText(/少发 .*KB/).waitFor();
     await source().check();
     assert.equal(await page.getByText(/少发 .*KB/).count(),0);
-    await effort().selectOption("off");
-    await page.getByText(/计算更容易出错/).waitFor();
+    await effort("本次不思考").click();
+    assert.ok(await effort("本次不思考").isChecked());
+    await page.getByText(/答完恢复高强度思考/).waitFor();
+    assert.equal(await group().getByRole("radio",{checked:true}).count(),1);
+    await snap(page,"临时关闭思考，显示本次结束后的恢复档位");
     await open();
     await button(page,"知识问答").click();
-    assert.equal(await effort().inputValue(),"high");
+    assert.ok(await effort("高强度思考").isChecked());
     assert.equal(await source().isChecked(),false);
     await snap(page,"继续追问时可选择是否带上演示源码");
     await button(page,"新对话").first().click();
     await page.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
-    assert.equal(await effort().count(),0);
+    assert.equal(await group().count(),0);
     assert.equal(mock.requests.length,sends);
   });
   await step("内置问答 · 原题图、公式和演示一起保存，重开后离线播放与重置",async()=>{

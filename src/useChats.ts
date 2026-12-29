@@ -259,6 +259,8 @@ export function useChats(
         !t.title &&
         !t.messages.length &&
         !t.provider &&
+        !t.deepseekEffort &&
+        !drafts[t.id]?.skipThinking &&
         t.apiModel === undefined &&
         t.folder === folder &&
         !drafts[t.id]?.q &&
