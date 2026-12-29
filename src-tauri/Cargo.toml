@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.52.0"
+version="0.53.0"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -22,7 +22,7 @@ wry={version="0.58.2",default-features=false}
 webview2-com="0.39.1"
 sherpa-onnx={version="=2.0.4",default-features=false,features=["shared"]}
 sha2="0.11"
-windows={version="0.62.2",features=["Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_Foundation","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_Security_Cryptography"]}
+windows={version="0.62.2",features=["Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_Foundation","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_Security_Cryptography","Media_Core","Media_SpeechSynthesis","Storage_Streams"]}
 [profile.dev]
 debug=0
 incremental=false

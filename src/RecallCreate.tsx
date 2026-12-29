@@ -1,5 +1,6 @@
 
 import {useEffect,useMemo,useRef,useState} from "react";
+import {Dictation} from "./Dictation";
 import {FilePlus2, PenLine, Send, X, Check, Image as Picture} from "lucide-react";
 import {askNote} from "./CollectionFiling";
 import {destination,NoteServicePicker,useNoteService} from "./NoteServicePicker";
@@ -26,6 +27,7 @@ export function RecallCreate({notes,noteId,day,token,mode,cards,accept,saveNote,
   const [id,pick]=useState(()=>available.some(n=>n.id===noteId)?noteId:noteId?"":available[0]?.id??"");
   const [term,search]=useState("");
   const [question,ask]=useState("");
+  const field=useRef<HTMLTextAreaElement>(null);
   const [limit,more]=useState(32);
   const [checked,check]=useState<Set<string>>();
   const [photo,include]=useState("");
@@ -190,8 +192,9 @@ export function RecallCreate({notes,noteId,day,token,mode,cards,accept,saveNote,
       <div className="mr-scroll mr-options">
         <h3>{isCard?"从笔记做记忆卡":qa?"只依据笔记回答":"把选中的材料整理成提纲"}</h3>
         {isCard&&<fieldset disabled={working}><CardFilter value={filter} change={choose}/></fieldset>}
-        {qa&&<label>你的问题<textarea value={question} rows={3} maxLength={800} aria-label="笔记问题" placeholder="要用这些材料解释什么？"
+        {qa&&<label>你的问题<textarea ref={field} value={question} rows={3} maxLength={800} aria-label="笔记问题" placeholder="要用这些材料解释什么？"
           disabled={working} onChange={e=>ask(e.target.value)}/></label>}
+        {qa&&<Dictation target={field} change={ask} disabled={working}/>}
         <p>{isCard?"每张卡只问一件事。错题先看出错步骤，有依据时再给变式。":"逐条列出依据，材料不足时可换一组选段。核对后可以另存为新笔记。"}</p>
         <NoteServicePicker route={route} label="本次模型" disabled={working}/>
         {!!images.length&&<label>另附原题图（可选）

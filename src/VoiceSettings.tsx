@@ -75,7 +75,7 @@ export function VoiceSettings({ compact = false }: { compact?: boolean }) {
           pack?.asr ? "千问已就绪" : !pack && !error ? "检查中…" : "缺少语音包"}</span>
       </div>
       {controls}
-      <p>安装后可在「实时陪伴」打开麦克风，千问在本机将语音转成文字。桌宠以文字回答。安装不会开启麦克风。</p>
+      <p>安装后可在输入框旁点麦克风使用本机千问，也可在「实时陪伴」连续听写。安装不会开启麦克风。</p>
     </section>
   );
 }

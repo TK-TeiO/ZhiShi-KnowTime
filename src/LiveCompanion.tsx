@@ -1,5 +1,6 @@
 import type { VoiceUpdate } from "./liveVoice";
 import { VoiceSettings } from "./VoiceSettings";
+import { Dictation } from "./Dictation";
 import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
 import {
   MonitorPlay,
@@ -221,6 +222,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   const dialog = useRef<HTMLDialogElement>(null),
     video = useRef<HTMLVideoElement>(null);
   const session = useRef<CaptureSession | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const currentService = useRef(service);
   currentService.current = service;
   const [keyState, setKeyState] = useState("");
@@ -868,6 +870,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                       </div>
                     )}
                     <textarea
+                      ref={field}
                       aria-label="向桌宠提问"
                       onFocus={() => setEditing(true)}
                       onBlur={() => setEditing(false)}
@@ -878,6 +881,8 @@ export const LiveCompanion = memo(function LiveCompanion({
                       placeholder="想问什么？"
                       rows={2}
                     />
+                    <Dictation target={field} change={write} placeholderText="刚才发生了什么？" disabled={busy || making || mic}/>
+                    {mic&&<small>正在连续听写，停止采集并只共享画面后可使用单次语音输入。</small>}
                     {sheet ? (
                       <div className="live-send">
                         <button onClick={() => preview(undefined)}>取消</button>

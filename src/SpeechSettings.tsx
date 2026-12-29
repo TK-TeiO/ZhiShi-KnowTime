@@ -1,0 +1,67 @@
+import {useEffect, useState} from "react";
+import {Languages} from "lucide-react";
+import {call, native} from "./model";
+import {getSpeech, type SpeechProfile} from "./Dictation";
+import {PracticeExample, PracticeSwitch} from "./English";
+
+const defaultUrl = "https://api.openai.com/v1/audio/transcriptions";
+const defaultModel = "gpt-transcribe";
+export function SpeechSettings() {
+  const [current, setCurrent] = useState<SpeechProfile|null>();
+  const [api, showApi] = useState(false);
+  const [endpoint, address] = useState(defaultUrl);
+  const [model, choose] = useState(defaultModel);
+  const [key, enter] = useState("");
+  const [busy, wait] = useState(false);
+  const [status, report] = useState("");
+  const [error, warn] = useState("");
+  useEffect(()=>{
+    if (!native) return;
+    let closed=false;
+    getSpeech().then(p=>{
+      if (closed) return;
+      setCurrent(p);
+      if(p) { address(p.endpoint);choose(p.model); }
+    },()=>{ if(!closed) warn("原语音配置无法读取，可以重新配置或清除。"); });
+    return ()=>{closed=true;};
+  },[]);
+  async function save(useApi:boolean) {
+    if(busy)return;
+    wait(true);report("");warn("");
+    try {
+      const p=await call<SpeechProfile|null>("speech_profile",useApi?
+        {action:"save",endpoint:endpoint.trim(),model:model.trim(),key:key.trim()}:{action:"clear"});
+      setCurrent(p);
+      enter("");
+      showApi(false);
+      if(!p){ address(defaultUrl);choose(defaultModel); }
+      report(p?"已保存。首次录音转写时才会连接服务。":"已清除转写 API 配置，改用本机千问。");
+    } catch(e){warn(typeof e==="string"?e:"保存失败，请重试。");}
+    finally{wait(false);}
+  }
+  return <section className="ai-service speech-settings" aria-label="英语练习与语音输入">
+    <div className="ai-heading"><Languages/><h2>英语练习与语音输入</h2></div>
+    <div className="en-options"><PracticeSwitch/><PracticeSwitch auto/></div>
+    <p>开启后，知识问答默认用中文答疑。用英文提问时，当前模型会先猜测本意，纠正拼写和表达。关闭后跟随提问语言。示范由本机英语声音朗读，不给发音打分。</p>
+    <PracticeExample/>
+    <div className="voice-line"><strong>单次语音输入</strong><span>{!native?"仅桌面版":current?"转写 API":current===null?"本机千问":"待检查"}</span></div>
+    {current&&<small className="voice-host">{current.endpoint} · {current.model}</small>}
+    <p>输入框旁的麦克风一次录 15 秒。用 API 时，每次确认才会把本段录音交给指定服务。实时陪伴的连续听写始终在本机进行。</p>
+    {native&&<div className="en-options">
+      <button type="button" disabled={busy} onClick={()=>{showApi(!api);enter("");report("");}}>
+        {api?"取消编辑":current?"修改转写 API":"配置转写 API"}</button>
+      {(current||error&&current===undefined)&&<button type="button" disabled={busy} onClick={()=>void save(false)}>清除配置并用本机听写</button>}
+    </div>}
+    {api&&<fieldset className="speech-config" disabled={busy}>
+      <legend>兼容 OpenAI 的音频转写接口</legend>
+      <label>完整接口地址<input type="url" autoComplete="off" value={endpoint} maxLength={1024} onChange={e=>{address(e.target.value);enter("");}}/></label>
+      <label>语音模型<input value={model} maxLength={160} onChange={e=>choose(e.target.value)}/></label>
+      <label>语音密钥<input type="password" autoComplete="new-password" maxLength={1024} value={key}
+        placeholder="独立填写，本机回环地址可留空" onChange={e=>enter(e.target.value)}/></label>
+      <small>请核对服务商和计费规则。只在此电脑用 Windows 加密保存，改地址需重新填密钥。问答密钥和语音密钥相互独立。</small>
+      <button type="button" className="primary" disabled={!endpoint.trim()||!model.trim()} onClick={()=>void save(true)}>保存并使用转写 API</button>
+    </fieldset>}
+    {status&&<p role="status">{status}</p>}
+    {error&&<p role="alert">{error}</p>}
+  </section>;
+}

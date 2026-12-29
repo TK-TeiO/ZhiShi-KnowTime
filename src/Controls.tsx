@@ -1,5 +1,5 @@
-import { useState, type CSSProperties, type RefObject } from "react";
-import { Check, Mic, Moon, Palette, Sun } from "lucide-react";
+import { useState, type CSSProperties } from "react";
+import { Check, Moon, Palette, Sun } from "lucide-react";
 import type { Data, TimerMode } from "./model";
 import { themeColors as colors, resolveTheme } from "./brand";
 
@@ -159,48 +159,5 @@ export function TimerControls({ d, patch }: Props) {
         </div>
       )}
     </>
-  );
-}
-export interface DictationProvider {
-  transcribe: (options: { language: "zh-CN" }) => Promise<string>;
-}
-export function Dictation({
-  target,
-  provider,
-}: {
-  target: RefObject<HTMLTextAreaElement | null>;
-  provider?: DictationProvider;
-}) {
-  const [info, explain] = useState(""),
-    [busy, setBusy] = useState(false);
-  async function dictate() {
-    const area = target.current;
-    if (!area) return;
-    area.focus();
-    if (!provider) {
-      explain(
-        "本功能暂未实现。已预留语音转写接口和文字插入位置，尚未接入本地语音模型或在线转写服务。知时不会开启麦克风。现在可以在输入框按 Win + H 使用 Windows 语音输入。",
-      );
-      return;
-    }
-    setBusy(true);
-    try {
-      const text = await provider.transcribe({ language: "zh-CN" });
-      if (area.isConnected)
-        area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
-    } catch {
-      explain("转写失败，原文已保留，请稍后重试。");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="dictation">
-      <button type="button" onClick={dictate} disabled={busy}>
-        <Mic />
-        语音输入
-      </button>
-      {info && <p role="status">{info}</p>}
-    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { localOnly } from "./excerpts.ts";
+import { Dictation } from "./Dictation";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
@@ -55,6 +56,7 @@ export function AskLibrary({
 }) {
   const dialog = useDialog();
   const { draft, service, edit, notes } = chats;
+  const field = useRef<HTMLTextAreaElement>(null);
   const [scope, scopeTo] = useState("{}");
   const [search, searchFor] = useState("");
   const [strictOverride, limit] = useState<boolean>();
@@ -124,6 +126,7 @@ export function AskLibrary({
       </header>
       <div className="zb-fields">
         <textarea
+          ref={field}
           autoFocus={!draft.q}
           rows={2}
           value={draft.q}
@@ -134,6 +137,7 @@ export function AskLibrary({
           }
         />
         <div className="zb-scope">
+          <Dictation target={field} change={q=>edit({q, error:"", externalText:true})}/>
           <select
             value={scope}
             aria-label="检索范围"

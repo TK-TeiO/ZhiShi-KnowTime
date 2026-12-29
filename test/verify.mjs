@@ -111,11 +111,22 @@ async function rust(){
 
 // The endpoint only accepts the invented model name and never uses a real credential.
 async function modelServer(){
-  const state={requests:[],mode:"ok",attachments:0};
+  const state={requests:[],mode:"ok",attachments:0,clips:0};
   const server=createServer(async(req,res)=>{
     const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
     if(req.method==="OPTIONS"){res.writeHead(204,headers);res.end();return}
     try{
+      if(req.method==="POST"&&req.url==="/fixture/clip"&&!req.headers.authorization){
+        const chunks=[];
+        for await (const chunk of req) chunks.push(chunk);
+        const data=Buffer.concat(chunks);
+        if(!String(req.headers["content-type"]).includes("multipart/form-data")||
+          !data.includes("fixture-clip")||!data.includes("RIFF")||data.includes("Why does xxx"))throw Error();
+        state.clips++;
+        res.writeHead(200,{"Content-Type":"application/json"});
+        res.end(JSON.stringify({text:"the moon looks diffrent"}));
+        return;
+      }
       if(req.method!=="POST"||req.url!=="/fixture"||req.headers.authorization)throw Error();
       let payload="";
       for await(const chunk of req)payload+=chunk;

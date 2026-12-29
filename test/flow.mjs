@@ -644,4 +644,100 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);
   });
+  await step("英语练习 · 改句、中文答疑与关闭后按原语言回答，听写不会自行提问",async()=>{
+    const count=mock.requests.length;
+    await button(page,"知识问答").click();
+    await button(page,"新对话").first().click();
+    const practice=page.getByRole("switch",{name:"英语练习",exact:true});
+    const field=page.locator(".composer textarea");
+    const mic=button(page.locator(".composer"),"语音输入");
+    const native=await page.evaluate(()=>window.isTauri===true);
+    await mic.waitFor();
+    assert.ok(await practice.isChecked());
+    if(native){
+      await button(page,"设置").click();
+      await button(page,"桌宠与语音").click();
+      const section=page.locator(".speech-settings");
+      await section.getByText("本机千问",{exact:true}).waitFor();
+      await button(section,"配置转写 API").click();
+      await section.getByLabel("完整接口地址").fill(mock.endpoint+"/clip");
+      await section.getByLabel("语音模型").fill("fixture-clip");
+      await button(section,"保存并使用转写 API").click();
+      await section.getByText("转写 API",{exact:true}).waitFor();
+      await button(page,"知识问答").click();
+      await page.evaluate(async()=>{
+        // A generated test signal only checks transport. Never open a real microphone.
+        const context=new AudioContext();
+        await context.resume();
+        const tone=context.createOscillator();
+        const audio=context.createMediaStreamDestination();
+        tone.connect(audio);
+        tone.start();
+        Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{
+          const stream=audio.stream.clone();
+          window.testTrack=stream.getAudioTracks()[0];
+          return stream;
+        }});
+        window.endTestSignal=()=>{tone.stop();audio.stream.getTracks().forEach(t=>t.stop());context.close()};
+        window.Audio=class extends Audio {constructor(url){super(url);this.muted=true;}};
+      });
+      await field.fill("Why does xxx?");
+      await field.evaluate(el=>el.setSelectionRange(9,12));
+      await mic.click();
+      const recording=page.locator("dialog.voice-dialog");
+      await recording.getByText("请说话",{exact:true}).waitFor();
+      await button(recording,"取消").click();
+      assert.equal(await page.evaluate(()=>window.testTrack.readyState),"ended");
+      assert.equal(await field.inputValue(),"Why does xxx?");
+      assert.equal(mock.clips,0);
+      await field.evaluate(el=>el.setSelectionRange(9,12));
+      await mic.click();
+      await recording.getByText("请说话",{exact:true}).waitFor();
+      await page.waitForFunction(()=>document.querySelector(".voice-dialog meter")?.value>0);
+      await delay(300);
+      await snap(page,"模拟音频 · 只可向确认的转写地址发送");
+      await button(recording,"停止并发送录音转写").click();
+      await recording.waitFor({state:"detached"});
+      assert.equal(mock.clips,1);
+      assert.equal(await field.inputValue(),"Why does the moon looks diffrent?");
+      assert.equal(await page.evaluate(()=>window.testTrack.readyState),"ended");
+      await page.evaluate(()=>window.endTestSignal());
+      assert.equal(mock.requests.length,count);
+    }else {
+      await mic.click();
+      await page.getByText(/在知时 Windows 版使用语音输入/).waitFor();
+      await button(page,"知道了").click();
+      await field.fill("Why does the moon looks diffrent?");
+    }
+    mock.answer=["**中文直译** 为什么月亮看起来不一样？","**我理解的本意** 你想了解月相变化。","**更自然的英文** Why does the moon look different?","**拼写与表达** 把 diffrent 改成 different，does 后用 look。","月球绕地球运动时，我们看到的受光部分会变化。"].join("\n\n");
+    await button(page,"发送").click();
+    const card=page.locator(".en-card");
+    await card.waitFor();
+    await button(card,"慢读 0.75×").waitFor();
+    assert.equal(await card.locator("[lang=en-US]").innerText(),"Why does the moon looks diffrent?");
+    assert.equal(await card.locator("[lang=en]").innerText(),"Why does the moon look different?");
+    assert.match(mock.requests.at(-1),/本轮开启英语练习/);
+    assert.doesNotMatch(mock.requests.at(-1),/fixture-clip|禁止发送的虚构手记/);
+    assert.equal(mock.requests.length,count+1);
+    await snap(page,"英语练习 · 模拟改写、用词与中文解释");
+    await practice.click();
+    assert.ok(!await practice.isChecked());
+    await button(page,"新对话").first().click();
+    mock.answer="The Moon orbits Earth.";
+    await send("What does the Moon orbit?");
+    await page.getByText(mock.answer,{exact:true}).waitFor();
+    assert.match(mock.requests.at(-1),/用用户提问的语言/);
+    assert.doesNotMatch(mock.requests.at(-1),/本轮开启英语练习/);
+    assert.equal(mock.requests.length,count+2);
+    assert.equal(await card.count(),0);
+    if(native) {
+      await button(page,"设置").click();
+      await button(page,"桌宠与语音").click();
+      const section=page.locator(".speech-settings");
+      await button(section,"清除配置并用本机听写").click();
+      await section.getByText("本机千问",{exact:true}).waitFor();
+    }
+    mock.answer=undefined;
+    assert.deepEqual(faults,[]);
+  });
 }

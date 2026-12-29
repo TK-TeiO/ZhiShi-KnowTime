@@ -13,6 +13,7 @@ mod mcp_setup;
 mod note_recovery;
 mod pet_codex;
 mod private_store;
+mod speech;
 mod storage;
 mod sync_device;
 #[cfg(windows)]
@@ -590,6 +591,9 @@ fn main() {
             voice_status,
             install_voice,
             voice_input,
+            speech::speech_profile,
+            speech::transcribe_clip,
+            speech::read_english,
             codex_status,
             test_codex,
             chat_models::chat_codex_models,

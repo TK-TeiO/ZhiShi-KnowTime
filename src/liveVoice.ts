@@ -2,7 +2,7 @@ import { call } from "./model";
 import type { LiveProvider } from "./liveProvider";
 import { memoryEpoch } from "./petStore";
 import { Utterance } from "./voiceVad";
-import tapUrl from "./voiceWorklet.ts?worker&url";
+import { encode, prepareTap, tap } from "./audioTap";
 
 export type VoiceUpdate = {
   stage:
@@ -23,13 +23,6 @@ export type VoiceUpdate = {
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
 const now = () => performance.now();
-function encode(pcm: Int16Array) {
-  const bytes = new Uint8Array(pcm.buffer);
-  let b = "";
-  for (let i = 0; i < bytes.length; i += 8192)
-    b += String.fromCharCode(...bytes.subarray(i, i + 8192));
-  return btoa(b);
-}
 const recognize = (pcm: Int16Array) =>
   call<string>("voice_input", { pcm: encode(pcm) });
 
@@ -66,13 +59,7 @@ export class VoiceLoop {
     this.notify = notify;
   }
   async init(mic?: MediaStreamTrack, shared?: MediaStreamTrack) {
-    let useWorklet = false;
-    try {
-      await this.ctx.audioWorklet.addModule(tapUrl);
-      useWorklet = true;
-    } catch {
-      /* 旧版 WebView2 回退到浏览器的音频处理节点 */
-    }
+    const useWorklet = await prepareTap(this.ctx);
     if (this.ended) return;
     if (shared) {
       this.background = new Utterance(
@@ -100,8 +87,6 @@ export class VoiceLoop {
     isMic: boolean,
     useWorklet: boolean,
   ) {
-    const ctx = this.ctx;
-    const source = ctx.createMediaStreamSource(new MediaStream([track]));
     const accept = (pcm: Float32Array) => {
       if (
         this.ended ||
@@ -112,31 +97,7 @@ export class VoiceLoop {
         return;
       detector.feed(pcm);
     };
-    const mute = ctx.createGain();
-    mute.gain.value = 0;
-    mute.connect(ctx.destination);
-    if (useWorklet) {
-      const node = new AudioWorkletNode(ctx, "local-voice-tap");
-      node.port.onmessage = (e) => accept(e.data);
-      source.connect(node).connect(mute);
-      this.taps.push(() => {
-        node.port.close();
-        source.disconnect();
-        node.disconnect();
-        mute.disconnect();
-      });
-    } else {
-      const node = ctx.createScriptProcessor(2048, 1, 1);
-      node.onaudioprocess = (e) =>
-        accept(e.inputBuffer.getChannelData(0).slice());
-      source.connect(node).connect(mute);
-      this.taps.push(() => {
-        node.onaudioprocess = null;
-        source.disconnect();
-        node.disconnect();
-        mute.disconnect();
-      });
-    }
+    this.taps.push(tap(this.ctx, track, isMic, useWorklet, accept));
   }
   private caption(pcm: Int16Array) {
     if (!pcm.length || this.pending) return;

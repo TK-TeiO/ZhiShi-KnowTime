@@ -8,6 +8,42 @@ import {
 import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {englishQuestion,readCoaching,insertSpeech} from "./src/englishPractice.ts";
+
+test("英语练习识别中英混说和英文问题，忽略代码、中文里的型号和引用",()=>{
+  for(const q of ["How can I rember this?", "I think 我懂了，but could you give me another example?","Hello!", "Is it FIFO?","could you 跟我说一下","diffrent"])
+    assert.equal(englishQuestion(q),true,q);
+  for(const q of ["帮我比较 ChatGPT 和 DeepSeek API", "FIFO LRU", "整理 main.ts 的文件", "请解释 “How are you?” 的语法", "const name = 'How are you?';", "讲讲 https://example.org/what-is-it", "每周练习四次"])
+    assert.equal(englishQuestion(q),false,q);
+  const query="Why the sun rise in the east?";
+  const normal=buildPrompt([],query,"");
+  assert.ok(normal.practice);
+  assert.match(normal.prompt,/先不执行有歧义的部分/);
+  assert.match(normal.prompt,/拼写与表达/);
+  assert.match(normal.prompt,/默认用中文/);
+  const off=buildPrompt([],query,"",true,undefined,undefined,{practice:false});
+  assert.doesNotMatch(off.prompt,/中文直译|默认用中文/);
+  assert.match(off.prompt,/用用户提问的语言/);
+  for(const result of [buildPrompt([],query,"",true,undefined,"仅输出引用"),buildPrompt([],"请整理为笔记 "+query,"")]){
+    assert.equal(result.practice,false);
+    assert.doesNotMatch(result.prompt,/拼写与表达/);
+  }
+});
+test("示范只取开头四项中的英文句，保留回答和原有演示",()=>{
+  const raw=["**中文直译** 为什么","**我理解的本意** 问日出","**更自然的英文** Why does the sun rise in the east?","**拼写与表达** 补 does","正文\n~~~zhishi-steps\n{}\n~~~"].join("\n\n");
+  const pair=readCoaching(raw);
+  assert.equal(pair.natural,"Why does the sun rise in the east?");
+  assert.equal(pair.body,"正文\n~~~zhishi-steps\n{}\n~~~");
+  assert.equal(readCoaching(raw.replace("**更自然的英文** ","更自然的英文：\n\n")).natural,pair.natural);
+  for(const s of ["普通回答\n"+raw,"~~~\n"+raw,raw.replace(pair.natural,"https://example.org/"),raw.replace(pair.natural,"a".repeat(481)),"**更自然的英文** Hello!"])
+    assert.equal(readCoaching(s),undefined);
+});
+test("单句听写按选区插入，保持中文标点和英文词间距，不截断原文",()=>{
+  assert.deepEqual(insertSpeech("I test",2,2,"can",25),{text:"I can test",cursor:6});
+  assert.deepEqual(insertSpeech("练习例子。",2,4," 口语 ",5),{text:"练习口语。",cursor:4});
+  assert.equal(insertSpeech("原稿",1,1,"过长",3),undefined);
+  assert.equal(insertSpeech("原稿",0,2," ",3),undefined);
+});
 import { blank, split, elapsed, date, childIds, sum } from "./src/model.ts";
 import { iconLayers, iconPalette, resolveTheme, themeColors } from "./src/brand.ts";
 import { companionRoster } from "./src/companionOrder.ts";

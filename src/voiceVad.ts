@@ -67,7 +67,7 @@ export class Utterance {
   }
 }
 
-function downsample(chunks: Float32Array[], count: number, rate: number) {
+export function downsample(chunks: Float32Array[], count: number, rate: number) {
   const data = new Float32Array(count);
   let offset = 0;
   for (const chunk of chunks) {

@@ -117,6 +117,7 @@ import { loadPetMemory, petWrites } from "./petStore";
 import { MemoryControl } from "./PetMemoryPanel";
 import { petProvider } from "./liveProvider";
 import { VoiceSettings } from "./VoiceSettings";
+import { SpeechSettings } from "./SpeechSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import "./style.css";
@@ -133,6 +134,7 @@ import { BrandIcon } from "./BrandIcon";
 import "./workspace.css";
 import "./companions.css";
 import "./appearance.css";
+import "./speech.css";
 import { ReviewStats } from "./ReviewStats";
 import {
   LiveCompanion,
@@ -1622,7 +1624,7 @@ function App({ initial }: { initial: Data }) {
                   choose={() => choosePet("default")}
                 />
                 {settingsPage === 2 && <MemoryControl />}
-                {settingsPage === 2 && <VoiceSettings />}
+                {settingsPage === 2 && <><SpeechSettings/><VoiceSettings/></>}
                 <Services
                   settings
                   scope="pet"

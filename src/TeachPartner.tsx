@@ -1,3 +1,4 @@
+import { Dictation } from "./Dictation";
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ArrowRight,BookOpen,Check,Send,Square} from "lucide-react";
 import {companionFor,Portrait} from "./Companions";
@@ -205,8 +206,9 @@ export function TeachPartner(props:Props){
           <label>LRU 命中后<select value={Number(lru)} onChange={e=>setLru(e.target.value==="1")}><option value="0">顺序不变</option><option value="1">移到队尾</option></select></label>
         </div>:<textarea maxLength={1200} ref={field} value={text} onChange={e=>type(e.target.value)} onKeyDown={e=>{
           if(e.key==="Enter"&&e.ctrlKey&&!e.repeat&&!imeKey(e.nativeEvent)){e.preventDefault();void send()}
-        }} placeholder="打字或用语音输入法，检查后发送。Ctrl + Enter 发送"/>}
+        }} placeholder="打字或点麦克风，检查后按 Ctrl + Enter 发送"/>}
         <div className="teach-actions">
+          {!ruleInput&&<Dictation target={field} change={type} disabled={busy}/>}
           {!!attempts&&<button onClick={()=>end(true)}>结束并看小结</button>}
           {!ruleInput&&<button disabled={hinted} onClick={()=>showHint(true)}>看提示</button>}
           {attempts<8&&<button className="primary" disabled={!ruleInput&&!text.trim()} onClick={()=>void send()}><Send/>{ruleInput?"按我的规则演算":self?"提交并核对":"发送"}</button>}

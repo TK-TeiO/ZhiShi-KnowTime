@@ -19,7 +19,7 @@ import {
   type Range,
 } from "./review";
 import { planReport } from "./planReport";
-import { Dictation } from "./Controls";
+import { Dictation } from "./Dictation";
 import { ask } from "./PromptHost";
 import "./study.css";
 

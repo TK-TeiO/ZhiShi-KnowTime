@@ -1,4 +1,8 @@
 import { syncIntent } from "./libraryTransfer";
+import { Dictation } from "./Dictation";
+import { Comparison, PracticeSwitch } from "./English";
+import { readCoaching } from "./englishPractice";
+import { usePractice, readAloud, stopReading } from "./reading";
 import {
   useState,
   useMemo,
@@ -206,6 +210,7 @@ export function ChatSpace({
   review,
 }: Props) {
   const { current, draft, edit, waiting, profile } = chats;
+  const practice = usePractice();
   const paused = profile?.enabled && profile.paused(current.id);
   const answering = chats.pending.get(current.id);
   const { q, shareUntil, image, error, includeHistory } = draft;
@@ -247,10 +252,10 @@ export function ChatSpace({
       : undefined;
   const plan = useMemo(
     () => buildPrompt(chats.turns, question, reference, includeHistory, personal, undefined, {
-      mode: draft.answerMode, fullPrograms: draft.fullPrograms, image: !!image,
+      mode: draft.answerMode, fullPrograms: draft.fullPrograms, image: !!image, practice: practice.enabled,
       page: page && !noteRequest(q) ? { index: messages.indexOf(page.source), info: page.info } : undefined,
     }),
-    [chats.turns, question, q, image, page, messages, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms],
+    [chats.turns, question, q, image, page, messages, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms, practice.enabled],
   );
   const canChooseSource = includeHistory && !plan.action && chats.turns.some(t => t.compact);
   const omitted = messages.length - plan.count;
@@ -374,6 +379,20 @@ export function ChatSpace({
     finding,
   ]);
   const priorPending = useRef("");
+  const spokenRequest = useRef<{thread:string; size:number} | null>(null);
+  useLayoutEffect(() => {
+    const expected = spokenRequest.current;
+    if (!expected) return;
+    if (expected.thread !== current.id) { spokenRequest.current=null; return; }
+    if (waiting) return;
+    spokenRequest.current=null;
+    const answer = messages.at(-1);
+    if (messages.length !== expected.size + 2 || answer?.role !== "assistant" ||
+        !answer.originId || answer.originId !== messages.at(-2)?.originId ||
+        document.querySelector("dialog[open],.shade") || finding || away) return;
+    const pair = readCoaching(answer.text);
+    if (pair) void readAloud(answer.originId,pair.natural,1,true);
+  }, [current.id, waiting, messages, finding, away]);
   useLayoutEffect(() => {
     if (
       priorPending.current === current.id &&
@@ -437,6 +456,8 @@ export function ChatSpace({
         thread: current.id,
         index: messages.length + 1,
       };
+    stopReading();
+    spokenRequest.current = plan.practice ? {thread:current.id,size:messages.length} : null;
     void chats.send(plan);
   }
 
@@ -450,6 +471,8 @@ export function ChatSpace({
       messages.map((m, i) => {
         const mine = m.role === "user",
           at = m.at ? new Date(m.at) : null;
+        const comparison = !mine && !m.evidence && !m.action ? readCoaching(m.text) : undefined;
+        const body = comparison?.body ?? m.text;
         const stamp = at ? date(at) : "";
         const divider =
           at &&
@@ -495,6 +518,8 @@ export function ChatSpace({
                     条历史消息。保存笔记时仍可查看原问答。
                   </div>
                 ) : null}
+                {comparison && <Comparison parts={comparison} owner={m.originId || current.id+":"+i}
+                  original={messages[i-1]?.role==="user" ? messages[i-1].text : undefined}/>}
                 {!mine && m.evidence ? (
                   <GroundedAnswer
                     text={m.text}
@@ -514,10 +539,10 @@ export function ChatSpace({
                       requestAnimationFrame(() => input.current?.focus());
                     },
                   }}>
-                    <MessageBody text={m.text} />
+                    <MessageBody text={body} />
                   </PageSession.Provider>
                 ) : (
-                  <MessageBody text={m.text} />
+                  body && <MessageBody text={body} />
                 )}
               </div>
               {!mine && m.knowledge && (
@@ -937,6 +962,9 @@ export function ChatSpace({
                   }}
                 />
                 <div className="row">
+                  <Dictation key={current.id} target={input} disabled={waiting}
+                    change={value=>edit({q:value,error:"",externalText:true})}/>
+                  <PracticeSwitch/>
                   <button
                     type="button"
                     className="file"
