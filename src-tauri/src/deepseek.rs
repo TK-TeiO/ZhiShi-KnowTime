@@ -12,6 +12,24 @@ use zeroize::Zeroizing;
 pub const ENDPOINT: &str = "https://api.deepseek.com/chat/completions";
 pub const MODEL: &str = "deepseek-flash";
 const CATALOG: &str = "https://api.deepseek.com/models";
+
+// Only a foreground knowledge chat can request an override. Other uses keep
+// the provider default and never inherit a conversation's settings.
+pub fn apply_effort(body: &mut Value, scope: &str, effort: Option<&str>) -> R<()> {
+    if scope != "chat" {
+        return Ok(());
+    }
+    match effort {
+        None => {}
+        Some("off") => body["thinking"] = serde_json::json!({"type":"disabled"}),
+        Some(level @ ("low" | "high")) => {
+            body["thinking"] = serde_json::json!({"type":"enabled"});
+            body["reasoning_effort"] = Value::from(level);
+        }
+        Some(_) => return Err("请重新选择 DeepSeek 思考强度。".into()),
+    }
+    Ok(())
+}
 // 固定文件名。旧版的密钥只属于知识问答，桌宠没有回退路径。
 fn key_name(scope: &str) -> R<&'static str> {
     match scope {
@@ -169,6 +187,25 @@ mod tests {
         assert_eq!(read_key(&pet).unwrap().as_str(), "sample-for-pet");
         fs::remove_file(pet).unwrap();
         assert_eq!(read_key(&chat).unwrap().as_str(), "sample-for-chat");
+    }
+    #[test]
+    fn chat_effort_is_explicit_and_scoped() {
+        let original = serde_json::json!({"model":MODEL,"stream":true});
+        let mut body = original.clone();
+        apply_effort(&mut body, "pet", Some("off")).unwrap();
+        apply_effort(&mut body, "chat", None).unwrap();
+        assert_eq!(body, original);
+        assert!(apply_effort(&mut body, "chat", Some("unknown")).is_err());
+        apply_effort(&mut body, "chat", Some("off")).unwrap();
+        assert_eq!(body["thinking"]["type"], "disabled");
+        assert!(body.get("reasoning_effort").is_none());
+        for level in ["low", "high"] {
+            let mut body = original.clone();
+            apply_effort(&mut body, "chat", Some(level)).unwrap();
+            assert_eq!(body["thinking"]["type"], "enabled");
+            assert_eq!(body["reasoning_effort"], level);
+            assert_eq!(body["model"], MODEL);
+        }
     }
     #[test]
     fn catalog_and_errors() {

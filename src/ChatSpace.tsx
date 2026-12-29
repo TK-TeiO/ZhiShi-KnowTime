@@ -43,7 +43,7 @@ import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
 import { SaveChatNote } from "./SaveChatNote";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
-import { buildPrompt } from "./conversations";
+import { buildPrompt, type AnswerMode } from "./conversations";
 import { revealMatch, useChatFind } from "./chatFind";
 import type { Chats, Pending } from "./useChats";
 import { brief, clock, date } from "./model";
@@ -56,9 +56,19 @@ const stageLabels = {
   compatibility: "正在等待完整回答",
   starting: "正在连接",
   waiting: "正在等待回答",
+  thinking: "正在思考",
   reconnecting: "正在重新连接",
-  finishing: "正在核对回答",
+  finishing: "正在接收完整回答",
 };
+function ReplyTiming({first, total}: {first?: number; total: number}) {
+  if (!Number.isFinite(total) || total < 0 || total > 900000) return null;
+  const seconds = (ms: number) => ms < 100 ? "<0.1" : (ms / 1000).toFixed(1);
+  return <small className="chat-timing" data-search-ignore
+    title="从发出问题到收到完整回答。首字为本机首次显示正文预览的时间，包含在总用时内。">
+    {first !== undefined && first >= 0 && first <= total && <>首字 {seconds(first)} 秒 · </>}
+    用时 {seconds(total)} 秒
+  </small>;
+}
 function QuestionImage({src, saved}: {src?: string; saved: boolean}) {
   const [large, zoom] = useState(false);
   if (!src) return <small className="attachment-marker" data-search-ignore>
@@ -116,6 +126,7 @@ function ReplyStatus({ request, index }: { request: Pending; index: number }) {
             <i aria-hidden="true" />
             {label}
           </span>
+          {diagram && <span className="chat-received">已接收 {request.buffer.receivedChars().toLocaleString()} 字符</span>}
           <time title="已用时间">
             {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, "0")}
           </time>
@@ -230,9 +241,13 @@ export function ChatSpace({
       ? profile.guide(q)
       : undefined;
   const plan = useMemo(
-    () => buildPrompt(chats.turns, q, reference, includeHistory, personal),
-    [chats.turns, q, reference, includeHistory, personal],
+    () => buildPrompt(chats.turns, q, reference, includeHistory, personal, undefined, {
+      mode: draft.answerMode, fullPrograms: draft.fullPrograms,
+    }),
+    [chats.turns, q, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms],
   );
+  const deepseek = chats.service.provider === "deepseek";
+  const canChooseSource = includeHistory && !plan.action && chats.turns.some(t => t.compact);
   const omitted = messages.length - plan.count;
   const noNoteContext =
     !!plan.noteOmitted && plan.count === 0 && !image && !share;
@@ -458,6 +473,9 @@ export function ChatSpace({
                     <small className="chat-model" title={m.serviceLabel}>
                       {m.serviceLabel}
                     </small>
+                  )}
+                  {m.at != null && m.originId && messages[i-1]?.originId === m.originId && (
+                    <ReplyTiming first={m.firstTextMs} total={m.at - messages[i-1].at!} />
                   )}
                 </div>
               )}
@@ -814,6 +832,34 @@ export function ChatSpace({
                   ))}
                 </div>
               )}
+              {!waiting && <div className="chat-options" role="group" aria-label="本轮回答选项">
+                {deepseek && <select aria-label="DeepSeek 思考强度"
+                  title="低强度适合日常提问，高强度适合复杂推导。对话会记住这两档。"
+                  value={draft.skipThinking ? "off" : current.deepseekEffort === "high" ? "high" : "low"}
+                  onChange={e => {
+                    const value = e.target.value;
+                    edit({skipThinking: value === "off"});
+                    if (value === "high" || value === "low") chats.changeThread(current.id, {deepseekEffort:value});
+                  }}>
+                  <option value="low">低强度思考</option>
+                  <option value="high">高强度思考</option>
+                  <option value="off">本次不思考</option>
+                </select>}
+                {!plan.action && !noteRequest(q) && !syncAction &&
+                  <select aria-label="本次回答形式" title="只影响这一问，实际效果取决于模型"
+                    value={draft.answerMode} onChange={e=>edit({answerMode:e.target.value as AnswerMode})}>
+                    <option value="auto">自动选择演示</option>
+                    <option value="text">只讲解</option>
+                    <option value="demo">生成交互演示</option>
+                  </select>}
+                {canChooseSource && <label title="需要修改上轮演示时勾选。原始回答和笔记始终保留完整演示。">
+                  <input type="checkbox" checked={draft.fullPrograms}
+                    onChange={e=>edit({fullPrograms:e.target.checked})} />附上演示源码
+                </label>}
+                {canChooseSource && plan.savedBytes>0 &&
+                  <small>少发 {(plan.savedBytes/1024).toFixed(1)} KB</small>}
+                {deepseek && draft.skipThinking && <strong>计算更容易出错，发送后恢复思考</strong>}
+              </div>}
               <div className="composer">
                 {(image || addingImage) && (
                   <button

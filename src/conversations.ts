@@ -1,5 +1,16 @@
 import { memoryInstruction } from "./memory.ts";
 import type { Knowledge } from "./answerKnowledge";
+import { fromMarkdown } from "mdast-util-from-markdown";
+import { readProgram } from "./programFormat.ts";
+
+export type AnswerMode = "auto" | "text" | "demo";
+export type DeepSeekEffort = "low" | "high";
+export function chatEffort(level?: DeepSeekEffort, skip = false) {
+  if (skip) return { deepseekEffort: "off", label: "不思考" };
+  return level === "high"
+    ? { deepseekEffort: "high", label: "高强度" }
+    : { deepseekEffort: "low", label: "低强度" };
+}
 
 // 旧版的 messages 只有一条时间线，没有足够的信息还原会话边界。
 export type Message = {
@@ -12,6 +23,7 @@ export type Message = {
   knowledge?: Knowledge;
   // 发送时的显示名称，仅供本机核对，不参与构建上下文。
   serviceLabel?: string;
+  firstTextMs?: number;
   action?: "plan" | "note";
   // AI 整理时因请求长度未发送的开头消息数，只在本机记录。
   noteOmitted?: number;
@@ -28,6 +40,7 @@ export type Thread = {
   archived?: boolean;
   provider?: string;
   apiModel?: string;
+  deepseekEffort?: DeepSeekEffort;
   bookmarks?: number[];
 };
 export type Folder = { id: string; name: string };
@@ -116,6 +129,7 @@ export function forkChat(t: Thread, index: number): Thread {
     ...newThread(t.folder),
     provider: t.provider,
     apiModel: t.apiModel,
+    deepseekEffort: t.deepseekEffort,
     bookmarks: t.bookmarks?.filter((i) => i <= index),
     title: "分支 · " + headline(t).slice(0, 55),
     messages: t.messages.slice(0, index + 1),
@@ -169,10 +183,36 @@ function instructions(q: string, action?: Message["action"]) {
   return "";
 }
 const visualHint =
-  "\n智能 UI 面向所有领域。解释动态过程、空间关系、算法、可变参数或用户要求动画、实验时，首选直接创作一个针对本题的可操作演示。先用几句文字讲清核心结论、观察点和用法。演示首行 ~~~zhishi-app，下一行起写完整单文件 <html><head><title>简短标题</title><style>...</style></head><body>界面<script>...</script></body></html>，末行单独 ~~~。仅此格式可运行。纯原生 JS，脚本放末尾，用 document.getElementById、querySelector、addEventListener、setTimeout、requestAnimationFrame、CSS 过渡、内联 SVG 或 canvas 2d 基本绘图。显式设置 viewBox 或画布像素宽高。使用中文短标签、克制配色、清晰图例和自适应布局，尽量在一屏内同时显示核心图形和操作区，优先左右分栏、紧凑留白，把长说明移到演示外，避免固定大高度或内部滚动。窄栏下也要能操作，正文默认继承颜色。按题意设计交互，动态过程可暂停、前后步进、定位和复位，参数变化实时计算，突出因果和对象身份。无需联网或依赖，禁止外链、存储、导航、模块、加载库、权限、索取隐私、表单提交和 WebGL。不要把代码示例变成可运行块。普通问答无需演示。\n若静态比较、简单换算或分步说明足够，以下 JSON 组件是备选，两种格式最多选一种。" +
+  "\n智能 UI 面向所有领域。解释动态过程、空间关系、算法、可变参数或用户要求动画、实验时，首选直接创作一个针对本题的可操作演示。先给可独立阅读的结论、解法和必要的表格，最后附演示。推导、演示状态和自测须使用同一组数据，统计量与动态说明由同一份状态计算，避免另写与计算矛盾的固定数字。演示首行 ~~~zhishi-app，下一行起写完整单文件 <html><head><title>简短标题</title><style>...</style></head><body>界面<script>...</script></body></html>，末行单独 ~~~。仅此格式可运行。纯原生 JS，脚本放末尾，用 document.getElementById、querySelector、addEventListener、setTimeout、requestAnimationFrame、CSS 过渡、内联 SVG 或 canvas 2d 基本绘图。显式设置 viewBox 或画布像素宽高。使用中文短标签、克制配色、清晰图例和自适应布局，尽量在一屏内同时显示核心图形和操作区，优先左右分栏、紧凑留白，把长说明移到演示外，避免固定大高度或内部滚动。窄栏下也要能操作，正文默认继承颜色。按题意设计交互，动态过程可暂停、前后步进、定位和复位，参数变化实时计算，突出因果和对象身份。无需联网或依赖，禁止外链、存储、导航、模块、加载库、权限、索取隐私、表单提交和 WebGL。不要把代码示例变成可运行块。普通问答无需演示。\n若静态比较、简单换算或分步说明足够，以下 JSON 组件是备选，两种格式最多选一种。" +
   '\n可选智能 UI：各领域均适用。尊重用户指定的格式，简单提问只用文字。讲过程、比较方案、换算、看趋势或用户要求交互时，优先选能直接看出规律的演示，先给独立可读的说明，提示读者重点观察什么。性能或多指标用表格，避免把目录做成动画。按需附一个代码块。首行 ~~~zhishi-ui，中间仅放一个严格 JSON 对象，末行 ~~~。该 JSON 格式内不写脚本、HTML、链接。必填 {"zhishi":1,"title":"简短标题","kind":"类型"}，再按类型补字段：\nsteps（步骤、时序）增加 "steps":[{"label":"动作","detail":"原因或变化"}] 共2至40步，可带 status 状态文字、cells 字符串数组（至多8格）。展示状态变化时首步给初始值，此后每步用 cells 给出当下完整快照，一格一个元素，label 写操作，detail 解释变化。例如排序用同一小数组逐轮展示，讨论稳定性时用 4A、4B 区分等值元素。双方交互另加顶层 left、right 名称，每步增加 from 为 left 或 right，可带 states 两端状态字符串数组、meta 参数、lost 布尔值。\nscale（线性换算）增加 "base":2,"unit":"份","items":[{"name":"材料","value":50,"unit":"克"}]，基数为1至1000整数，每项为基准总量，固定项可加 fixed:true。\ncompare（同单位非负量对比）或 trend（按时间变化）增加 "unit":"小时","labels":["甲","乙"],"values":[2,3]，等长，compare 为2至12项，trend 为2至48项。\ntcp 仅用于无数据三次握手，初始序号可用 client 和 server 两个整数指定。\n数值必须有依据，虚构示例需明确说明。没有合适类型或数据不足时用文字，不臆造数据。演示结束后再单独输出需要的知识建议。\n';
+// 仅替换助手回复中的完整演示。普通代码、引用和用户输入照原文发送。
+// 保留原文和轻量版的字节数，输入时切换选项不必反复解析 Markdown。
+const compactCache = new WeakMap<Message, { source: string; short: string }>();
+function compactAnswer(message: Message) {
+  const { text } = message;
+  if (message.role !== "assistant" || !/zhishi-app/i.test(text)) return text;
+  const cached = compactCache.get(message);
+  if (cached?.source === text) return cached.short;
+  let short = "", offset = 0;
+  for (const node of fromMarkdown(text).children) {
+    if (node.type !== "code" || node.lang?.toLowerCase() !== "zhishi-app" || !node.position) continue;
+    const start = node.position.start.offset, end = node.position.end.offset;
+    if (start == null || end == null) continue;
+    const block = text.slice(start, end);
+    const fence = block.match(/^(~{3,}|\x60{3,})/)?.[1];
+    if (!fence || !block.slice(block.lastIndexOf("\n")+1).trim().startsWith(fence)) continue;
+    const program = readProgram("zhishi-app", node.value);
+    if (!program) continue;
+    short += text.slice(offset, start) + "〔交互演示《" + program.title + "》，本轮省略源码〕";
+    offset = end;
+  }
+  short += text.slice(offset);
+  compactCache.set(message, {source:text, short});
+  return short;
+}
+type ContextTurn = { json: string; count: number; size: number; compact?: {json: string; size: number} };
 export function contextTurns(history: Message[]) {
-  const turns: { json: string; count: number; size: number }[] = [];
+  const turns: ContextTurn[] = [];
   let end = history.length;
   for (let i = history.length - 1; i >= 0; i--) {
     if (history[i].role !== "user" && i !== 0) continue;
@@ -181,8 +221,14 @@ export function contextTurns(history: Message[]) {
       end = i;
       continue;
     }
-    const json = history.slice(i, end).map(encode).join(",") + ",";
-    turns.push({ json, count: end - i, size: bytes(json) });
+    const items = history.slice(i, end);
+    const json = items.map(encode).join(",") + ",";
+    const turn: ContextTurn = { json, count: end - i, size: bytes(json) };
+    if (items.some(m => compactAnswer(m) !== m.text)) {
+      const short = items.map(m => encode({ role: m.role, text: compactAnswer(m) })).join(",") + ",";
+      if (short.length < json.length) turn.compact = {json: short, size: bytes(short)};
+    }
+    turns.push(turn);
     end = i;
   }
   return turns;
@@ -194,6 +240,7 @@ export function buildPrompt(
   includeHistory = true,
   personal?: string,
   noteGuide?: string,
+  options: { mode?: AnswerMode; fullPrograms?: boolean } = {},
 ) {
   const action = noteGuide ? undefined : studyIntent(question);
   // 本次请求独有的标记，防止历史、提问中的示例被识别为模型建议。
@@ -205,22 +252,30 @@ export function buildPrompt(
       knowledgeMarker +
       ' {"tags":["标签"],"points":["要点。"]}'
     : "";
-  const prefix = intro + (noteGuide ?? instructions(question, action));
+  const mode = action || noteGuide ? "auto" : options.mode;
+  const preferText = mode === "text";
+  const format = preferText
+    ? "本次只用文字、公式、表格或必要的示例代码讲解，不生成可运行演示。\n"
+    : mode === "demo" ? "这次请给出可直接操作的离线演示，先讲清结论和推导，再附演示。\n" : "";
+  const prefix = intro + (noteGuide ?? instructions(question, action)) + format;
   const context = "\n资料：" + reference + "\n当前对话：[";
   const suffix = encode({ role: "user", text: question.trim() }) + "]";
   let remaining = promptLimit - bytes(prefix) - bytes(context) - bytes(suffix);
   const parts: string[] = [];
   let count = 0;
+  let savedBytes = 0;
   if (includeHistory && !noteGuide) {
     for (const turn of turns) {
-      if (turn.size > remaining) break;
+      const sent = !action && !options.fullPrograms && turn.compact ? turn.compact : turn;
+      if (sent.size > remaining) break;
       count += turn.count;
-      remaining -= turn.size;
-      parts.push(turn.json);
+      remaining -= sent.size;
+      savedBytes += turn.size - sent.size;
+      parts.push(sent.json);
     }
   }
   // 先保留原有问题、资料和可发送的完整轮次，预算紧张时仅做本机提炼。
-  const visual = !action && remaining >= bytes(visualHint) ? visualHint : "";
+  const visual = !action && !preferText && remaining >= bytes(visualHint) ? visualHint : "";
   const hint =
     remaining >= bytes(visual) + bytes(knowledgeHint) ? knowledgeHint : "";
   const style =
@@ -238,6 +293,7 @@ export function buildPrompt(
       : "";
   return {
     usesMemory: !!memory,
+    savedBytes,
     knowledgeMarker,
     action: action === "note" && !includeHistory ? undefined : action,
     noteOmitted:

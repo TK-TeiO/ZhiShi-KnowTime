@@ -3414,6 +3414,55 @@ test("三栏及问答布局可离线往返，不信任导入文件指定的本�
 })
 
 import { previewText, replyBuffer, readBrowserChat } from "./src/replyStream.ts";
+import { chatEffort } from "./src/conversations.ts";
+
+test("思考强度受限，关闭只影响当前提问，旧数据默认低强度",()=>{
+  assert.equal(chatEffort().deepseekEffort,"low");
+  assert.equal(chatEffort("unknown").deepseekEffort,"low");
+  assert.equal(chatEffort("high",true).deepseekEffort,"off");
+  assert.equal(chatEffort("high").deepseekEffort,"high");
+});
+
+test("只讲解省去演示指令，强制演示与原有整理和计划提示互不干扰",()=>{
+  const mode=(q,mode)=>buildPrompt([],q,"",true,undefined,undefined,{mode}).prompt;
+  assert.doesNotMatch(mode("解释","text"),/~~~zhishi/);
+  assert.match(mode("解释","demo"),/直接操作的离线演示/);
+  assert.doesNotMatch(mode("帮我整理成笔记","demo"),/离线演示/);
+  assert.doesNotMatch(mode("把计划加入计划书","text"),/本次只用文字/);
+});
+
+test("普通追问省去已识别的 HTML 演示，保留上下文，改源码可恢复原文",()=>{
+  const html="<html><head><title>虚构计数器</title></head><body>"+"SAMPLE_ONLY".repeat(700)+"</body></html>";
+  const fence="~~~zhishi-app\n"+html+"\n~~~";
+  const history=[{role:"user",text:"原始问题"},{role:"assistant",text:"先读解释\n"+fence+"\n\n再看结论",firstTextMs:88}];
+  const original=JSON.stringify(history);
+  const turns=contextTurns(history);
+  const plan=buildPrompt(turns,"再算一次","");
+  const full=buildPrompt(turns,"再算一次","",true,undefined,undefined,{fullPrograms:true});
+  assert.match(plan.prompt,/先读解释.*虚构计数器.*再看结论/);
+  assert.doesNotMatch(plan.prompt,/SAMPLE_ONLY|firstTextMs/);
+  assert.match(full.prompt,/SAMPLE_ONLY/);
+  assert.equal(Buffer.byteLength(full.prompt)-Buffer.byteLength(plan.prompt),plan.savedBytes);
+  assert.equal(JSON.stringify(history),original);
+  assert.equal(buildPrompt(turns,"继续","",false).savedBytes,0);
+  assert.equal(buildPrompt(turns,"整理成笔记","").savedBytes,0);
+  for(const text of ["~~~~text\n"+fence+"\n~~~~","~~~html\n"+html+"\n~~~",fence.slice(0,-4)]){
+    assert.equal(buildPrompt(contextTurns([{role:"assistant",text}]),"继续","").savedBytes,0);
+  }
+  assert.equal(buildPrompt(contextTurns([{role:"user",text:fence}]),"继续","").savedBytes,0);
+  assert.equal(contextTurns([{role:"user",text:"题目",viaNotes:true},history[1]]).length,0);
+});
+
+test("分到下一行的知识建议不显示在正文，代码、尾随文字和错误标记保留",()=>{
+  const marker="ZHISHI_KNOWLEDGE_test123";
+  const line=marker+'\r\n{"tags":["缺页"],"points":["初次装入也计缺页。"]}';
+  const clean=readKnowledge("问题","正文\r\n"+line,marker);
+  assert.equal(clean.text,"正文");
+  assert.equal(clean.knowledge.source,"ai");
+  for(const text of ["~~~text\n"+line,line+"\n保留这句",line.replace("test123","other")]){
+    assert.equal(readKnowledge("问题",text,marker).text,text);
+  }
+});
 
 test("流式预览不会泄漏分片的标记、记忆或未完成的智能 UI",()=>{
  const marker="ZHISHI_KNOWLEDGE_1234";

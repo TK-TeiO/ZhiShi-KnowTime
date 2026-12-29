@@ -291,8 +291,18 @@ export function readKnowledge(
   if (!marker) return { text: reply, knowledge: undefined };
   let text = reply;
   const trimmed = reply.trimEnd();
-  const start = trimmed.lastIndexOf("\n") + 1;
-  const last = trimmed.slice(start);
+  // Some providers put the current marker on a line of its own. Only join a
+  // valid, bounded final object. Never consume trailing prose or code examples.
+  let start = trimmed.lastIndexOf("\n") + 1;
+  let last = trimmed.slice(start);
+  const markerAt = trimmed.lastIndexOf(marker);
+  if (markerAt >= 0 && markerAt < start && (markerAt === 0 || trimmed[markerAt-1] === "\n")) {
+    const tail = trimmed.slice(markerAt + marker.length);
+    if (/^\s+\{/.test(tail) && parseKnowledge(tail.trim())) {
+      start = markerAt;
+      last = marker + " " + tail.trim();
+    }
+  }
   if (
     last === marker ||
     last.startsWith(marker + " ") ||

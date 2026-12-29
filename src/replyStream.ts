@@ -2,6 +2,7 @@
 export type Stage =
   | "starting"
   | "waiting"
+  | "thinking"
   | "reconnecting"
   | "finishing"
   | "compatibility";
@@ -47,7 +48,7 @@ export function previewText(text: string, marker?: string) {
 
 // Updates stay inside the pending bubble. A background tab has no subscriber
 // and needs no layout work. On return it picks up the latest snapshot.
-export function replyBuffer(marker?: string) {
+export function replyBuffer(marker?: string, onFirstText?: () => void) {
   let raw = "",
     closed = false;
   let snapshot = previewText("", marker);
@@ -59,6 +60,7 @@ export function replyBuffer(marker?: string) {
     const next = previewText(raw, marker);
     if (snapshot.text === next.text && snapshot.diagram === next.diagram)
       return;
+    if (next.text && !snapshot.text) onFirstText?.();
     snapshot = next;
     listeners.forEach((fn) => fn());
   }
@@ -70,6 +72,7 @@ export function replyBuffer(marker?: string) {
       };
     },
     read: () => snapshot,
+    receivedChars: () => raw.length,
     receive(event: Exclude<ProgressEvent, Stage>) {
       if (closed) return;
       if ("reset" in event) {

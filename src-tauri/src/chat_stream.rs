@@ -14,6 +14,7 @@ struct Decoder {
     cr: bool,
     data: String,
     answer: String,
+    thinking: bool,
     whole: bool,
     finished: bool,
     done: bool,
@@ -86,6 +87,16 @@ impl Decoder {
             Some(_) => return Err(FAILED.into()),
             None => {}
         }
+        // Signal the phase once without forwarding any private reasoning.
+        if !self.thinking
+            && self.answer.is_empty()
+            && choice["delta"]["reasoning_content"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty())
+        {
+            self.thinking = true;
+            send(json!("thinking"));
+        }
         if let Some(text) = choice["message"]["content"].as_str() {
             self.answer = text.to_owned();
             self.finished = true;
@@ -138,6 +149,7 @@ mod tests {
         let mut stream = Decoder::default();
         let frames=concat!("\u{feff}: ping\r\n\r\n",
             "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"secret\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"still private\"}}]}\n\n",
             "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"你好🌙\"}},{\"index\":1,\"delta\":{\"content\":\"no\"}}]}\r\n\r\n",
             "data: {\"choices\":\rdata: [{\"delta\":{\"content\":\"。\"}}]}\r\r",
             "data: {\"choices\":[],\"usage\":{}}\n\ndata: [DONE]\n\n");
@@ -148,7 +160,7 @@ mod tests {
         assert_eq!(stream.finish(&send).unwrap(), "你好🌙。");
         assert_eq!(
             *events.lock().unwrap(),
-            [json!({"delta":"你好🌙"}), json!({"delta":"。"})]
+            [json!("thinking"), json!({"delta":"你好🌙"}), json!({"delta":"。"})]
         );
     }
     #[test]

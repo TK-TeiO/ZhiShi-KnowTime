@@ -93,6 +93,7 @@ function cleanMessage(m:Message):Message {
   if(evidence)check(typeof evidence.strict==="boolean" && Array.isArray(evidence.refs)&&
     evidence.refs.every(r=>validId(r.noteId)&&integer(r.page)&&typeof r.block==="string"&&typeof r.version==="string"));
   return {role,text,at,imageAttached,originId,action,noteOmitted,viaNotes,
+    firstTextMs:typeof m.firstTextMs==="number"&&integer(m.firstTextMs)&&m.firstTextMs<=900000?m.firstTextMs:undefined,
     serviceLabel:typeof m.serviceLabel==="string"&&m.serviceLabel.length<=128?m.serviceLabel:undefined,
     knowledge:knowledge&&{tags:knowledge.tags,points:knowledge.points,source:knowledge.source},
     evidence:evidence&&{strict:evidence.strict,refs:evidence.refs.map(({noteId,page,block,version})=>({noteId,page,block,version}))}};
@@ -101,7 +102,8 @@ function safeThread(t:Thread):Thread {
   const {id,title,messages,updated,folder,pinned,archived,bookmarks}=t;
   check(typeof title==="string"&&Array.isArray(messages)&&integer(updated)&&(!folder||validId(folder))
     && (!bookmarks||(Array.isArray(bookmarks)&&bookmarks.every(integer))));
-  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,...choice(t)};
+  const deepseekEffort=t.deepseekEffort==="low"||t.deepseekEffort==="high"?t.deepseekEffort:undefined;
+  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,...choice(t)};
 }
 function pref(name:string,value:unknown) {
   switch(name){

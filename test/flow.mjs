@@ -20,7 +20,19 @@ export function fixture(endpoint){
   d.items.unshift(blank().items[0]);
   d.autoPet=false;
   d.notes=[{id:"untouched",day:date(),text:"禁止发送的虚构手记",kind:"手记"}];
-  if(endpoint)Object.assign(d,{provider:"api",model:"fixture",endpoint});
+  if(endpoint){
+    Object.assign(d,{provider:"api",model:"fixture",endpoint,newChatMode:"fixed"});
+    d.chat={selected:"initial",folders:[],threads:[
+      {id:"initial",title:"",messages:[],updated:2},
+      {
+      id:"controls",title:"演示与追问选项",provider:"deepseek",updated:1,
+      messages:[{role:"user",text:"演示如何计数"},{role:"assistant",text:[
+        "每前进一步，计数加一。","~~~zhishi-app",
+        "<html><head><title>计数器</title></head><body>示例按钮<button id='next'>计数</button><script>let i=0;document.getElementById('next').onclick=()=>document.getElementById('next').textContent=String(++i)</script></body></html>",
+        "~~~"
+      ].join("\n")}]
+    }]};
+  }
   return d;
 }
 const button=(base,name)=>base.getByRole("button",{name,exact:typeof name==="string"});
@@ -196,6 +208,30 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await page.locator('.pb-item:not(.pb-done) .pb-check').first().click();
     await until(read,d=>getBook(d).awards.some(a=>a.key==="chapter"),"章节书签未解锁");
   });
+  await step("思考强度按会话保存，临时选项重启后清除，切换不发请求",async()=>{
+    const sends=mock.requests.length;
+    await button(page,"知识问答").click();
+    await page.locator('.thread-link[title="演示与追问选项"]').click();
+    const effort=()=>page.getByLabel("DeepSeek 思考强度");
+    const source=()=>page.getByLabel("附上演示源码");
+    assert.equal(await effort().inputValue(),"low");
+    await effort().selectOption("high");
+    await until(read,d=>d.chat.threads.find(t=>t.id==="controls")?.deepseekEffort==="high","思考强度未保存");
+    await page.getByText(/少发 .*KB/).waitFor();
+    await source().check();
+    assert.equal(await page.getByText(/少发 .*KB/).count(),0);
+    await effort().selectOption("off");
+    await page.getByText(/计算更容易出错/).waitFor();
+    await open();
+    await button(page,"知识问答").click();
+    assert.equal(await effort().inputValue(),"high");
+    assert.equal(await source().isChecked(),false);
+    await snap(page,"继续追问时可选择是否带上演示源码");
+    await button(page,"新对话").first().click();
+    await page.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
+    assert.equal(await effort().count(),0);
+    assert.equal(mock.requests.length,sends);
+  });
   await step("内置问答 · 原题图、公式和演示一起保存，重开后离线播放与重置",async()=>{
     await button(page,"知识问答").click();
     const picture=await page.evaluate(()=>{
@@ -216,9 +252,13 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       name:"pages.png",mimeType:"image/png",buffer:Buffer.from(picture.split(",")[1],"base64")
     });
     await page.locator(".remove-shot img").waitFor();
+    await page.getByLabel("本次回答形式").selectOption("demo");
     await page.locator('textarea[placeholder^="输入问题"]').fill(question);
     await button(page,"发送").click();
     await page.locator(".si-play").first().waitFor();
+    assert.match(mock.requests.at(-1),/直接操作的离线演示/);
+    assert.equal(await page.getByLabel("本次回答形式").inputValue(),"auto");
+    await page.locator(".chat-timing").first().waitFor();
     await button(page,"下一步").click();
     await page.getByText(/LRU 更新为 2、3、1/).first().waitFor();
     await snap(page,"模拟的内置回答 · 第 2 步命中 1");
@@ -267,9 +307,11 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(page,"收起题图").click();
     const prompt=page.locator(".composer textarea");
     await prompt.fill(next);
+    await page.getByLabel("本次回答形式").selectOption("text");
     mock.mode="reject";
     await button(page,"发送").click();
     await page.locator(".chat-space .error").waitFor();
+    assert.equal(await page.getByLabel("本次回答形式").inputValue(),"text");
     assert.equal(await prompt.inputValue(),next);
     assert.equal(await page.locator(".chat-turn").count(),2);
     assert.ok(JSON.stringify(notes(await read())[0])===JSON.stringify(before));
@@ -279,6 +321,9 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     assert.equal(mock.requests.length,sends+2);
     assert.equal(mock.attachments,1);
     assert.ok(mock.requests.at(-1).includes("408 页面置换对照"));
+    assert.match(mock.requests.at(-1),/本次只用文字/);
+    assert.doesNotMatch(mock.requests.at(-1),/~~~zhishi-app/);
+    assert.equal(await page.getByLabel("本次回答形式").inputValue(),"auto");
     assert.ok(!mock.requests.at(-1).includes("data:image"));
   });
   await step("整段另存预览与取消不写入，原笔记只追加新问答，重复收录不重加",async()=>{

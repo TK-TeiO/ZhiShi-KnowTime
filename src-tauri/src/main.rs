@@ -177,6 +177,7 @@ async fn ask(
     webview: tauri::Webview,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
     pet_codex: Option<Value>,
+    deepseek_effort: Option<String>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -234,7 +235,7 @@ async fn ask(
     }
     request
         .api(ask_api(
-            scope, provider, endpoint, model, key, prompt, image, send,
+            scope, provider, endpoint, model, key, prompt, image, send, deepseek_effort,
         ))
         .await
 }
@@ -248,6 +249,7 @@ async fn ask_api(
     prompt: String,
     image: String,
     send: Option<Notify>,
+    deepseek_effort: Option<String>,
 ) -> R<String> {
     if provider == "api" || provider == "deepseek" {
         let official = provider == "deepseek";
@@ -280,9 +282,11 @@ async fn ask_api(
             .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
             .build()
             .map_err(err)?;
-        let mut r = client.post(url).json(
-            &json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()}),
-        );
+        let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()});
+        if official && send.is_some() {
+            deepseek::apply_effort(&mut body, &scope, deepseek_effort.as_deref())?;
+        }
+        let mut r = client.post(url).json(&body);
         if !auth.is_empty() {
             r = r.bearer_auth(auth.as_str());
         }
@@ -762,6 +766,7 @@ mod tests {
                     tx.send(s.to_owned()).unwrap();
                 }
             })),
+            None,
         ));
         server.join().unwrap();
         assert_eq!(reply.unwrap(), "上下");
@@ -815,6 +820,7 @@ mod tests {
             "local-test".into(),
             "测试问题".into(),
             "data:image/png;base64,AA==".into(),
+            None,
             None,
         ));
         assert_eq!(result.unwrap(), "测试回答");

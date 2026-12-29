@@ -27,6 +27,7 @@ import {
   activeChat,
   addChat,
   buildPrompt,
+  chatEffort,
   contextTurns,
   forkChat,
   newThread,
@@ -34,6 +35,7 @@ import {
   studyIntent,
   updateChat,
   type ChatBook,
+  type AnswerMode,
   type Thread,
   type Message,
 } from "./conversations";
@@ -78,6 +80,9 @@ type Draft = {
   shareUntil: string;
   error: string;
   includeHistory: boolean;
+  fullPrograms: boolean;
+  skipThinking: boolean;
+  answerMode: AnswerMode;
 };
 const empty: Draft = {
   skipProfile: false,
@@ -88,6 +93,9 @@ const empty: Draft = {
   shareUntil: "",
   error: "",
   includeHistory: true,
+  fullPrograms: false,
+  skipThinking: false,
+  answerMode: "auto",
 };
 
 // 草稿、待发截图和本次分享选择只保留在内存里，按会话隔离。
@@ -414,8 +422,14 @@ export function useChats(
     const messages = [...before, question];
     const requestService = options && "summary" in options && options.service ? options.service : service;
     const route = serviceArgs("chat", requestService, token);
-    const serviceLabel = serviceName(requestService.provider, requestService);
-    const buffer = replyBuffer(plan.knowledgeMarker);
+    const effort = requestService.provider === "deepseek" && !summary && !createDraft
+      ? chatEffort(current.deepseekEffort, draft.skipThinking) : undefined;
+    const serviceLabel = serviceName(requestService.provider, requestService)
+      + (effort ? " · " + effort.label : "");
+    let firstTextMs: number | undefined;
+    const buffer = replyBuffer(plan.knowledgeMarker, () => {
+      firstTextMs ??= Math.max(0, Date.now() - question.at!);
+    });
     const progress = native ? new Channel<ProgressEvent>() : undefined;
     const controller = native ? undefined : new AbortController();
     const receive = (event: ProgressEvent) => {
@@ -427,7 +441,10 @@ export function useChats(
           stage: event,
           compatibility: live.compatibility || event === "compatibility",
         });
-      } else if (!createDraft) buffer.receive(event);
+      } else if (!createDraft) {
+        if ("reset" in event) firstTextMs = undefined;
+        buffer.receive(event);
+      }
     };
     if (progress) progress.onmessage = receive;
     mark(id, {
@@ -452,6 +469,7 @@ export function useChats(
       if (createDraft) await call<boolean>("chat_note_draft", {});
       let reply = await call<string>("ask", {
         ...route,
+        ...(effort ? { deepseekEffort: effort.deepseekEffort } : {}),
         ...(progress ? { progress } : { signal: controller?.signal, receive }),
         prompt: createDraft ? draftPrompt(question.text) : plan.prompt,
         image: outgoing.image,
@@ -488,6 +506,7 @@ export function useChats(
             text,
             at,
             serviceLabel,
+            firstTextMs,
             action: createDraft ? undefined : plan.action,
             noteOmitted: plan.noteOmitted,
           },
