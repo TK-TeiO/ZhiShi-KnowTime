@@ -1251,6 +1251,7 @@ import {
   prepareNoteSummary,
   matchingNotePages,
   rememberPicture,
+  savedPictures,
   sequenceFrom,
 } from "./src/studyPages.ts";
 
@@ -2217,7 +2218,91 @@ test("附带复习资料不沿引用展开，也不外发链接、分区与题�
 });
 
 import { readKnowledge, normalizeTags } from "./src/answerKnowledge.ts";
-import { suggestFiling, rememberRule, editNoteTags, updateDraft, sameSource, relatedPages } from "./src/noteFiling.ts";
+import { suggestFiling, rememberRule, editNoteTags, updateDraft, sameSource, relatedPages, canContinueNote, continueNote } from "./src/noteFiling.ts";
+
+function followupFixture(){
+  const day="2027-01-01", image="data:image/png;base64,YWJj";
+  const q={role:"user",originId:"round-a",text:"第一个问题",imageAttached:true};
+  rememberPicture(q,image);
+  const thread={id:"source",title:"示例",messages:[q,
+    {role:"assistant",originId:"round-a",text:"第一段回答",at:5}]};
+  const saved={...collectPages(thread,day,1,true),id:"saved"};
+  const reopened=structuredClone(thread);
+  reopened.messages.push({role:"user",text:"第二个问题",originId:"round-b"},
+    {role:"assistant",text:"新的回答",originId:"round-b",at:7});
+  return {day,image,saved,reopened,full:collectPages(reopened,day)};
+}
+test("重开后只从同一会话里已保存的同一张题图恢复，提炼和历史仍只携带文字",()=>{
+  const {day,image,saved,reopened,full}=followupFixture();
+  const images=savedPictures(reopened,[saved]);
+  assert.equal(images.get(reopened.messages[0]),image);
+  assert.ok(full.document.pages[0].missing);
+  const copy=collectPages(reopened,day,undefined,false,images);
+  assert.equal(copy.document.pages[0].picture,image);
+  const request=prepareNoteSummary(reopened.messages,true,images);
+  assert.equal(request.missing,0);
+  assert.equal(request.pictures,1);
+  assert.ok(!request.plan.prompt.includes(image));
+  assert.ok(!JSON.stringify(contextTurns(reopened.messages)).includes(image));
+  assert.ok(!JSON.stringify(reopened).includes(image));
+  assert.equal(savedPictures(reopened,[]).size,0);
+});
+test("分支、不同原题和冲突的副本不自动补图，删除选择优先",()=>{
+  const {saved,reopened}=followupFixture();
+  for (const change of [n=>n.source.threadId="branch",n=>n.id="",n=>n.document.localOnly=true,
+    n=>n.document.pages[0].question="另一个问题",n=>n.document.pages[0].originId="other"]){
+    const copy=structuredClone(saved);
+    change(copy);
+    assert.equal(savedPictures(reopened,[copy]).size,0);
+  }
+  for (const picture of [undefined,"data:image/png;base64,ZGVm"]){
+    const copy=structuredClone(saved);
+    copy.id="copy";
+    copy.document.pages[0].picture=picture;
+    assert.equal(savedPictures(reopened,[saved,copy]).size,0);
+    assert.equal(savedPictures(reopened,[copy,saved]).size,0);
+  }
+});
+test("追加只加新一轮，保留手动编辑的旧页、画布、原图、引用和分区，不能追加两次",()=>{
+  const {saved,full}=followupFixture();
+  saved.document.section="手选";
+  saved.document.pages[0].answer="已手动修订";
+  saved.document.links=[{from:0,noteId:"test",page:1}];
+  saved.document.board={cards:[],lines:[]};
+  saved.text="自己总结的要点";
+  const before=structuredClone(saved);
+  const updated=continueNote(saved,full);
+  assert.deepEqual(before,saved);
+  assert.equal(updated.text,saved.text);
+  assert.equal(updated.id,saved.id);
+  assert.equal(updated.document.section,"手选");
+  assert.equal(updated.document.links,saved.document.links);
+  assert.equal(updated.document.board,saved.document.board);
+  assert.equal(updated.document.pages[0],saved.document.pages[0]);
+  assert.equal(updated.document.pages[1].answer,"新的回答");
+  assert.deepEqual(updated.document.originIds,["round-a","round-b"]);
+  assert.ok(sameSource(full,updated));
+  assert.throws(()=>continueNote(updated,full));
+});
+test("顺序不符、重复标识、旧稿来源不完整和提炼正文均不合并",()=>{
+  const {saved,full}=followupFixture();
+  for(const change of [d=>d.source.threadId="branch",d=>d.document.pages.reverse(),
+    d=>d.document.pages[1].originId="round-a",d=>d.document.pages[0].originId=undefined,
+    d=>d.text="全新提炼",d=>d.document.localOnly=true]){
+    const other=structuredClone(full);
+    change(other);
+    assert.equal(canContinueNote(other,saved),false);
+  }
+});
+test("从整段问答连续追加时同步更新原始目录，用户写过的核心笔记保持原样",()=>{
+  const {day,full,reopened}=followupFixture();
+  const saved={...full,id:"book"};
+  reopened.messages.push({role:"user",text:"问题三",originId:"round-c"},
+    {role:"assistant",text:"答案三",originId:"round-c",at:9});
+  const third=collectPages(reopened,day);
+  assert.equal(continueNote(saved,third).text,third.text);
+  assert.equal(continueNote({...saved,text:"复习版"},third).text,"复习版");
+});
 import { noteMatches, parseNoteQuery, noteQuery, tagCounts } from "./src/noteSearch.ts";
 import { appendQuestion, emptyTraits, readTraits, retainSources, clearScope, confirmFact } from "./src/traits.ts";
 
@@ -3226,6 +3311,25 @@ test("旧稿加入新块，富文本、公式、表格和演示可以一起往�
 import { pageCells } from "./src/noteFormat.ts"
 import { packLayout, unpackLayout, resizePair } from "./src/noteLayout.ts"
 import { cited, lookup, retrieve, noteRequest, material, grounding } from "./src/knowledgeBase.ts"
+import { roundPreview } from "./src/chatReading.ts"
+test("预览选正文句子，不把 Markdown 表格分隔符和程序展示为摘要",()=>{
+  const sample="# 原理\n\n|方式|数值|\n|---|---|\n|两个|4|\n\n多一个空闲页框后，这次装入就不需要淘汰了。\n~~~zhishi-app\n程序\n~~~";
+  assert.equal(roundPreview("问题",sample).answer,"多一个空闲页框后，这次装入就不需要淘汰了。");
+  assert.equal(roundPreview("问题", "\x601, 2, 3, 1, 4, 2, 5, 1, 4, 5\x60\n\n"+sample).answer,
+    "多一个空闲页框后，这次装入就不需要淘汰了。");
+  assert.ok(!roundPreview("问题","~~~html\n代码\n~~~").answer.includes("代码"));
+});
+test("检索数字时尊重单位、序号和数字边界，题面镜像只占一条",()=>{
+  const a=evidenceBook();
+  a.question=a.document.pages[0].question="第 4 步，3 个页框，第 5 步怎么替换？";
+  a.text=a.document.pages[0].answer="14 个页框缺页次数。\n\n第 4 步缺页。\n\n把数值 4 代入。";
+  a.document.pages.push({question:"多一个呢？",answer:"４个页框缺页次数是 6 和 5。\n\n第5步直接装入空位。"});
+  const matches=retrieve([a],"4 个页框缺页次数，第 5 步怎么处理？");
+  assert.deepEqual(matches.slice(0,2).map(m=>m.ref.page),[1,1]);
+  assert.equal(matches.filter(m=>m.text===a.question).length,1);
+  assert.equal(matches.filter(m=>m.text.includes("第 4 步缺页")).length,1);
+  assert.equal(retrieve([a],"4个页框")[0].ref.page,1);
+});
 function evidenceBook(id="first",section="读书/音乐"){
  return {id,day:"2025-02-01",kind:"知识笔记",text:"# 节拍\n\n一小节包含三个拍子。\n\n## 练习",document:{version:1,title:"入门笔记",section,tags:["乐理"],points:["速度用每分钟拍数表示"],pages:[{question:"怎样识别切分音？",answer:"弱拍的音延续到强拍。",picture:"unshared-picture"}]}}
 }

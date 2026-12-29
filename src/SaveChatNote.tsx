@@ -38,8 +38,8 @@ export function SaveChatNote({
   const route=useNoteService();
   const service=route.service;
   const request = useMemo(
-    () => prepareNoteSummary(current.messages, draft.includeHistory),
-    [current.messages, draft.includeHistory],
+    () => prepareNoteSummary(current.messages, draft.includeHistory, chats.savedImages),
+    [current.messages, draft.includeHistory, chats.savedImages],
   );
   const { total, pictures, missing, sent, privateRounds } = request;
   const prev = current.messages[index - 1];

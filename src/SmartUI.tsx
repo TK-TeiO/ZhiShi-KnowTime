@@ -129,6 +129,7 @@ function Frame({
             }}
           >
             {wide ? <X /> : <Maximize2 />}
+            {persistent && !wide && <span className="si-expand-label">放大操作</span>}
           </button>
         </div>
       </div>

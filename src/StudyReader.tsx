@@ -35,6 +35,7 @@ import { native, uid, type Entry } from "./model";
 import { DemoDeck, NoteEditor } from "./NoteBlocks";
 import { emptyGrid, gridSource, pasteGrid, usedAssets, type Assets } from "./richBlocks";
 import { demoIndex, recoverableDemos } from "./noteFormat";
+import { roundPreview, roundOutline } from "./chatReading";
 import { exportNotebookFile } from "./NoteFiles";
 import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
 import { NoteTextTools } from "./NoteTextTools";
@@ -60,12 +61,14 @@ import {
   relatedPages,
   rememberRule,
   sameSource,
+  canContinueNote,
   suggestFiling,
   topicTags,
   type FilingRule,
 } from "./noteFiling";
 import {
   DuplicateNote,
+  ContinueNote,
   FilingSettings,
   NoteMetadata,
   RelatedSuggestions,
@@ -151,6 +154,16 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
     if (props.note.id || !props.note.source || draft || props.inline?.recoveryOf) return [];
     return [...library.books.values()].filter((n) => sameSource(props.note, n));
   }, [props.note, draft, library]);
+  const continuations = useMemo(() => {
+    const note = props.note;
+    if (draft || props.inline || duplicates.length || !note.source || note.id ||
+        !note.document || note.text !== roundOutline(note.document.pages)) return [];
+    return [...library.books.values()].filter(n => canContinueNote(note, n))
+      .sort((a,b) => b.document.pages.length - a.document.pages.length);
+  }, [props.note, props.inline, draft, duplicates, library]);
+  if (continuations.length)
+    return <ContinueNote saved={continuations} draft={props.note}
+      separate={() => choose(props.note)} save={props.save} sync={props.syncEnabled} cancel={props.close} />;
   if (duplicates.length)
     return (
       <DuplicateNote
@@ -316,6 +329,8 @@ function ReaderView({
   const [hidden, hide] = useState<number[]>([]);
   const [large, zoom] = useState(false);
   const page = doc.pages[index];
+  const followups = !page && !editing && !doc.localOnly && doc.pages.length > 1 && !doc.pages.some(p => p.excerpt);
+  const outlineOnly = followups && !doc.layout && text === roundOutline(doc.pages);
   const multiColumn = (doc.layout?.widths.length ?? 1) > 1;
   const related = useMemo(
     () => relatedPages(doc, index, library, note.id, links),
@@ -1017,6 +1032,11 @@ function ReaderView({
                 />
               )}
               {metadata}
+              {followups && !outlineOnly && (
+                <button type="button" className="ks-latest" onClick={() => jump(doc.pages.length - 1)}>
+                  <MessageCircle/><b>最新追问</b><span>{doc.pages.at(-1)!.question}</span><ChevronRight/>
+                </button>
+              )}
               {inline && hasWriting(doc.board) && <div className="ks-scope"><span>画布中有 {doc.board!.cards.length} 张卡片、{doc.board!.lines.length} 处手绘或连线。</span><button onClick={()=>{edit(false);setCanvasView(true)}}>打开画布</button></div>}
               {(!doc.localOnly || editing) && (pictureSources.length > 0 || missing > 0) && (
                 <div className="ks-originals">
@@ -1080,9 +1100,22 @@ function ReaderView({
               ) : (
                 <div className="nb-markdown">
                   <ExcerptDeck doc={doc} jump={jump} question={question} active={!!doc.localOnly && !panel}>
-                  {(query || inline) && question && (
-                    <p className="ks-self-test">自测问题 · {question}</p>
-                  )}
+                  {(query || inline) && question && (question === doc.pages[0]?.question && !query
+                    ? <details className="ks-original-question">
+                        <summary>原始提问　{question.slice(0,36)}{question.length > 36 ? "…" : ""}</summary>
+                        <p>{question}</p>
+                      </details>
+                    : <p className="ks-self-test">自测问题 · {question}</p>)}
+                  {outlineOnly && <div className="ks-rounds" aria-label="问答速览">
+                    {doc.pages.map(({question,answer}, i) => {
+                      const preview = roundPreview(question,answer);
+                      return <button key={i} type="button" onClick={() => jump(i)}>
+                        <b>{String(i+1).padStart(2,"0")}</b>
+                        <span><strong>{preview.question}</strong><small>{preview.answer}</small></span>
+                        <ChevronRight/>
+                      </button>;
+                    })}
+                  </div>}
                   {!multiColumn && extra.length > 0 && panel !== "demos" && (
                     <DemoDeck demos={extra} jump={jump} />
                   )}
@@ -1104,7 +1137,7 @@ function ReaderView({
                       }}
                       onKeyDown={e=>{if(!imeKey(e.nativeEvent)&&e.key==="Enter"&&(e.ctrlKey||e.metaKey))e.currentTarget.blur()}}
                       onChange={e=>{setText(e.target.value);setDoc(old=>({...old,layout:undefined}))}}/>
-                  ) : panel !== "demos" && (
+                  ) : !outlineOnly && panel !== "demos" && (
                     <NoteFlow part={-1} layout={doc.layout} text={text} assets={assets}
                       excerpt={doc.localOnly ? excerptCitation : undefined} />
                   )}

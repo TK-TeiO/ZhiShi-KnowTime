@@ -14,6 +14,44 @@
   background: #13293947;
   backdrop-filter: blur(3px);
 }
+.chat-head .ks-collect { flex: none; white-space: nowrap; }
+.ks-reader .ks-original-question { margin: 12px 0 18px; font-size: 14px; }
+.ks-original-question summary { color: var(--green); cursor: pointer; }
+.ks-original-question p { white-space: pre-wrap; }
+.ks-reader .ks-rounds { display: grid; gap: 8px; margin: 16px 0; }
+.ks-reader .ks-rounds button, .ks-reader .ks-latest {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  text-align: left;
+  color: var(--ink);
+  background: var(--soft);
+  border-radius: 12px;
+}
+.ks-reader .ks-rounds button:hover, .ks-reader .ks-latest:hover {
+  background: color-mix(in srgb, var(--green) 12%, var(--surface));
+}
+.ks-reader .ks-rounds span, .ks-reader .ks-latest span { min-width: 0; flex: 1; }
+.ks-reader .ks-rounds svg, .ks-reader .ks-latest svg,
+.ks-reader .ks-rounds b, .ks-reader .ks-latest b { flex: none; color: var(--green); }
+.ks-reader .ks-rounds strong, .ks-reader .ks-latest span {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ks-reader .ks-rounds small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
 .ks-shell {
   display: grid;
   height: 100%;

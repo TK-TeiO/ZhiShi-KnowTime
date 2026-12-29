@@ -468,6 +468,30 @@ main.chat-main {
   gap: 5px;
   margin-bottom: 3px;
 }
+.chat-turn .chat-picture {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: 100%;
+  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+}
+.chat-picture img, .zb-question-picture {
+  display: block;
+  max-width: min(100%, 320px);
+  max-height: 112px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+.chat-picture[aria-expanded="true"] { cursor: zoom-out; }
+.chat-picture[aria-expanded="true"] img, .zb-question-picture {
+  max-width: 100%;
+  max-height: none;
+}
+.chat-picture small { color: var(--green); }
 .chat-turn .answer {
   margin: 3px 0 7px;
   min-width: 0;

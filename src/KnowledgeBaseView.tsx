@@ -344,6 +344,7 @@ export function SourcePage({
         <div className="zb-notice">{state}，以下为当前版本，请重新核对。</div>
       )}
       <article className="zb-original nb-markdown">
+        {page?.picture && <img className="zb-question-picture" alt="来源页题图" src={page.picture} />}
         {question && (
           <h3 data-evidence={p.ref.block === "@question" || undefined}>
             {question}

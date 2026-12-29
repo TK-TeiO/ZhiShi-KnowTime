@@ -1,4 +1,5 @@
 import { retainDemos } from "./noteFormat.ts";
+import { roundOutline } from "./chatReading.ts";
 import { plainProse } from "./noteProse.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
 import { suggestFiling } from "./noteFiling.ts";
@@ -47,6 +48,35 @@ export function rememberPicture(message: Message, data: string) {
     pictures.set(message, data);
 }
 export const pictureFor = (m: Message) => pictures.get(m);
+// 对话不另存图片。只在本地从仍在库中的同一轮问答找回题图。
+// 题目相同、来自另一会话、图片有冲突或用户已从笔记中移除时都不猜测。
+export function savedPictures(thread: Thread, notes: Entry[]) {
+  const found = new Map<Message, string>();
+  const wanted = new Map<string, Message>();
+  const blocked = new Set<string>();
+  for (const m of thread.messages) {
+    if (m.role !== "user" || !m.imageAttached || !m.originId) continue;
+    if (wanted.has(m.originId)) blocked.add(m.originId);
+    wanted.set(m.originId, m);
+  }
+  if (!wanted.size || !thread.id) return found;
+  for (const note of notes) {
+    if (!note.id || note.kind !== "知识笔记" || note.source?.threadId !== thread.id ||
+        !Array.isArray(note.document?.pages) || note.document.localOnly) continue;
+    for (const page of note.document.pages) {
+      const id = page.originId;
+      if (!id || blocked.has(id) || page.excerpt || page.missing) continue;
+      const m = wanted.get(id);
+      if (!m || page.question !== m.text) continue;
+      const prior = found.get(m);
+      if (!page.picture?.startsWith("data:image/png;base64,") || (prior && prior !== page.picture)) {
+        blocked.add(id);
+        found.delete(m);
+      } else found.set(m, page.picture);
+    }
+  }
+  return found;
+}
 export function heading(text: string) {
   return text
     .match(/^\s*#\s+(.+)$/m)?.[1]
@@ -87,12 +117,12 @@ function noteRounds(
   return { rounds, priorSummaries, pending: question };
 }
 
-export function prepareNoteSummary(messages: Message[], history: boolean) {
+export function prepareNoteSummary(messages: Message[], history: boolean, saved?: ReadonlyMap<Message, string>) {
   const { rounds } = noteRounds(messages);
   const question =
     "把本对话整理成笔记。合并重复内容，把追问放到对应的知识点下，采用最终确认的更正。";
   const pictures = rounds.filter(
-    (r) => r.question && pictureFor(r.question),
+    (r) => r.question && (pictureFor(r.question) || saved?.get(r.question)),
   ).length;
   const missing =
     rounds.filter((r) => r.question?.imageAttached).length - pictures;
@@ -137,6 +167,7 @@ export function collectPages(
   day: string,
   summaryIndex?: number,
   single = false,
+  saved?: ReadonlyMap<Message, string>,
 ): Entry | undefined {
   const summary =
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
@@ -144,7 +175,7 @@ export function collectPages(
   const pages: StudyPage[] = [];
   const points = new Set<string>();
   function include(question: Message | undefined, reply: Message, i: number) {
-    const picture = question && pictureFor(question);
+    const picture = question && (pictureFor(question) ?? saved?.get(question));
     const knowledge =
       reply.knowledge ?? localKnowledge(question?.text ?? "", reply.text);
     for (const point of knowledge.points) points.add(point);
@@ -209,9 +240,7 @@ export function collectPages(
     first.question.split("\n")[0].slice(0, 64);
   const text =
     summary?.text.replace(/^\s*#\s+[^\n]+\n+/, "").trim() ||
-    pages
-      .map((p, i) => i + 1 + ". " + p.question.split("\n")[0].slice(0, 90))
-      .join("\n");
+    roundOutline(pages);
   const originIds = pages.flatMap((p) => (p.originId ? [p.originId] : []));
   const document: StudyDocument = {
     version: 1,

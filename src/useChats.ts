@@ -11,7 +11,7 @@ import {
 } from "./knowledgeBase";
 import { readKnowledge, type Knowledge } from "./answerKnowledge";
 import type { ReadPosition } from "./chatReading";
-import { rememberPicture } from "./studyPages";
+import { rememberPicture, savedPictures } from "./studyPages";
 import {
   modelChoice,
   type ChatSettings,
@@ -100,6 +100,7 @@ export function useChats(
 ) {
   const book = d.chat,
     current = activeChat(book);
+  const savedImages = useMemo(() => savedPictures(current, d.notes), [current, d.notes]);
   const reading = useRef(new Map<string, ReadPosition>());
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // 同步占用会话，拦下同一次渲染里的双击。React 只读取不可变的快照。
@@ -409,6 +410,7 @@ export function useChats(
       at: Date.now(),
       ...(outgoing.image ? { imageAttached: true } : {}),
     };
+    if (outgoing.image) rememberPicture(question, outgoing.image);
     const messages = [...before, question];
     const requestService = options && "summary" in options && options.service ? options.service : service;
     const route = serviceArgs("chat", requestService, token);
@@ -471,7 +473,6 @@ export function useChats(
         plan.usesMemory && !!capture,
       );
       if (!text.trim()) throw Error("返回内容为空");
-      if (outgoing.image) rememberPicture(question, outgoing.image);
       const at = Date.now();
       // 可能在等待时编辑过旧轮的标签。保留最新消息对象，别覆盖人工修改。
       const latest = ref.current.chat.threads.find((t) => t.id === id);
@@ -549,6 +550,7 @@ export function useChats(
     fork,
     send,
     askNotes,
+    savedImages,
     notes: d.notes,
   };
 }

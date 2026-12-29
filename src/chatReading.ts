@@ -1,5 +1,9 @@
 import type { Message } from "./conversations";
 
+export const roundOutline = (pages: {question: string}[]) => pages
+  .map((p, i) => i + 1 + ". " + p.question.split("\n")[0].slice(0, 90))
+  .join("\n");
+
 export type ReadPosition = {
   count: number;
   top: number;
@@ -46,5 +50,22 @@ export function questionPreview(messages: Message[], index: number) {
   return {
     question: snippet(q.text) || (q.imageAttached ? "图片提问" : "提问"),
     answer: a?.role === "assistant" ? snippet(a.text) : "",
+  };
+}
+
+// 只用于预览，不改动笔记里的原始 Markdown。完整表格和代码留到打开问答时看。
+export function roundPreview(question: string, answer: string) {
+  const lines = diagramAbstract(answer.slice(0, 2400))
+    .split(/^\s*(?:`{3}|~{3})/m, 1)[0]
+    .split("\n").map(line => line.trim()).filter(Boolean);
+  const useful = lines.find(line =>
+    line.length >= 18 && /\p{L}/u.test(line) && !/^(?:#|\||\\|\$|[-:=]+$)/.test(line) &&
+    !/^\x60[^\x60]*\x60$/.test(line) &&
+    !line.includes("|") && !line.includes("\\frac") && !line.startsWith("!["));
+  const title = lines.find(line => /^#{1,6}\s/.test(line));
+  return {
+    question: snippet(question),
+    answer: snippet(useful ?? title ?? lines.find(line => !line.includes("|")) ?? "") ||
+      (lines.some(line => line.includes("|")) ? "查看表格和原始解答" : "查看原始解答"),
   };
 }

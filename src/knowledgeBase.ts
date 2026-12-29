@@ -158,6 +158,32 @@ function terms(query: string) {
   return [...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 52);
 }
 const normalize = (s: string) => s.normalize("NFKC").toLowerCase();
+// 单看数字会把「4 个页框」和「第 4 步」混在一起。对带单位的数值和序号
+// 按连续短语加权，兼容数字两侧是否有空格，不把 14 个误当成 4 个。
+const quantityPattern = /第\s*\d{1,10}\s*\p{Script=Han}|(?<![\d.])\d{1,10}(?:\.\d{1,8})?\s*(?:\p{Script=Han}{1,3}|[a-z]{1,8}|%)/gu;
+function quantities(query: string) {
+  const phrases = new Set<string>();
+  for (const m of normalize(query.slice(0, 320)).matchAll(quantityPattern)) {
+    const phrase = m[0].replace(/\s/g, "").replace(/[时的里下有与和]$/u, "");
+    if (/\D$/u.test(phrase)) phrases.add(phrase);
+    if (phrases.size >= 8) break;
+  }
+  return [...phrases];
+}
+function quantityHits(text: string, phrases: string[]) {
+  if (!phrases.length || !/\d/.test(text)) return;
+  let first = -1;
+  const found = new Set<string>();
+  for (const m of text.matchAll(quantityPattern)) {
+    const unit = m[0].replace(/\s/g, "");
+    const term = phrases.find(p => unit === p || (/\p{Script=Han}$/u.test(p) && unit.startsWith(p)));
+    if (!term) continue;
+    if (first === -1) first = m.index;
+    found.add(term);
+    if (found.size === phrases.length) break;
+  }
+  if (first >= 0) return { first, count: found.size };
+}
 function clip(text: string, position: number) {
   const start = Math.max(0, Math.min(position - 140, text.length - 640));
   if (text.length <= 640) return text;
@@ -170,16 +196,22 @@ function clip(text: string, position: number) {
 }
 export function retrieve(notes: Entry[], query: string, scope: Scope = {}) {
   const words = terms(query);
+  const phrases = quantities(query);
   const list: { passage: Passage; score: number }[] = [];
   const explicit = !!(scope.note || scope.tag || scope.section !== undefined);
   if (!words.length && query.trim() && !explicit) return [];
   for (const note of notes) {
     if (!matchesScope(note, scope)) continue;
     const rows = passages(note);
+    // 单轮存笔记会同时保留核心正文与原始问答。相同段落只占一个发送名额，
+    // 优先指向保留题图的原始问答。不同笔记、不同问答页仍分别提供出处。
+    const mirror = note.question && note.question === note.document?.pages[0]?.question
+      ? new Set(rows.filter(p => p.ref.page === 0).map(p => p.text)) : undefined;
     const count = list.length;
     let best = 0;
     let follow: { page: number; score: number } | undefined;
     for (const p of rows) {
+      if (p.ref.page < 0 && mirror?.has(p.text)) continue;
       const body = normalize(p.text),
         meta = normalize([p.title, ...p.tags].join(" "));
       let score = 0,
@@ -197,6 +229,13 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}) {
         follow?.page === p.ref.page && !p.ref.block.startsWith("@")
           ? follow.score
           : 0;
+      const exact = quantityHits(body, phrases);
+      if (exact) {
+        // 原题与标题有助于定位，带数值的解答更适合直接作答。
+        const heading = p.ref.block === "@question" || /^#{1,6}\s/.test(p.text);
+        score += (heading ? 12 : 40) * exact.count;
+        first = exact.first;
+      }
       follow =
         score && (p.ref.block === "@question" || /^#{1,6}\s/.test(p.text))
           ? { page: p.ref.page, score: score * 2 }

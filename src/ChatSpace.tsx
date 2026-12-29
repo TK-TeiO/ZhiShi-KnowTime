@@ -59,6 +59,17 @@ const stageLabels = {
   reconnecting: "正在重新连接",
   finishing: "正在核对回答",
 };
+function QuestionImage({src, saved}: {src?: string; saved: boolean}) {
+  const [large, zoom] = useState(false);
+  if (!src) return <small className="attachment-marker" data-search-ignore>
+    <Picture />这轮附过图片，当前找不到原图
+  </small>;
+  return <button type="button" className="chat-picture" data-search-ignore
+    aria-expanded={large} aria-label={large ? "收起题图" : "放大题图"} onClick={() => zoom(!large)}>
+    <img src={src} alt="本轮题图" loading="lazy" />
+    <small>{saved ? "题图已存入笔记" : "退出前存为笔记可保留题图"} · {large ? "收起" : "放大"}</small>
+  </button>;
+}
 function ReplyStatus({ request, index }: { request: Pending; index: number }) {
   const { text, diagram } = useSyncExternalStore(
     request.buffer.subscribe,
@@ -452,12 +463,8 @@ export function ChatSpace({
               )}
               <div className={mine ? "me" : "answer"}>
                 {m.imageAttached && (
-                  <small className="attachment-marker" data-search-ignore>
-                    <Picture />
-                    {pictureFor(m)
-                      ? "已附图片 · 退出前存为笔记可保留原图"
-                      : "已附图片 · 原图未保存"}
-                  </small>
+                  <QuestionImage src={pictureFor(m) ?? chats.savedImages.get(m)}
+                    saved={chats.savedImages.has(m)} />
                 )}
                 {m.noteOmitted ? (
                   <div className="ks-scope" data-search-ignore>
@@ -557,6 +564,7 @@ export function ChatSpace({
       current.id,
       current.bookmarks,
       chats.notes,
+      chats.savedImages,
       multiple,
     ],
   );

@@ -1475,13 +1475,13 @@ function App({ initial }: { initial: Data }) {
                 const message = chats.current.messages[i];
                 const summary = message?.action === "note";
                 const n =
-                  collectPages(chats.current, today, i, !summary) ??
+                  collectPages(chats.current, today, i, !summary, chats.savedImages) ??
                   noteFromAnswer(d.chat, i, today);
                 if (n) journal(n);
               }}
               importPlan={(text, newBook) => prepareImport({ text, newBook })}
               collect={() => {
-                const n = collectPages(chats.current, today);
+                const n = collectPages(chats.current, today, undefined, false, chats.savedImages);
                 if (n) journal(n);
               }}
               example={() => showExamples(true)}

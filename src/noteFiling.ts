@@ -1,4 +1,5 @@
 import { localKnowledge, normalizeTags, tagKey } from "./answerKnowledge.ts";
+import { roundOutline } from "./chatReading.ts";
 import {
   hasStudyPage,
   validLinks,
@@ -333,6 +334,44 @@ export function sameSource(draft: Entry, saved: SavedNote) {
         p.question === b.pages[i].question && p.answer === b.pages[i].answer,
     )
   );
+}
+
+// 只对同一会话中已完整收录的前几轮提供追加。不能用相同标题、相似正文或分支猜来源。
+export function canContinueNote(draft: Entry, saved: SavedNote) {
+  const prior = saved.document, next = draft.document;
+  if (!next || !saved.id || draft.id || !draft.source?.threadId ||
+      saved.source?.threadId !== draft.source.threadId ||
+      saved.source.messageIndex >= draft.source.messageIndex ||
+      next.localOnly || prior.localOnly || !prior.pages.length || draft.text !== roundOutline(next.pages) ||
+      prior.pages.length >= next.pages.length ||
+      !prior.pages.every((p,i) => !p.excerpt && !!p.originId && next.pages[i].originId === p.originId))
+    return false;
+  const ids = new Set<string>();
+  for (const page of next.pages) {
+    if (page.excerpt || !page.originId || ids.has(page.originId) || !page.question.trim() || !page.answer.trim())
+      return false;
+    ids.add(page.originId);
+  }
+  return true;
+}
+
+export function continueNote(saved: SavedNote, draft: Entry): SavedNote {
+  if (!canContinueNote(draft, saved)) throw Error("问答来源已变化，请重新选择。");
+  const prior = saved.document, fresh = draft.document!;
+  const extra = fresh.pages.slice(prior.pages.length);
+  const pages = [...prior.pages, ...extra];
+  // 旧页可能已经手写批注、调过分栏或移除了原图。保留原对象和所有页码。
+  return {
+    ...saved,
+    source: draft.source,
+    text: !prior.layout && saved.text === roundOutline(prior.pages) ? draft.text : saved.text,
+    document: {
+      ...prior,
+      pages,
+      originIds: pages.map(p => p.originId!),
+      tags: normalizeTags([...(prior.tags ?? []), ...extra.flatMap(p => p.tags ?? [])]),
+    },
+  };
 }
 
 // 仅在用户主动展开建议时处理当前稿件。预览用独立副本，采纳前不改标签。

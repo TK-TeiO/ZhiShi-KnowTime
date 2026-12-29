@@ -154,3 +154,11 @@
   justify-content: flex-end;
   margin-top: 18px;
 }
+.kf-continue { width: min(550px, 92vw); }
+.kf-continue select { width: 100%; }
+.kf-new-pages { max-height: 38dvh; overflow: auto; }
+.kf-new-pages article { background: var(--soft); border-radius: 10px; padding: 12px; }
+.kf-new-pages article + article { margin-top: 8px; }
+.kf-new-pages article div { color: var(--muted); margin-top: 5px; font-size: 14px; }
+.kf-new-pages img { max-width: 100%; max-height: 100px; margin-top: 8px; }
+.kf-continue .kf-actions { flex-wrap: wrap; }

@@ -5,17 +5,75 @@ import type { Entry } from "./model";
 import type { PageLink, SavedNote } from "./noteLinks";
 import { sectionPath } from "./noteTree";
 import type { StudyDocument } from "./studyPages";
+import { roundPreview } from "./chatReading";
 import {
   editNoteTags,
   localTagPreview,
   topicTags,
   ruleKey,
   updateDraft,
+  continueNote,
   type Filing,
   type FilingRule,
   type Related,
 } from "./noteFiling";
 import "./noteFiling.css";
+
+export function ContinueNote({
+  saved, draft, separate, save, cancel, sync,
+}: {
+  saved: SavedNote[];
+  draft: Entry;
+  separate: () => void;
+  save: (entry: Entry) => void;
+  cancel: () => void;
+  sync?: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [id, select] = useState(saved[0].id);
+  const prior = saved.find(n => n.id === id);
+  const count = prior?.document.pages.length ?? 0;
+  const extra = draft.document!.pages.slice(count);
+  const photos = extra.filter(p => p.picture).length;
+  const missing = extra.filter(p => p.missing).length;
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return <dialog className="kf-duplicate kf-continue" ref={dialog} aria-label="追加追问"
+    onKeyDown={e => { if (e.key === "Escape") e.stopPropagation(); }}
+    onCancel={e => { e.preventDefault(); cancel(); }}>
+    <h2>把追问接在原笔记里？</h2>
+    {saved.length === 1 && prior ? <strong>《{prior.document.title}》</strong> :
+      <select aria-label="选择追加到哪篇笔记" value={prior ? id : ""} onChange={e => select(e.target.value)}>
+        {!prior && <option value="">原笔记已变化，请重新选择</option>}
+        {saved.map(n => <option key={n.id} value={n.id}>
+          {n.document.title} · {n.document.section} · {n.document.pages.length} 轮 · {n.day}
+        </option>)}
+      </select>}
+    {prior && <>
+      <p>保留前 {count} 轮、原题图和你做的修改。每轮新问答单独一页。</p>
+      <div className="kf-new-pages">{extra.map((p, i) => {
+        const preview = roundPreview(p.question,p.answer);
+        return <article key={p.originId}>
+          <strong>{count+i+1}　{preview.question}</strong>
+          <div>{preview.answer}</div>
+          {p.picture && <img src={p.picture} loading="lazy" alt="新增题图"/>}
+        </article>;
+      })}</div>
+      <p>本次新增 {extra.length} 轮{photos ? "、"+photos+" 张题图" : ""}。{missing ? missing+" 张新题图不可用。" : ""}
+        {sync ? "保存后将同步到 GitHub。" : "仅在本机保存。"}不调用模型。</p>
+    </>}
+    <div className="kf-actions">
+      <button onClick={cancel}>取消</button>
+      <button onClick={separate}>整段另存</button>
+      <button className="primary" disabled={!prior} onClick={() => prior && save(continueNote(prior,draft))}>
+        追加 {extra.length} 轮
+      </button>
+    </div>
+  </dialog>;
+}
 
 // 标题、目录和页内容均可编辑，不能据此判定同源或覆盖旧文。
 export function DuplicateNote({
