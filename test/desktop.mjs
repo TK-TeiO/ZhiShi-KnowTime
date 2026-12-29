@@ -27,10 +27,10 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
     }
     child=null;
   };
-  const start=async()=>{
+  const start=async(file)=>{
     await close();
     const profile=await mkdtemp(join(root,"profile-"));
-    child=spawn(copy,["--test-window"],{
+    child=spawn(copy,["--test-window",...(file ? [file] : [])],{
       cwd:root,windowsHide:true,stdio:"ignore",
       env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"}

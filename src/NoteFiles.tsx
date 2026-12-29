@@ -9,7 +9,8 @@ import {
   X,
 } from "lucide-react";
 import { ask, inform } from "./PromptHost";
-import type { Entry } from "./model";
+import { listen } from "@tauri-apps/api/event";
+import { call, native, type Entry } from "./model";
 import { decodeNote, encodeNote, maxNoteBytes } from "./noteFormat";
 import { readableNote } from "./noteTree";
 
@@ -55,6 +56,109 @@ export async function exportNotebookFile(n: Entry) {
   }
 }
 
+async function readFile(f: File, day: string) {
+  if (f.size > maxNoteBytes) throw Error("单篇知时笔记文件最大为 32 MB。");
+  return decodeNote(await f.text(), day);
+}
+
+function importError(e: unknown) {
+  inform("无法导入知时笔记", e instanceof Error ? e.message :
+    typeof e === "string" ? e : "请检查文件是否完整。");
+}
+
+// File drags use the DOM so pictures can still reach the board and the chat.
+// Explorer launches stay in the native queue until the listener is ready.
+export function useOpenNoteFiles(day: string, preview: (n: Entry) => Promise<boolean>) {
+  const current = useRef({ day, preview });
+  useLayoutEffect(() => { current.current = { day, preview }; });
+  useEffect(() => {
+    const dropped: File[] = [];
+    let active = true, reading = false, signalled = false;
+    const blocked = () => document.querySelector("dialog:modal, .shade");
+    // Don't navigate out of an editor, quiz or confirmation underneath a dialog.
+    const observer = new MutationObserver(() => {
+      if (!blocked()) {
+        observer.disconnect();
+        void drain();
+      }
+    });
+    async function drain() {
+      if (!active || reading) return;
+      reading = true;
+      let presented = false;
+      try {
+        while (active && (dropped.length || signalled)) {
+          if (blocked()) {
+            observer.observe(document.body, {childList:true, subtree:true, attributes:true, attributeFilter:["open"]});
+            break;
+          }
+          const file = dropped.shift();
+          let n: Entry;
+          try {
+            if (file) {
+              n = await readFile(file, current.current.day);
+            } else {
+              signalled = false;
+              const bytes = await call<ArrayBuffer>("next_note_file");
+              if (!bytes.byteLength) continue;
+              signalled = true;
+              n = decodeNote(new TextDecoder().decode(bytes), current.current.day);
+            }
+          } catch (e) {
+            if (active) importError(e);
+            if (!file && typeof e === "string") signalled = true;
+            // Let the error dialog mount before delivering another file.
+            await new Promise(requestAnimationFrame);
+            continue;
+          }
+          if (!active) return;
+          if (presented && !(await ask({
+            title: "继续预览下一篇？",
+            subject: n.document?.title,
+            message: "当前预览不会自动保存。取消可跳过下一篇，继续看当前笔记。",
+            action: "查看下一篇",
+          }))) continue;
+          if (active) presented = await current.current.preview(n);
+        }
+      } finally {
+        reading = false;
+      }
+    }
+    function receive() {
+      signalled = true;
+      void drain();
+    }
+    function over(e: DragEvent) {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    }
+    function drop(e: DragEvent) {
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (!files.length) return;
+      e.preventDefault();
+      const notes = files.filter(f => /\.zsn$/i.test(f.name));
+      if (!notes.length) return;
+      e.stopPropagation();
+      if (notes.length !== files.length)
+        return inform("请单独拖入知时笔记", "请把 .zsn 笔记和图片等其他文件分开拖入。");
+      if (dropped.length + notes.length > 16)
+        return inform("文件太多", "一次最多打开 16 篇笔记，请分批拖入。");
+      dropped.push(...notes);
+      void drain();
+    }
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("drop", drop, true);
+    const listener = native ? listen("note-file-available", receive) : undefined;
+    void listener?.then(receive, receive);
+    return () => {
+      active = false;
+      observer.disconnect();
+      window.removeEventListener("dragover", over, true);
+      window.removeEventListener("drop", drop, true);
+      void listener?.then(remove => remove(), () => {});
+    };
+  }, []);
+}
+
 export function ImportNote({
   day,
   preview,
@@ -65,23 +169,18 @@ export function ImportNote({
   const file = useRef<HTMLInputElement>(null);
   async function load(f?: File) {
     if (!f) return;
-    if (f.size > maxNoteBytes)
-      return inform("文件太大", "单篇知时笔记文件最大为 32 MB。");
     try {
-      const n = decodeNote(await f.text(), day);
+      const n = await readFile(f, day);
       if (file.current) preview(n);
     } catch (e) {
-      inform(
-        "无法导入知时笔记",
-        e instanceof Error ? e.message : "请检查文件是否完整。",
-      );
+      importError(e);
     }
   }
   return (
     <>
       <button
         className="kn-import"
-        title="导入知时笔记（.zsn）"
+        title="导入知时笔记（.zsn），也可双击文件或拖入知时窗口"
         onClick={() => file.current?.click()}
       >
         <FileUp />

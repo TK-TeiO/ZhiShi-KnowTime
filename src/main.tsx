@@ -2,6 +2,7 @@ import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
 import { collectExcerpts, localOnly } from "./excerpts.ts";
 import { encodeNote } from "./noteFormat";
+import { useOpenNoteFiles } from "./NoteFiles";
 import { useBasket, BasketButton, BasketPanel } from "./Basket";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -445,6 +446,15 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
+  const [openedNote, setOpenedNote] = useState<Entry>();
+  useOpenNoteFiles(today, async (n) => {
+    if (unsavedNote.current && !(await (noteLeave.current?.() ?? confirmDiscardNote()))) return false;
+    go(notesPage, () => {
+      setClipVisit("");
+      setOpenedNote(n);
+    });
+    return true;
+  });
   const reviewCards=d.reviewCards??emptyCards;
   const due=React.useMemo(()=>reviewCards.filter(c=>isDue(c,today)).length,[reviewCards,today]);
   const todays = agendaForDay(d.schedule ?? [], today);
@@ -1510,6 +1520,8 @@ function App({ initial }: { initial: Data }) {
               writeNote={writeNote}
               filingService={{service:chats.service,token:key}}
               initialId={clipVisit}
+              openedNote={openedNote}
+              onReceived={() => setOpenedNote(undefined)}
               github={github}
               chat={d.chat}
               maps={d.sectionMaps}

@@ -50,6 +50,8 @@ type Props = {
   onMap:(key:string, map:SectionLayout)=>void;
   filingService?: import("./CollectionFiling").FilingService;
   initialId?: string;
+  openedNote?: Entry;
+  onReceived: () => void;
   github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
   onRules?: (rules: import("./noteFiling").FilingRule[]) => void;
@@ -73,6 +75,8 @@ export function KnowledgeNotes({
   maps, onMap,
   filingService,
   initialId,
+  openedNote,
+  onReceived,
   github,
   chat,
   rules,
@@ -247,6 +251,12 @@ export function KnowledgeNotes({
     showMap(false);
     open(n);
   }
+  useLayoutEffect(() => {
+    if (!openedNote) return;
+    showMap(false);
+    open(openedNote);
+    onReceived();
+  }, [openedNote]);
   async function deleteEntry(n: Entry) {
     if(active===n.id&&unsaved.current&&!(await leaveCurrent()))return;
     const saved=latest.current.find(item=>item.id===n.id);
@@ -475,7 +485,7 @@ export function KnowledgeNotes({
         <div className="kn-welcome">
           <NotebookPen />
           <h2>写下第一篇笔记</h2>
-          <p>可以直接记录想法，也可以从知识问答中保存回答。</p>
+          <p>可以直接记录想法，从知识问答中保存回答，或拖入 .zsn 笔记预览。</p>
           <button onClick={create}>
             <Plus />
             开始写笔记

@@ -11,6 +11,7 @@ mod local_protection;
 mod official;
 mod mcp_setup;
 mod moss;
+mod note_open;
 mod note_recovery;
 mod pet_codex;
 mod private_store;
@@ -585,9 +586,21 @@ fn main() {
     if let Some(status) = coach::handle_args() {
         std::process::exit(status);
     }
+    let paths = note_open::arguments(env::args_os().skip(1));
+    #[cfg(windows)]
+    let receiver = if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--card-examples")) {
+        None
+    } else {
+        match note_open::windows_ipc::claim(&paths) {
+            Some(server) => Some(server),
+            None => return,
+        }
+    };
     tauri::Builder::default()
+        .manage(note_open::Inbox::new(paths))
         .invoke_handler(tauri::generate_handler![
             app_version_status,
+            note_open::next_note_file,
             brand::set_brand_icon,
             official::official,
             coach::coach_settings,
@@ -633,7 +646,7 @@ fn main() {
             storage::choose_storage,
             storage::change_storage
         ])
-        .setup(|app| {
+        .setup(move |app| {
             let dir = data_dir()?;
             std::fs::create_dir_all(&dir)?;
             // Isolated read-only example window. It never loads the user's library.
@@ -678,6 +691,10 @@ fn main() {
                     }
                 })
                 .build()?;
+            #[cfg(windows)]
+            if let Some(server) = receiver {
+                note_open::windows_ipc::listen(server, app.handle().clone(), test_window);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

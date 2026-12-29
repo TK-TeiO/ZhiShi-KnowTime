@@ -18,6 +18,7 @@ const approved = new Set([
   "nativeDemoState.test.mjs",
   "programReplay.test.mjs",
   "test/demo-resume.mjs",
+  "test/note-open.mjs",
   "test/verify.mjs",
   "test/flow.mjs",
   "test/desktop.mjs",
