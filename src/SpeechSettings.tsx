@@ -4,6 +4,7 @@ import {call, native} from "./model";
 import {getSpeech, type SpeechProfile} from "./Dictation";
 import {PracticeExample, PracticeSwitch} from "./English";
 import {MossSettings} from "./MossSettings";
+import {uploadSeconds} from "./voiceVad";
 
 const defaultUrl = "https://api.openai.com/v1/audio/transcriptions";
 const defaultModel = "gpt-transcribe";
@@ -48,7 +49,7 @@ export function SpeechSettings() {
     <PracticeExample/>
     <div className="voice-line"><strong>单次语音输入</strong><span>{!native?"仅桌面版":current?"转写 API":current===null?"本机千问":"待检查"}</span></div>
     {current&&<small className="voice-host">{current.endpoint} · {current.model}</small>}
-    <p>输入框旁的麦克风一次录 15 秒。用 API 时，每次确认才会把本段录音交给指定服务。实时陪伴的连续听写始终在本机进行。</p>
+    <p>点输入框旁的麦克风开始，点「说完了」结束。本机千问会分段听写，停顿时可以继续想。使用 API 时每次最多录 {uploadSeconds/60} 分钟，确认后才发送整段录音。实时陪伴的连续听写始终在本机进行。</p>
     {native&&<div className="en-options">
       <button type="button" disabled={busy} onClick={()=>{showApi(!api);enter("");report("");}}>
         {api?"取消编辑":current?"修改转写 API":"配置转写 API"}</button>

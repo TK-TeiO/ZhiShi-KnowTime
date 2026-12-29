@@ -10,6 +10,50 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {englishQuestion,readCoaching,insertSpeech} from "./src/englishPractice.ts";
 import {PracticeAudio} from "./src/mossAudio.ts";
+import {DictationAudio,uploadSeconds} from "./src/voiceVad.ts";
+
+test("本机听写跨越多次短段上限，不丢边界采样，按停止保留末尾",()=>{
+  const parts=[];
+  const audio=new DictationAudio(48000,part=>parts.push(part));
+  const data=new Float32Array(48000*32).fill(.25);
+  data.fill(-.25,48000*15);
+  for(let start=0;start<data.length;start+=2048)
+    assert.equal(audio.feed(data.subarray(start,start+2048)).full,false);
+  assert.equal(parts.length,2);
+  assert.equal(audio.finish(),undefined);
+  assert.deepEqual(parts.map(p=>p.length),[248000,248000,40000]);
+  assert.equal(parts[0].at(-4801),8192);
+  assert.equal(parts[1][3200],-8192);
+});
+
+test("本机停顿只分段，安静时不提交空音频，继续说话仍能收尾",()=>{
+  const parts=[];
+  const audio=new DictationAudio(16000,p=>parts.push(p));
+  const second=new Float32Array(16000).fill(.1);
+  audio.feed(new Float32Array(16000*7));
+  assert.equal(parts.length,0);
+  for(let i=0;i<8;i++)audio.feed(second);
+  assert.equal(audio.feed(new Float32Array(6400)).full,false);
+  assert.equal(parts.length,1);
+  audio.feed(second);
+  audio.finish();
+  assert.deepEqual(parts.map(p=>p.length),[142400,24000]);
+});
+
+test("转写 API 录满五分钟才停止，整段只补一次静音",()=>{
+  const audio=new DictationAudio(16000);
+  const second=new Float32Array(16000).fill(.125);
+  for(let i=0;i<uploadSeconds-1;i++)assert.equal(audio.feed(second).full,false);
+  assert.equal(audio.feed(new Float32Array(17000).fill(.125)).full,true);
+  const pcm=audio.finish();
+  assert.equal(pcm.length,300*16000+8000);
+  assert.equal(pcm[3200+15*16000],4096);
+  assert.equal(pcm.at(-4801),4096);
+  assert.equal(pcm.at(-4800),0);
+  const silent=new DictationAudio(16000);
+  silent.feed(new Float32Array(32000));
+  assert.equal(silent.finish(),undefined);
+});
 
 test("MOSS 正常速度和慢读合用一次合成，单词独立，换声音后不串音",async()=>{
   const cache=new PracticeAudio();

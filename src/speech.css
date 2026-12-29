@@ -1,4 +1,4 @@
-.voice-trigger.file, .en-switch, .en-options, .voice-actions, .voice-line, .en-label, .en-audio {
+.voice-trigger.file, .en-switch, .en-options, .voice-line, .en-label, .en-audio {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -35,23 +35,58 @@
 .en-options, .en-audio { flex-wrap: wrap; }
 .voice-line { justify-content: space-between; }
 .voice-line strong { flex: 1; font-size: 15px; }
-.voice-line meter { flex: 1; height: 16px; accent-color: var(--green); }
 .voice-line span { font-variant-numeric: tabular-nums; color: var(--muted); }
-.voice-actions { justify-content: flex-end; margin-top: 20px; }
-dialog.voice-dialog {
-  width: min(400px,92vw);
-  margin: auto;
-  padding: 20px 22px;
-  border-radius: 18px;
-  color: var(--ink);
-  background: var(--surface, white);
-  border: 1px solid var(--edge);
-  box-shadow: 0 18px 65px #0e242a38;
-  text-align: left;
+.voice-bar, .voice-bar [role="status"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+  font-size: 13px;
 }
-dialog.voice-dialog::backdrop { background: #0e242a56; }
-.voice-dialog p, .speech-settings p { color: var(--muted); line-height: 1.7; margin: 12px 0; }
-.voice-dialog textarea { width: 100%; }
+.voice-bar {
+  padding: 2px 4px 2px 9px;
+  max-width: 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  border-radius: 10px;
+  background: var(--mint);
+}
+.voice-bar.voice-record { padding-left: 2px; }
+.voice-bar time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.voice-bar meter { width: 36px; height: 12px; accent-color: var(--green); }
+.voice-bar .voice-finish, .voice-bar .voice-cancel {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  font-size: 13px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: var(--green);
+  color: var(--on-accent, white);
+}
+.voice-bar .voice-cancel { background: transparent; color: var(--muted); padding: 5px; min-width: 28px; }
+.voice-bar .voice-cancel:hover { background: var(--surface, white); color: var(--ink); }
+.voice-bar.voice-error, .voice-bar.voice-confirm {
+  flex-basis: 100%; padding: 7px 10px; overflow-wrap: anywhere; background: var(--soft);
+}
+.voice-bar .voice-result {
+  flex-basis: 100%; max-height: 6em; overflow: auto; user-select: text;
+  white-space: pre-wrap; color: var(--ink); line-height: 1.5;
+}
+.teach-actions:has(.voice-bar), .zb-scope:has(.voice-bar), .chat-bottom .composer .row:has(.voice-bar) { flex-wrap: wrap; }
+.chat-bottom .composer .row:has(.voice-bar) { column-gap: 4px; }
+.composer .voice-bar ~ .chat-send { margin-left: auto; }
+@container chat (max-width: 900px) {
+  .composer .voice-bar ~ .file:not(.zb-ask) span { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .voice-bar [role="status"] svg { animation: voice-turn 1.1s linear infinite; }
+}
+@keyframes voice-turn { to { transform: rotate(360deg); } }
+.speech-settings p { color: var(--muted); line-height: 1.7; margin: 12px 0; }
 .voice-host { display: block; overflow-wrap: anywhere; color: var(--green); }
 .speech-settings .voice-line { border-top: 1px solid var(--edge); margin-top: 20px; padding-top: 16px; }
 .speech-settings fieldset.speech-config {
@@ -63,7 +98,7 @@ dialog.voice-dialog::backdrop { background: #0e242a56; }
 }
 .speech-settings .speech-config label input { width: 100%; }
 .speech-config .primary { justify-self: start; }
-.speech-settings [role="alert"], .voice-dialog [role="alert"], .en-card [role="alert"] { color: #bf5036; }
+.speech-settings [role="alert"], .voice-bar [role="alert"], .en-card [role="alert"] { color: #bf5036; }
 .en-example summary { cursor: pointer; color: var(--green); font-weight: 600; }
 .en-card {
   display: grid;

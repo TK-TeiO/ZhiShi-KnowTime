@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {setTimeout as delay} from "node:timers/promises";
 import {blank,date} from "../src/model.ts";
 import {demoBook} from "../src/teaching.ts";
+import {checkDictation} from "./dictation.mjs";
 const question="408 页面置换对照。3 个页框，访问 1、2、3、1、4，逐步演示 FIFO 和 LRU。";
 export const followupAnswer="4 个页框时，第 5 步有空位，无需淘汰。两种算法的缺页率均为 $4/5$。";
 export const exampleAnswer=[
@@ -664,6 +665,9 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await mic.waitFor();
     assert.ok(await practice.isChecked());
     if(native){
+      await checkDictation(page,snap);
+      assert.equal(mock.requests.length,count);
+      assert.equal(mock.clips,0);
       await button(page,"设置").click();
       await button(page,"桌宠与语音").click();
       const section=page.locator(".speech-settings");
@@ -693,19 +697,22 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       await field.fill("Why does xxx?");
       await field.evaluate(el=>el.setSelectionRange(9,12));
       await mic.click();
-      const recording=page.locator("dialog.voice-dialog");
-      await recording.getByText("请说话",{exact:true}).waitFor();
+      const recording=page.locator(".composer .voice-bar");
+      await button(recording,"说完了").waitFor();
       await button(recording,"取消").click();
       assert.equal(await page.evaluate(()=>window.testTrack.readyState),"ended");
       assert.equal(await field.inputValue(),"Why does xxx?");
       assert.equal(mock.clips,0);
       await field.evaluate(el=>el.setSelectionRange(9,12));
       await mic.click();
-      await recording.getByText("请说话",{exact:true}).waitFor();
-      await page.waitForFunction(()=>document.querySelector(".voice-dialog meter")?.value>0);
+      await page.waitForFunction(()=>document.querySelector(".voice-bar meter")?.value>0);
       await delay(300);
+      await button(recording,"说完了").click();
+      await button(recording,"发送录音转写").waitFor();
+      assert.equal(mock.clips,0);
+      assert.equal(await page.evaluate(()=>window.testTrack.readyState),"ended");
       await snap(page,"模拟音频 · 只可向确认的转写地址发送");
-      await button(recording,"停止并发送录音转写").click();
+      await button(recording,"发送录音转写").click();
       await recording.waitFor({state:"detached"});
       assert.equal(mock.clips,1);
       assert.equal(await field.inputValue(),"Why does the moon looks diffrent?");

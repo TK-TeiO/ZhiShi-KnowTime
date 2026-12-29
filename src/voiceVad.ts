@@ -67,7 +67,8 @@ export class Utterance {
   }
 }
 
-export function downsample(chunks: Float32Array[], count: number, rate: number) {
+const lead = 3200, padding = lead + 4800;
+export function downsample(chunks: Float32Array[], count: number, rate: number, pad = true) {
   const data = new Float32Array(count);
   let offset = 0;
   for (const chunk of chunks) {
@@ -77,15 +78,84 @@ export function downsample(chunks: Float32Array[], count: number, rate: number) 
   const scale = rate / 16000,
     size = Math.floor(count / scale);
   // 首尾补短静音，减少短句在识别起点和终点的截断。
-  const pcm = new Int16Array(size + 8000);
+  const pcm = new Int16Array(size + (pad ? padding : 0));
+  const startAt = pad ? lead : 0;
   for (let i = 0; i < size; i++) {
     const start = Math.floor(i * scale),
       end = Math.max(start + 1, Math.floor((i + 1) * scale));
     let sum = 0;
     for (let j = start; j < end; j++) sum += data[j];
-    pcm[i + 3200] = Math.round(
+    pcm[i + startAt] = Math.round(
       Math.max(-1, Math.min(1, sum / (end - start))) * 32767,
     );
   }
   return pcm;
+}
+
+export const uploadSeconds = 5 * 60;
+
+// Keep the local recognizer's short input bound independent of the microphone session.
+// A pause only ends a part. No chunk is sent to an external service here.
+export class DictationAudio {
+  private rate: number;
+  private local?: (pcm: Int16Array) => void;
+  private chunks: Float32Array[] = [];
+  private count = 0;
+  private elapsed = 0;
+  private quiet = 0;
+  private voiced = false;
+  private parts: Int16Array[] = [];
+
+  constructor(rate: number, local?: (pcm: Int16Array) => void) {
+    this.rate = rate;
+    this.local = local;
+  }
+  feed(input: Float32Array) {
+    const rate = this.rate;
+    let level = 0;
+    let pos = 0;
+    while (pos < input.length) {
+      const left = this.local ? Infinity : uploadSeconds * rate - this.elapsed;
+      if (left <= 0) break;
+      const piece = input.subarray(pos, pos + Math.min(left, 15 * rate - this.count));
+      pos += piece.length;
+      let power = 0;
+      for (const value of piece) power += value * value;
+      level = Math.sqrt(power / piece.length);
+      this.voiced ||= level > .001;
+      this.quiet = level < .004 ? this.quiet + piece.length : 0;
+      this.chunks.push(piece);
+      this.count += piece.length;
+      this.elapsed += piece.length;
+      // Near the hard boundary even a brief gap is better than splitting a word.
+      const pause = this.count >= 12 * rate ? .08 : .32;
+      if (this.count >= 15 * rate || (this.local && this.count >= 7 * rate && this.quiet >= pause * rate))
+        this.flush();
+    }
+    return { time: this.elapsed / rate, level: Math.min(1, level * 12),
+      full: !this.local && this.elapsed >= uploadSeconds * rate };
+  }
+  private flush() {
+    if (!this.count) return;
+    if (!this.local) {
+      // Keep only PCM16 between parts. Add the lead-in and tail once for the whole WAV.
+      this.parts.push(downsample(this.chunks, this.count, this.rate, false));
+    } else if (this.voiced && (this.elapsed > this.count || this.count > this.rate * .18)) {
+      this.local(downsample(this.chunks, this.count, this.rate));
+    }
+    this.chunks = [];
+    this.count = this.quiet = 0;
+    if (this.local) this.voiced = false;
+  }
+  finish() {
+    this.flush();
+    if (this.local || !this.voiced || this.elapsed <= this.rate * .18) return;
+    const pcm = new Int16Array(this.parts.reduce((size, part) => size + part.length, padding));
+    let offset = lead;
+    for (const part of this.parts) {
+      pcm.set(part, offset);
+      offset += part.length;
+    }
+    return pcm;
+  }
 }
