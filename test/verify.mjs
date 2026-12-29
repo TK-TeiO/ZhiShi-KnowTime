@@ -8,7 +8,7 @@ import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
-import {fixture,exercise,exampleAnswer} from "./flow.mjs";
+import {fixture,exercise,exampleAnswer,followupAnswer} from "./flow.mjs";
 import {desktop} from "./desktop.mjs";
 import {encodeNote,decodeNote} from "../src/noteFormat.ts";
 
@@ -111,7 +111,7 @@ async function rust(){
 
 // The endpoint only accepts the invented model name and never uses a real credential.
 async function modelServer(){
-  const state={requests:[],mode:"ok"};
+  const state={requests:[],mode:"ok",attachments:0};
   const server=createServer(async(req,res)=>{
     const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
     if(req.method==="OPTIONS"){res.writeHead(204,headers);res.end();return}
@@ -123,16 +123,22 @@ async function modelServer(){
       if(body.model!=="fixture")throw Error();
       const contentParts=body.messages[0].content;
       const prompt=typeof contentParts==="string"?contentParts:contentParts[0].text;
-      if(Array.isArray(contentParts))state.attachment=contentParts[1]?.image_url?.url;
+      if(Array.isArray(contentParts)){
+        state.attachment=contentParts[1]?.image_url?.url;
+        if(state.attachment)state.attachments++;
+      }
       state.requests.push(prompt);
-      const qa=prompt.includes("408 页面置换对照");
+      if(state.mode==="reject"){res.writeHead(400,headers);res.end("模拟问答失败");return}
+      const source=prompt.includes("本次是查阅笔记");
+      const follow=prompt.includes("多一个页框会怎样");
+      const qa=source||follow||prompt.includes("408 页面置换对照");
       const data=qa?{本轮:[]}:JSON.parse(prompt.split("\n").at(-1));
       const count=data.本轮.filter(t=>t.role==="我").length;
       const variant=prompt.includes("改变条件的新题");
       const result=count===0?"继续":variant?"独立正确":count===1?"继续":"讲清";
       const reply=variant?(count?"核对通过，淘汰 1 和 3。":"访问 1、2、3、1、2、4 时两种算法各淘汰谁？"):
         count===0?"我把 FIFO 和 LRU 弄混了。命中时怎么排？":count===1?"两条队列都挪吗？":"第四次访问后 FIFO 仍是 1、2、3，LRU 为 2、3、1。";
-      const content=qa?exampleAnswer:state.mode==="invalid"?"{}":JSON.stringify({reply,result,reason:"命中后只更新 LRU。",hint:false});
+      const content=source?"第 5 步无需淘汰【1】。":follow?followupAnswer:qa?exampleAnswer:state.mode==="invalid"?"{}":JSON.stringify({reply,result,reason:"命中后只更新 LRU。",hint:false});
       if(state.mode==="delay")await new Promise(r=>setTimeout(r,1200));
       const chunk=JSON.stringify({choices:[{delta:{content}}]});
       res.writeHead(200,{...headers,"Content-Type":"text/event-stream"});
