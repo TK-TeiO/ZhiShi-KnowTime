@@ -22,7 +22,7 @@ pub fn apply_effort(body: &mut Value, scope: &str, effort: Option<&str>) -> R<()
     match effort {
         None => {}
         Some("off") => body["thinking"] = serde_json::json!({"type":"disabled"}),
-        Some(level @ ("low" | "high")) => {
+        Some(level @ ("low" | "high" | "max")) => {
             body["thinking"] = serde_json::json!({"type":"enabled"});
             body["reasoning_effort"] = Value::from(level);
         }
@@ -199,7 +199,7 @@ mod tests {
         apply_effort(&mut body, "chat", Some("off")).unwrap();
         assert_eq!(body["thinking"]["type"], "disabled");
         assert!(body.get("reasoning_effort").is_none());
-        for level in ["low", "high"] {
+        for level in ["low", "high", "max"] {
             let mut body = original.clone();
             apply_effort(&mut body, "chat", Some(level)).unwrap();
             assert_eq!(body["thinking"]["type"], "enabled");

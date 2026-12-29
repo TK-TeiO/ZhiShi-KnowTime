@@ -2,6 +2,7 @@ import type { Data, Entry, Item, Log } from "./model";
 import { loadChats, type Thread, type Folder, type Message } from "./conversations.ts";
 import { readBook, type PetBook, type Memory } from "./petMemory.ts";
 import { defaultService } from "./serviceConfig.ts";
+import { cleanChatCodex } from "./chatReasoning.ts";
 import { emptyTraits, initialTraits, readTraits, type Traits } from "./traits.ts";
 import { decodeSync, encodeSync, type Target } from "./noteSync.ts";
 import type { Slot } from "./schedule";
@@ -102,8 +103,9 @@ function safeThread(t:Thread):Thread {
   const {id,title,messages,updated,folder,pinned,archived,bookmarks}=t;
   check(typeof title==="string"&&Array.isArray(messages)&&integer(updated)&&(!folder||validId(folder))
     && (!bookmarks||(Array.isArray(bookmarks)&&bookmarks.every(integer))));
-  const deepseekEffort=t.deepseekEffort==="low"||t.deepseekEffort==="high"?t.deepseekEffort:undefined;
-  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,...choice(t)};
+  const deepseekEffort=t.deepseekEffort==="low"||t.deepseekEffort==="high"||t.deepseekEffort==="max"?t.deepseekEffort:undefined;
+  const chatCodex=cleanChatCodex(t.chatCodex);
+  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,chatCodex,...choice(t)};
 }
 function pref(name:string,value:unknown) {
   switch(name){

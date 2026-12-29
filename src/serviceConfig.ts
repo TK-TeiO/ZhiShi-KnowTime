@@ -6,7 +6,7 @@ export type PetModel = { id: string; efforts: string[] };
 export type PetCodex = { model: string; effort: string };
 export const effortNames: Record<string, string> = {
   minimal: "最低", low: "低", medium: "中", high: "高",
-  xhigh: "很高", max: "最大", ultra: "超高",
+  xhigh: "很高", max: "最大", ultra: "超高", persistent: "持续", none: "无",
 };
 
 export function petChoice(models: PetModel[], saved?: PetCodex): PetCodex {

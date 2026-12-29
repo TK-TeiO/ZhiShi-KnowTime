@@ -8,11 +8,12 @@ import {chromium} from "playwright-core";
 
 // Only the disposable copy receives a debugging port. Never attach to an existing window,
 // a fixed port, a normal browser, or a user's learning library.
-export async function desktop(exe, data, run) {
+export async function desktop(exe, data, run, { offlineCatalog } = {}) {
   const {DatabaseSync}=await import("node:sqlite");
   const root=await mkdtemp(join(tmpdir(),"zhishi-ui-"));
   const copy=join(root,"zhishi-ui-test.exe");
   const library=join(root,"知时数据"), dbFile=join(library,"zhishi.sqlite3");
+  const env={...process.env};
   let child,browser;
   const close=async()=>{
     if(browser)await browser.close().catch(()=>{});
@@ -29,7 +30,7 @@ export async function desktop(exe, data, run) {
     const profile=await mkdtemp(join(root,"profile-"));
     child=spawn(copy,["--test-window"],{
       cwd:root,windowsHide:true,stdio:"ignore",
-      env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,
+      env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"}
     });
     await once(child,"spawn");
@@ -50,6 +51,14 @@ export async function desktop(exe, data, run) {
     throw Error("隔离 WebView2 未在限时内就绪");
   };
   try{
+    if(offlineCatalog){
+      // Confine the simulated catalog to this disposable child. Do not start the user's CLI.
+      for(const k of Object.keys(env))if(k.toLowerCase()==="path")delete env[k];
+      env.PATH=join(process.env.SystemRoot,"System32");
+      env.CODEX_HOME=join(root,"fixture-catalog");
+      await mkdir(env.CODEX_HOME);
+      await writeFile(join(env.CODEX_HOME,"models_cache.json"),JSON.stringify(offlineCatalog));
+    }
     await copyFile(exe,copy);
     await mkdir(library);
     await writeFile(join(library,"storage.path"),".");

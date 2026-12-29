@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod brand;
+mod chat_models;
 mod chat_stream;
 mod coach;
 mod codex_reply;
@@ -155,6 +156,7 @@ async fn test_codex(pet_codex: Option<Value>) -> R<()> {
         "",
         codex_reply::Request::short(),
         pet_codex,
+        None,
     )
     .await?;
     if reply.trim().is_empty() {
@@ -177,6 +179,7 @@ async fn ask(
     webview: tauri::Webview,
     progress: Option<tauri::ipc::JavaScriptChannelId>,
     pet_codex: Option<Value>,
+    chat_codex: Option<Value>,
     deepseek_effort: Option<String>,
     scope: String,
     provider: String,
@@ -216,8 +219,12 @@ async fn ask(
         _ => codex_reply::Request::short(),
     };
     if provider == "codex" {
+        let mut selected = None;
         if let Some(notify) = send {
             let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
+            if let Some(choice) = chat_codex {
+                selected = Some(request.setup(chat_models::Choice::resolve(choice)).await??);
+            }
             let dir = tempfile::Builder::new()
                 .prefix("zhishi-qa-")
                 .tempdir()
@@ -226,12 +233,12 @@ async fn ask(
                 .setup(codex_stream::Server::connect(&exe, dir.path()))
                 .await?
             {
-                return request.api(server.answer(prompt, &image, notify)).await;
+                return request.api(server.answer(prompt, &image, notify, selected)).await;
             }
             notify(json!("compatibility"));
         }
         let choice = if scope == "pet" { pet_codex } else { None };
-        return run_codex(prompt, &image, request, choice).await;
+        return run_codex(prompt, &image, request, choice, selected).await;
     }
     request
         .api(ask_api(
@@ -323,6 +330,7 @@ async fn run_codex(
     image: &str,
     request: codex_reply::Request,
     choice: Option<Value>,
+    selected: Option<chat_models::Choice>,
 ) -> R<String> {
     let exe = find_codex().ok_or("未找到 Codex CLI，请安装并登录，或在设置里选择 API。")?;
     let dir = tempfile::Builder::new()
@@ -350,7 +358,11 @@ async fn run_codex(
             "-o",
         ])
         .arg(&out);
-    pet_codex::configure(&mut cmd, choice)?;
+    if let Some(selected) = selected {
+        selected.apply_exec(&mut cmd);
+    } else {
+        pet_codex::configure(&mut cmd, choice)?;
+    }
     if !image.is_empty() {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(&image[22..])
@@ -578,6 +590,7 @@ fn main() {
             voice_input,
             codex_status,
             test_codex,
+            chat_models::chat_codex_models,
             pet_codex::pet_models,
             deepseek::deepseek_status,
             deepseek::verify_deepseek,

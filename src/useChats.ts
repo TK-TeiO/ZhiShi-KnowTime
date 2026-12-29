@@ -23,11 +23,11 @@ import {
 } from "./serviceConfig";
 import { Channel } from "@tauri-apps/api/core";
 import { call, native, type Data } from "./model";
+import { chatReasoning } from "./chatReasoning";
 import {
   activeChat,
   addChat,
   buildPrompt,
-  chatEffort,
   contextTurns,
   forkChat,
   newThread,
@@ -260,6 +260,7 @@ export function useChats(
         !t.messages.length &&
         !t.provider &&
         !t.deepseekEffort &&
+        !t.chatCodex &&
         !drafts[t.id]?.skipThinking &&
         t.apiModel === undefined &&
         t.folder === folder &&
@@ -424,10 +425,8 @@ export function useChats(
     const messages = [...before, question];
     const requestService = options && "summary" in options && options.service ? options.service : service;
     const route = serviceArgs("chat", requestService, token);
-    const effort = requestService.provider === "deepseek" && !summary && !createDraft
-      ? chatEffort(current.deepseekEffort, draft.skipThinking) : undefined;
-    const serviceLabel = serviceName(requestService.provider, requestService)
-      + (effort ? " · " + effort.label : "");
+    const reasoning = chatReasoning(requestService.provider, current, draft.skipThinking, !!summary || createDraft);
+    const serviceLabel = serviceName(requestService.provider, requestService) + reasoning.suffix;
     let firstTextMs: number | undefined;
     const buffer = replyBuffer(plan.knowledgeMarker, () => {
       firstTextMs ??= Math.max(0, Date.now() - question.at!);
@@ -471,7 +470,7 @@ export function useChats(
       if (createDraft) await call<boolean>("chat_note_draft", {});
       let reply = await call<string>("ask", {
         ...route,
-        ...(effort ? { deepseekEffort: effort.deepseekEffort } : {}),
+        ...reasoning.args,
         ...(progress ? { progress } : { signal: controller?.signal, receive }),
         prompt: createDraft ? draftPrompt(question.text) : plan.prompt,
         image: outgoing.image,

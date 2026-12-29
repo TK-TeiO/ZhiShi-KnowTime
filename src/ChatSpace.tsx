@@ -1,6 +1,5 @@
 import { syncIntent } from "./libraryTransfer";
 import {
-  useId,
   useState,
   useMemo,
   useSyncExternalStore,
@@ -44,7 +43,8 @@ import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
 import { SaveChatNote } from "./SaveChatNote";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
-import { buildPrompt, chatEffort, type AnswerMode } from "./conversations";
+import { buildPrompt, type AnswerMode } from "./conversations";
+import { ChatThinking } from "./ChatThinking";
 import { revealMatch, useChatFind } from "./chatFind";
 import type { Chats, Pending } from "./useChats";
 import { brief, clock, date } from "./model";
@@ -61,36 +61,6 @@ const stageLabels = {
   reconnecting: "正在重新连接",
   finishing: "正在接收完整回答",
 };
-const effortOptions = [
-  ["low", "低强度思考", "适合日常问答和演示，当前对话会记住选择"],
-  ["high", "高强度思考", "适合复杂计算和推导，当前对话会记住选择"],
-  ["off", "本次不思考", "只影响这一问，回答成功后恢复此前的强度"],
-] as const;
-
-function ThinkingSwitch({chats, typing}: {chats: Chats; typing: () => boolean}) {
-  const name = useId();
-  const { current, draft, edit } = chats;
-  const selected = chatEffort(current.deepseekEffort, draft.skipThinking).deepseekEffort;
-  return (
-    <div className="chat-effort" role="radiogroup" aria-label="DeepSeek 思考强度">
-      {effortOptions.map(([value, label, hint]) => (
-        <label key={value} title={hint}>
-          <input type="radio" name={name} value={value} checked={selected === value}
-            onMouseDown={event => {
-              // 切换档位时保留输入框的光标和选区，键盘导航仍按原生单选组处理。
-              if (event.button === 0 && typing()) event.preventDefault();
-            }}
-            onChange={() => {
-              edit({skipThinking: value === "off"});
-              if (value !== "off") chats.changeThread(current.id, {deepseekEffort: value});
-            }}
-          />
-          <span><Check aria-hidden="true" />{label}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
 function ReplyTiming({first, total}: {first?: number; total: number}) {
   if (!Number.isFinite(total) || total < 0 || total > 900000) return null;
   const seconds = (ms: number) => ms < 100 ? "<0.1" : (ms / 1000).toFixed(1);
@@ -277,7 +247,6 @@ export function ChatSpace({
     }),
     [chats.turns, q, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms],
   );
-  const deepseek = chats.service.provider === "deepseek";
   const canChooseSource = includeHistory && !plan.action && chats.turns.some(t => t.compact);
   const omitted = messages.length - plan.count;
   const noNoteContext =
@@ -864,7 +833,7 @@ export function ChatSpace({
                 </div>
               )}
               {!waiting && <div className="chat-options" role="group" aria-label="本轮回答选项">
-                {deepseek && <ThinkingSwitch chats={chats} typing={() => document.activeElement === input.current} />}
+                <ChatThinking chats={chats} input={input} />
                 {!plan.action && !noteRequest(q) && !syncAction &&
                   <select aria-label="本次回答形式" title="只影响这一问，实际效果取决于模型"
                     value={draft.answerMode} onChange={e=>edit({answerMode:e.target.value as AnswerMode})}>
@@ -878,9 +847,6 @@ export function ChatSpace({
                 </label>}
                 {canChooseSource && plan.savedBytes>0 &&
                   <small>少发 {(plan.savedBytes/1024).toFixed(1)} KB</small>}
-                {deepseek && draft.skipThinking && <strong role="status">
-                  计算更容易出错，答完恢复{chatEffort(current.deepseekEffort).label}思考
-                </strong>}
               </div>}
               <div className="composer">
                 {(image || addingImage) && (

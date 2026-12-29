@@ -3415,6 +3415,28 @@ test("三栏及问答布局可离线往返，不信任导入文件指定的本�
 
 import { previewText, replyBuffer, readBrowserChat } from "./src/replyStream.ts";
 import { chatEffort } from "./src/conversations.ts";
+import { chatReasoning, chooseCodex, cleanChatCodex } from "./src/chatReasoning.ts";
+
+test("推理档位按所选模型提供，CLI 默认不会强塞档位",()=>{
+  const a={id:"math",efforts:["low","medium","xhigh"],suggested:"medium"};
+  assert.deepEqual(chooseCodex(a,"max"),{model:"math",effort:"medium"});
+  assert.equal(chooseCodex(a,"xhigh").effort,"xhigh");
+  assert.equal(chooseCodex({id:"basic",efforts:[]}).effort,"");
+  assert.deepEqual(chatReasoning("codex",{},false,false).args,{});
+  assert.equal(cleanChatCodex({model:"--help",effort:"low"}),undefined);
+  assert.equal(cleanChatCodex({model:"math",effort:"high\nother=value"}),undefined);
+  assert.deepEqual(cleanChatCodex({...chooseCodex(a),key:"ignored"}),chooseCodex(a));
+});
+
+test("同一会话切换服务不串档，分支继承，独立请求不沿用当前问答档位",()=>{
+  const chatCodex={model:"math",effort:"xhigh"};
+  const branch=forkChat({title:"示例",messages:[],chatCodex,deepseekEffort:"max"},0);
+  assert.deepEqual(chatReasoning("codex",branch,true,false).args,{chatCodex});
+  assert.deepEqual(chatReasoning("deepseek",branch,false,false).args,{deepseekEffort:"max"});
+  assert.deepEqual(chatReasoning("deepseek",branch,true,false).args,{deepseekEffort:"off"});
+  assert.deepEqual(chatReasoning("api",branch,true,false).args,{});
+  for(const provider of ["codex","deepseek"])assert.deepEqual(chatReasoning(provider,branch,false,true).args,{});
+});
 
 test("思考强度受限，关闭只影响当前提问，旧数据默认低强度",()=>{
   assert.equal(chatEffort().deepseekEffort,"low");

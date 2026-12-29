@@ -24,6 +24,7 @@ export function fixture(endpoint){
     Object.assign(d,{provider:"api",model:"fixture",endpoint,newChatMode:"fixed"});
     d.chat={selected:"initial",folders:[],threads:[
       {id:"initial",title:"",messages:[],updated:Date.now()},
+      {id:"reasoning",title:"推理模型示例",provider:"codex",messages:[],updated:Date.now()},
       {
       id:"controls",title:"演示与追问选项",provider:"deepseek",updated:Date.now(),
       messages:[{role:"user",text:"演示如何计数"},{role:"assistant",text:[
@@ -213,6 +214,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(page,"知识问答").click();
     await page.locator('.thread-link[title="演示与追问选项"]').click();
     const group=()=>page.getByRole("radiogroup",{name:"DeepSeek 思考强度"});
+    const thinking=()=>page.getByRole("switch",{name:"深度思考"});
     const effort=name=>group().getByRole("radio",{name,exact:true});
     const source=()=>page.getByLabel("附上演示源码");
     assert.equal(await group().getByRole("radio").count(),3);
@@ -232,19 +234,57 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await page.getByText(/少发 .*KB/).waitFor();
     await source().check();
     assert.equal(await page.getByText(/少发 .*KB/).count(),0);
-    await effort("本次不思考").click();
-    assert.ok(await effort("本次不思考").isChecked());
+    await thinking().click();
+    assert.equal(await thinking().getAttribute("aria-checked"),"false");
+    assert.equal(await group().count(),0);
     await page.getByText(/答完恢复高强度思考/).waitFor();
-    assert.equal(await group().getByRole("radio",{checked:true}).count(),1);
     await snap(page,"临时关闭思考，显示本次结束后的恢复档位");
+    await thinking().click();
+    assert.ok(await effort("高强度思考").isChecked());
+    await effort("最高强度思考").click();
+    await until(read,d=>d.chat.threads.find(t=>t.id==="controls")?.deepseekEffort==="max","最高档未保存");
+    await thinking().click();
+    await page.getByText(/答完恢复最高强度思考/).waitFor();
     await open();
     await button(page,"知识问答").click();
-    assert.ok(await effort("高强度思考").isChecked());
+    assert.ok(await effort("最高强度思考").isChecked());
     assert.equal(await source().isChecked(),false);
     await snap(page,"继续追问时可选择是否带上演示源码");
     await button(page,"新对话").first().click();
     await page.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
     assert.equal(await group().count(),0);
+    assert.equal(await thinking().count(),0);
+    assert.equal(await page.getByLabel("Codex 推理强度").count(),0);
+    assert.equal(mock.requests.length,sends);
+  });
+  if(await page.evaluate(()=>window.isTauri===true))await step("Codex 按本机模型列出推理档位，切换模型和重启后与 DeepSeek 隔离",async()=>{
+    const sends=mock.requests.length;
+    const model=()=>page.getByLabel("Codex 模型",{exact:true});
+    const effort=()=>page.getByLabel("Codex 推理强度",{exact:true});
+    await page.locator('.thread-link[title="推理模型示例"]').click();
+    await model().selectOption("example-math");
+    assert.equal(await model().locator("option").count(),3);
+    assert.equal(await effort().inputValue(),"medium");
+    await effort().selectOption("xhigh");
+    await model().selectOption("example-quick");
+    assert.equal(await effort().inputValue(),"low");
+    assert.equal(await effort().locator("option").count(),1);
+    await model().selectOption("example-math");
+    await effort().selectOption("xhigh");
+    assert.equal(await page.getByRole("switch",{name:"深度思考"}).count(),0);
+    await until(read,d=>d.chat.threads.find(t=>t.id==="reasoning")?.chatCodex?.effort==="xhigh","模型推理档位未保存");
+    await open();
+    await button(page,"知识问答").click();
+    await effort().waitFor();
+    assert.equal(await model().inputValue(),"example-math");
+    assert.equal(await effort().inputValue(),"xhigh");
+    await snap(page,"Codex 独立选择模型和推理强度，使用隔离的模拟清单");
+    await model().selectOption("");
+    assert.equal(await effort().count(),0);
+    await page.locator('.thread-link[title="演示与追问选项"]').click();
+    assert.ok(await page.getByRole("radio",{name:"最高强度思考"}).isChecked());
+    await button(page,"新对话").first().click();
+    await page.locator(".servicePick").filter({hasText:"fixture"}).waitFor();
     assert.equal(mock.requests.length,sends);
   });
   await step("内置问答 · 原题图、公式和演示一起保存，重开后离线播放与重置",async()=>{

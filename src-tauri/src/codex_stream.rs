@@ -1,6 +1,6 @@
 //! One ephemeral, read-only stdio server per question. A fallback to exec is
 //! permitted during negotiation only, before sending any of the user's input.
-use super::{cli_error, Notify, R};
+use super::{chat_models::Choice, cli_error, Notify, R};
 use serde_json::{json, Value};
 use std::{path::Path, process::Stdio, time::Duration};
 use tokio::{
@@ -43,7 +43,7 @@ fn safe_config(c: &Value) -> bool {
 }
 
 impl Server {
-    pub(super) async fn connect(exe: &Path, dir: &Path) -> Option<Self> {
+    fn command(exe: &Path, dir: &Path) -> Command {
         let mut cmd = Command::new(exe);
         cmd.current_dir(dir).args([
             "app-server",
@@ -73,6 +73,10 @@ impl Server {
         ]);
         #[cfg(windows)]
         cmd.creation_flags(0x08000000);
+        cmd
+    }
+    pub(super) async fn connect(exe: &Path, dir: &Path) -> Option<Self> {
+        let mut cmd = Self::command(exe, dir);
         tokio::time::timeout(Duration::from_secs(7), Self::negotiate(&mut cmd))
             .await
             .ok()?
@@ -104,7 +108,7 @@ impl Server {
         Ok((server, config["config"].take()))
     }
 
-    async fn negotiate(cmd: &mut Command) -> R<Self> {
+    async fn prepare(cmd: &mut Command) -> R<(Self, Value)> {
         let (mut server, mut config) = Self::initialize(cmd).await?;
         // Empty TOML tables can merge with configured MCP entries. Disable
         // enabled connectors in this child process only, then verify again.
@@ -134,6 +138,31 @@ impl Server {
         if !safe_config(&config) {
             return Err(LOST.into());
         }
+        Ok((server, config))
+    }
+    // Catalog discovery never opens a thread, sends a prompt or runs tools.
+    pub(super) async fn catalog(exe: &Path, dir: &Path) -> R<Value> {
+        let (mut server, config) = Self::prepare(&mut Self::command(exe, dir)).await?;
+        let mut models = Vec::new();
+        let mut cursor = Value::Null;
+        for page in 0..8 {
+            let mut reply = server
+                .rpc(
+                    3 + page,
+                    "model/list",
+                    json!({"limit":100,"includeHidden":false,"cursor":cursor}),
+                )
+                .await?;
+            models.append(reply["data"].as_array_mut().ok_or(LOST)?);
+            cursor = reply["nextCursor"].take();
+            if cursor.is_null() {
+                break;
+            }
+        }
+        Ok(super::chat_models::from_server(&models, &config))
+    }
+    async fn negotiate(cmd: &mut Command) -> R<Self> {
+        let (mut server, _) = Self::prepare(cmd).await?;
         let params = json!({
             "ephemeral":true, "modelProvider":"openai", "sandbox":"read-only",
             "approvalPolicy":"never","environments":[],
@@ -191,20 +220,24 @@ impl Server {
             }
         }
     }
-    pub(super) async fn answer(mut self, prompt: String, image: &str, send: Notify) -> R<String> {
+    pub(super) async fn answer(
+        mut self,
+        prompt: String,
+        image: &str,
+        send: Notify,
+        choice: Option<Choice>,
+    ) -> R<String> {
         send(json!("waiting"));
         let mut input = vec![json!({"type":"text","text":prompt})];
         if !image.is_empty() {
             input.push(json!({"type":"image","url":image}));
         }
+        let mut params = json!({"threadId":self.thread,"environments":[],"input":input});
+        if let Some(choice) = choice {
+            choice.apply_turn(&mut params);
+        }
         // No automatic resend after this point, even if the transport fails.
-        let started = self
-            .rpc(
-                4,
-                "turn/start",
-                json!({"threadId":self.thread,"environments":[],"input":input}),
-            )
-            .await?;
+        let started = self.rpc(4, "turn/start", params).await?;
         let id = started["turn"]["id"].as_str().ok_or(LOST)?;
         let mut turn = Answer::default();
         loop {

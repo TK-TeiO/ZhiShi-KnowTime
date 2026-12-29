@@ -191,7 +191,14 @@ async function windows(){
   platform="Windows 程序";
   hash=createHash("sha256").update(await readFile(exe)).digest("hex");
   const mock=await modelServer();
-  try{await desktop(exe,fixture(mock.endpoint),(start,read)=>run(start,read,mock))}
+  const offlineCatalog={models:[
+    {slug:"example-math",visibility:"list",default_reasoning_level:"medium",
+      supported_reasoning_levels:[{effort:"medium"},{effort:"xhigh"}]},
+    {slug:"example-quick",visibility:"list",default_reasoning_level:"low",
+      supported_reasoning_levels:[{effort:"low"},{effort:"persistent"}]},
+    {slug:"example-hidden",visibility:"hide"}
+  ]};
+  try{await desktop(exe,fixture(mock.endpoint),(start,read)=>run(start,read,mock),{offlineCatalog})}
   finally{mock.close()}
   if(live)await desktop(exe,fixture(),(start,read)=>run(start,read,null,true));
 }

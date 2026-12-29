@@ -4,9 +4,11 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { readProgram } from "./programFormat.ts";
 
 export type AnswerMode = "auto" | "text" | "demo";
-export type DeepSeekEffort = "low" | "high";
+export type DeepSeekEffort = "low" | "high" | "max";
+export type ChatCodex = { model: string; effort: string };
 export function chatEffort(level?: DeepSeekEffort, skip = false) {
   if (skip) return { deepseekEffort: "off", label: "不思考" };
+  if (level === "max") return { deepseekEffort: "max", label: "最高强度" };
   return level === "high"
     ? { deepseekEffort: "high", label: "高强度" }
     : { deepseekEffort: "low", label: "低强度" };
@@ -41,6 +43,7 @@ export type Thread = {
   provider?: string;
   apiModel?: string;
   deepseekEffort?: DeepSeekEffort;
+  chatCodex?: ChatCodex;
   bookmarks?: number[];
 };
 export type Folder = { id: string; name: string };
@@ -130,6 +133,7 @@ export function forkChat(t: Thread, index: number): Thread {
     provider: t.provider,
     apiModel: t.apiModel,
     deepseekEffort: t.deepseekEffort,
+    chatCodex: t.chatCodex,
     bookmarks: t.bookmarks?.filter((i) => i <= index),
     title: "分支 · " + headline(t).slice(0, 55),
     messages: t.messages.slice(0, index + 1),

@@ -861,6 +861,46 @@ main.chat-main {
   cursor: pointer;
 }
 .chat-options input { margin: 0; }
+.chat-options .deep-thinking,
+.chat-options .codex-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--edge);
+  background: var(--soft);
+  color: var(--muted);
+  height: 34px;
+  padding: 0 10px;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 18px;
+}
+.chat-options .deep-thinking[aria-checked=true] {
+  background: var(--mint);
+  border-color: var(--tint);
+  color: var(--green);
+}
+.deep-thinking svg, .codex-refresh svg { width: 15px; height: 15px; }
+.deep-thinking span {
+  width: 23px;
+  background: currentColor;
+  padding: 2px;
+  border-radius: 12px;
+}
+.deep-thinking span::before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface, white);
+}
+.deep-thinking[aria-checked=true] span::before { margin-left: auto; }
+.chat-options .codex-refresh { width: 29px; height: 29px; padding: 0; }
+.chat-options .codex-refresh:hover { color: var(--green); background: var(--mint); }
+.chat-options .codex-option { max-width: 100%; white-space: nowrap; }
+.chat-options .codex-option select { max-width: 16em; }
 .chat-effort {
   display: inline-flex;
   align-items: stretch;
@@ -908,7 +948,6 @@ main.chat-main {
   font-weight: 600;
 }
 .chat-effort input:checked + span svg { display: block; }
-.chat-effort input[value="off"]:checked + span { background: #985018; color: white; }
 .chat-effort input:focus-visible + span {
   outline: 2px solid var(--green);
   outline-offset: 2px;
