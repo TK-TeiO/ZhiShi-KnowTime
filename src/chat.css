@@ -842,6 +842,26 @@ main.chat-main {
   color: var(--muted);
 }
 .chat-options:empty { display: none; }
+.chat-image-hint {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--mint);
+  color: var(--green);
+  font-size: 13px;
+}
+.chat-image-hint button {
+  background: var(--surface);
+  color: var(--green);
+  font-weight: 600;
+  font-size: inherit;
+  padding: 6px 10px;
+}
 .chat-options select {
   width: auto;
   min-width: 0;

@@ -1,4 +1,4 @@
-import { chatEffort, kimiLevel, type ChatCodex, type Thread } from "./conversations.ts";
+import { chatEffort, kimiLevel, openrouterLevel, type ChatCodex, type Thread } from "./conversations.ts";
 import { effortNames } from "./serviceConfig.ts";
 
 export type CodexModel = { id: string; efforts: string[]; suggested?: string | null };
@@ -25,7 +25,19 @@ export function chooseCodex(model: CodexModel, effort?: string | null): ChatCode
   return { model: model.id, effort: allowed(effort) ?? allowed(model.suggested) ?? model.efforts[0] ?? "" };
 }
 
+export const glmMode = (vision: boolean) => vision ? "glmVisionThinking" : "glmThinking";
+export const routerLabels = { low: "低", high: "高", max: "最高" };
+
 export function chatReasoning(provider: string, thread: Thread, skip: boolean, independent: boolean) {
+  if (!independent && (provider === "glm" || provider === "glm-vision")) {
+    const vision = provider === "glm-vision";
+    const glmThinking = thread[glmMode(vision)] !== false;
+    return { args: { glmThinking }, suffix: !glmThinking ? " · 不思考" : vision ? " · 自动思考" : " · 深度思考" };
+  }
+  if (!independent && provider === "openrouter") {
+    const openrouterEffort = openrouterLevel(thread.openrouterEffort) ?? "max";
+    return { args: { openrouterEffort }, suffix: " · " + routerLabels[openrouterEffort] + "强度" };
+  }
   if (!independent && provider === "kimi") {
     const kimiEffort = kimiLevel(thread.kimiEffort) ?? "low";
     return { args: { kimiEffort }, suffix: " · " + effortNames[kimiEffort] + "强度" };

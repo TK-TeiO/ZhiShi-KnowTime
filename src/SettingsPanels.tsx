@@ -11,19 +11,25 @@ import { call, native } from "./model";
 import { ask } from "./PromptHost";
 import type { ServiceScope } from "./serviceConfig";
 
+const official = {
+  deepseek: { name: "DeepSeek", model: "deepseek-flash", host: "api.deepseek.com" },
+  kimi: { name: "Kimi", model: "kimi-k3.2-flash", host: "api.moonshot.cn" },
+  glm: { name: "智谱", model: "GLM-4.7-Flash / GLM-4.6V-Flash", host: "open.bigmodel.cn" },
+  openrouter: { name: "OpenRouter", model: "z-ai/glm-5.3:free", host: "openrouter.ai" },
+};
+
 export function OfficialSettings({
   provider,
   scope,
   busy,
   onSaved,
 }: {
-  provider: "deepseek" | "kimi";
+  provider: keyof typeof official;
   scope: ServiceScope;
   busy: boolean;
   onSaved: (available: boolean) => void;
 }) {
-  const kimi = provider === "kimi";
-  const name = kimi ? "Kimi" : "DeepSeek";
+  const { name, model, host } = official[provider];
   const [value, setValue] = useState("");
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(native);
@@ -51,6 +57,8 @@ export function OfficialSettings({
       setNotice(
         key
           ? "验证通过，已在此 Windows 账户下加密保存。"
+          : provider === "openrouter" ? "密钥验证通过，已查到免费型号。尚未发送问题。"
+          : provider === "glm" ? "GLM-4.7-Flash 已回答测试，尚未测试看图。"
           : "连接正常，已确认模型可用。",
       );
     } catch (e) {
@@ -67,8 +75,8 @@ export function OfficialSettings({
         icon: LockKeyhole,
         action: "清除密钥",
         danger: true,
-        message:
-          "只移除这一处的密钥。其他配置和学习记录会保留，服务商处的密钥仍然有效。",
+        message: (provider === "glm" ? "两款智谱 Flash 模型都会停用。" : "只移除这一处的密钥。")
+          + "其他配置和学习记录会保留，服务商处的密钥仍然有效。",
       }))
     )
       return;
@@ -91,8 +99,8 @@ export function OfficialSettings({
   return (
     <div className="deepseekPrefs">
       <div className="configLine">
-        <b>{kimi ? "kimi-k3.2-flash" : "deepseek-flash"}</b>
-        <code>{kimi ? "api.moonshot.cn" : "api.deepseek.com"}</code>
+        <b>{model}</b>
+        <code>{host}</code>
         <span className="spacer" />
         <small>
           {saved ? "本机已加密保存" : loading ? "正在检查…" : "尚未保存密钥"}
@@ -150,12 +158,18 @@ export function OfficialSettings({
           </button>
         )}
       </form>
-      <small>
+      {provider === "glm" ? <>
+        <small>智谱两款共用一把密钥，仅用于知识问答。文字题选 4.7，截图题选 4.6V。保存后在问答顶部切换。</small>
+        <small>每次验证会向 4.7 发送「仅回复 OK」，占用一次请求。不会发送你的对话、笔记或图片。</small>
+      </> : provider === "openrouter" ? <>
+        <small>请用 OpenRouter 的密钥。仅用于 GLM-5.3 免费文字问答，限流或不可用时停下，不切换到付费模型。</small>
+        <small>验证只检查密钥和免费型号。提问时，文字会经 OpenRouter 转给模型提供方。</small>
+      </> : <small>
         本密钥仅供{scope === "pet" ? "桌宠" : "知识问答"}
         使用。验证只查询官方模型列表。问答按 {name}
         账户单独计费，密钥不写入学习记录或导出文件。
-      </small>
-      {kimi && <small>在知识问答的模型菜单中选「Kimi · K3.2 Flash」。始终开启思考，默认低档，可在输入框旁调整。</small>}
+      </small>}
+      {provider === "kimi" && <small>在知识问答的模型菜单中选「Kimi · K3.2 Flash」。始终开启思考，默认低档，可在输入框旁调整。</small>}
       <Feedback notice={notice} error={error} />
     </div>
   );

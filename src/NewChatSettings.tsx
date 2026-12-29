@@ -1,5 +1,6 @@
 import { MessageSquarePlus } from "lucide-react";
 import {
+  chatProviders,
   newChatService,
   serviceName,
   type ChatSettings,
@@ -71,9 +72,8 @@ export function NewChatSettings({ config, disabled, patch, showTab }: Props) {
               showTab(provider);
             }}
           >
-            <option value="codex">{serviceName("codex", config)}</option>
-            <option value="deepseek">{serviceName("deepseek", config)}</option>
-            <option value="kimi">{serviceName("kimi", config)}</option>
+            {chatProviders.filter(id => id !== "api").map(id =>
+              <option key={id} value={id}>{serviceName(id, config)}</option>)}
             <option value="api">
               自定义 API{config.model.trim() ? " · " + config.model.trim() : ""}
             </option>

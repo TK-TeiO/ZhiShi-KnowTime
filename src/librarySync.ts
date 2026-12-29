@@ -1,7 +1,7 @@
 import type { Data, Entry, Item, Log } from "./model";
-import { kimiLevel, loadChats, type Thread, type Folder, type Message } from "./conversations.ts";
+import { kimiLevel, openrouterLevel, loadChats, type Thread, type Folder, type Message } from "./conversations.ts";
 import { readBook, type PetBook, type Memory } from "./petMemory.ts";
-import { defaultService } from "./serviceConfig.ts";
+import { chatOnly, chatProviders, defaultService } from "./serviceConfig.ts";
 import { cleanChatCodex } from "./chatReasoning.ts";
 import { emptyTraits, initialTraits, readTraits, type Traits } from "./traits.ts";
 import { decodeSync, encodeSync, type Target } from "./noteSync.ts";
@@ -43,10 +43,10 @@ function keyParts(k:string) {
 }
 // Only portable choices. A sync must never install an endpoint or grant local permissions.
 function provider(v:unknown) {
-  return v==="codex"||v==="deepseek"||v==="kimi"||v==="api"?v:undefined;
+  return chatProviders.find(id=>id===v);
 }
 function petProvider(v:unknown) {
-  return v==="kimi"?undefined:provider(v);
+  return typeof v==="string"&&!chatOnly(v)?provider(v):undefined;
 }
 function model(v:unknown) {
   return typeof v==="string" && /^[a-zA-Z0-9_.:/ -]{1,120}$/.test(v) && !v.includes("://") ? v : undefined;
@@ -110,7 +110,11 @@ function safeThread(t:Thread):Thread {
   const deepseekEffort=t.deepseekEffort==="low"||t.deepseekEffort==="high"||t.deepseekEffort==="max"?t.deepseekEffort:undefined;
   const chatCodex=cleanChatCodex(t.chatCodex);
   const kimiEffort=kimiLevel(t.kimiEffort);
-  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,kimiEffort,chatCodex,...choice(t)};
+  const glmThinking=typeof t.glmThinking==="boolean"?t.glmThinking:undefined;
+  const glmVisionThinking=typeof t.glmVisionThinking==="boolean"?t.glmVisionThinking:undefined;
+  const openrouterEffort=openrouterLevel(t.openrouterEffort);
+  return {id,title,messages:messages.map(cleanMessage),updated,folder,pinned,archived,bookmarks,deepseekEffort,kimiEffort,
+    glmThinking,glmVisionThinking,openrouterEffort,chatCodex,...choice(t)};
 }
 function pref(name:string,value:unknown) {
   switch(name){

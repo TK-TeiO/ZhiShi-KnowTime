@@ -19,6 +19,7 @@ import {
   type ModelChoice,
   serviceArgs,
   serviceName,
+  textOnly,
   threadService,
   type ServiceConfig,
 } from "./serviceConfig";
@@ -265,6 +266,9 @@ export function useChats(
         !t.provider &&
         !t.deepseekEffort &&
         !t.kimiEffort &&
+        t.glmThinking === undefined &&
+        t.glmVisionThinking === undefined &&
+        !t.openrouterEffort &&
         !t.chatCodex &&
         !drafts[t.id]?.skipThinking &&
         t.apiModel === undefined &&
@@ -389,8 +393,10 @@ export function useChats(
     // 独立提炼请求不读取、发送或重置输入框内的草稿、图片和附带资料。
     const outgoing = summary ? { ...empty, q: summary }
       : draft.image && !draft.q.trim() ? { ...draft, q: imageQuestion } : draft;
+    const requestService = options && "summary" in options && options.service ? options.service : service;
     if (
       active.current.has(current.id) ||
+      (outgoing.image && textOnly(requestService.provider)) ||
       draft.imageRequest ||
       !outgoing.q.trim() ||
       !plan.prompt ||
@@ -432,7 +438,6 @@ export function useChats(
     };
     if (outgoing.image) rememberPicture(question, outgoing.image);
     const messages = [...before, question];
-    const requestService = options && "summary" in options && options.service ? options.service : service;
     const route = serviceArgs("chat", requestService, token);
     const reasoning = chatReasoning(requestService.provider, current, draft.skipThinking, !!summary || createDraft);
     const serviceLabel = serviceName(requestService.provider, requestService) + reasoning.suffix;

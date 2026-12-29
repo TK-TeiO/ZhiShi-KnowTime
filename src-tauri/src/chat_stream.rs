@@ -90,9 +90,9 @@ impl Decoder {
         // Signal the phase once without forwarding any private reasoning.
         if !self.thinking
             && self.answer.is_empty()
-            && choice["delta"]["reasoning_content"]
-                .as_str()
-                .is_some_and(|s| !s.is_empty())
+            && ["reasoning_content", "reasoning"].iter().any(|field| {
+                choice["delta"][*field].as_str().is_some_and(|s| !s.is_empty())
+            })
         {
             self.thinking = true;
             send(json!("thinking"));
@@ -163,6 +163,22 @@ mod tests {
             [json!("thinking"), json!({"delta":"你好🌙"}), json!({"delta":"。"})]
         );
     }
+    #[test]
+    fn router_comments_and_reasoning_never_enter_the_answer() {
+        let events = Arc::new(Mutex::new(vec![]));
+        let captured = events.clone();
+        let send: Notify = Arc::new(move |v| captured.lock().unwrap().push(v));
+        let mut d = Decoder::default();
+        d.push(concat!(
+            ": OPENROUTER PROCESSING\n\n",
+            "data: {\"choices\":[{\"delta\":{\"reasoning\":\"private\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"answer\"}}]}\n\n",
+            "data: [DONE]\n\n"
+        ).as_bytes(), &send).unwrap();
+        assert_eq!(d.finish(&send).unwrap(), "answer");
+        assert_eq!(*events.lock().unwrap(), [json!("thinking"), json!({"delta":"answer"})]);
+    }
+
     #[test]
     fn only_commit_complete_successes() {
         let send: Notify = Arc::new(|_| {});

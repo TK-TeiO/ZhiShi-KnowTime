@@ -25,6 +25,12 @@ export function fixture(endpoint){
     d.chat={selected:"initial",folders:[],threads:[
       {id:"initial",title:"",messages:[],updated:Date.now()},
       {id:"reasoning",title:"推理模型示例",provider:"codex",messages:[],updated:Date.now()},
+      {id:"glm",title:"智谱 · 截图提问示例",provider:"glm",updated:Date.now(),
+        messages:[{role:"user",text:"模拟题 · 有三个空页框，怎样比较 FIFO 和 LRU？"},
+          {role:"assistant",text:"示例回答 · 先列出页面访问序列，再检查每次命中后队列有没有变化。"}]},
+      {id:"router",title:"免费 GLM · 文字示例",provider:"openrouter",updated:Date.now(),
+        messages:[{role:"user",text:"模拟题 · 缺页一定需要换出吗？"},
+          {role:"assistant",text:"示例回答 · 有空页框时，可以直接装入，不必换出已有的页面。"}]},
       {id:"kimi",title:"Kimi 思考档位示例",provider:"kimi",updated:Date.now(),
         messages:[{role:"user",text:"模拟题 · 哪种算法会更新访问顺序？"},
           {role:"assistant",text:"示例回答 · LRU 会在命中后调整顺序，FIFO 保持原顺序。"}]},
@@ -743,6 +749,81 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     mock.answer=undefined;
     assert.deepEqual(faults,[]);
   });
+  await step("智谱文字模式拦截截图，手动切换看图后保留问题、截图和各自的开关",async()=>{
+    const sends=mock.requests.length;
+    await button(page,"知识问答").click();
+    await page.locator('.thread-link[title="智谱 · 截图提问示例"]').click();
+    const toggle=page.getByRole("switch",{name:"深度思考"});
+    assert.ok(await toggle.isChecked());
+    await toggle.click();
+    const draft=page.locator(".composer textarea");
+    const question="请根据图里的访问顺序，解释第 5 步两种算法分别换出了哪一页。";
+    await draft.fill(question);
+    const png=await page.evaluate(()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=360;canvas.height=80;
+      const c=canvas.getContext("2d");
+      c.fillStyle="#e4f1e9";c.fillRect(0,0,360,80);
+      c.fillStyle="#133f37";c.font="bold 32px sans-serif";
+      c.fillText("1 → 2 → 3 → 1 → 4",24,50);
+      return canvas.toDataURL();
+    });
+    await page.locator('.composer input[type="file"]').setInputFiles({
+      name:"glm-pages.png",mimeType:"image/png",buffer:Buffer.from(png.split(",")[1],"base64")
+    });
+    const picture=page.locator(".remove-shot img");
+    const original=await picture.getAttribute("src");
+    assert.ok(original);
+    assert.ok(await button(page,"发送").isDisabled());
+    await draft.press("Enter");
+    await snap(page,"智谱文字模型 · 截图未发送，可手动切换看图");
+    await button(page,"切换到 GLM-4.6V-Flash").click();
+    const vision=page.getByRole("switch",{name:"自动思考"});
+    assert.ok(await vision.isChecked());
+    assert.equal(await draft.inputValue(),question);
+    assert.equal(await picture.getAttribute("src"),original);
+    assert.ok(await button(page,"发送").isEnabled());
+    await draft.fill("");
+    assert.ok(await button(page,"发送").isEnabled());
+    await snap(page,"智谱看图 · 仅附题图也可提问，未实际发出");
+    await vision.click();
+    await until(read,d=>d.chat.threads.some(t=>t.id==="glm"&&t.provider==="glm-vision"&&
+      t.glmThinking===false&&t.glmVisionThinking===false&&t.messages.length===2),"看图模型的对话偏好未保存");
+    if(await page.evaluate(()=>window.isTauri===true)){
+      await button(page,"配置问答服务").click();
+      const config=page.getByRole("dialog",{name:"配置问答服务"});
+      const secret=config.getByLabel("智谱 API Key");
+      assert.equal(await secret.getAttribute("type"),"password");
+      await config.getByText(/仅回复 OK/).waitFor();
+      await snap(page,"智谱两款模型共用密钥，验证只发固定测试");
+      await secret.fill("local-only-fixture");
+      await button(config,"OpenRouter").click();
+      assert.equal(await config.getByLabel("OpenRouter API Key").inputValue(),"");
+      await config.getByText("z-ai/glm-5.3:free",{exact:true}).waitFor();
+      await snap(page,"OpenRouter · 免费型号与发送范围");
+      await button(config,"智谱 GLM").click();
+      assert.equal(await secret.inputValue(),"");
+      await button(config,"完成").click();
+    }
+    assert.equal(mock.requests.length,sends);
+    assert.deepEqual(faults,[]);
+  });
+  await step("免费 GLM-5.3 只显示三档，选择不影响智谱、Kimi 或桌宠",async()=>{
+    const sends=mock.requests.length;
+    await page.locator('.thread-link[title="免费 GLM · 文字示例"]').click();
+    const level=page.getByLabel("GLM-5.3 思考强度");
+    assert.equal(await level.inputValue(),"max");
+    assert.deepEqual(await level.locator("option").evaluateAll(items=>items.map(i=>i.value)),["low","high","max"]);
+    await level.selectOption("low");
+    await until(read,d=>d.chat.threads.find(t=>t.id==="router")?.openrouterEffort==="low","免费模型强度未保存");
+    await snap(page,"免费 GLM-5.3 · 调为低强度");
+    await page.locator('.thread-link[title="智谱 · 截图提问示例"]').click();
+    assert.ok(!await page.getByRole("switch",{name:"自动思考"}).isChecked());
+    await page.locator(".remove-shot img").waitFor();
+    await page.locator(".remove-shot").click();
+    assert.equal(mock.requests.length,sends);
+    assert.deepEqual(faults,[]);
+  });
   await step("Kimi 知识问答有独立五档，切换配置不带出密钥",async()=>{
     const sends=mock.requests.length;
     await button(page,"知识问答").click();
@@ -778,6 +859,8 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       await button(section,"Kimi 官方").click();
       assert.equal(await input.inputValue(),"");
       assert.equal(await button(page.locator("#pet-service"),"Kimi 官方").count(),0);
+      assert.equal(await button(page.locator("#pet-service"),"智谱 GLM").count(),0);
+      assert.equal(await button(page.locator("#pet-service"),"OpenRouter").count(),0);
     }
     assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);

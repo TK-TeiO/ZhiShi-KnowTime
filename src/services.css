@@ -56,9 +56,19 @@
   box-shadow: 0 8px 24px #17222e1c;
   min-width: 100%;
   width: max-content;
-  max-width: 256px;
+  max-width: min(304px, 92vw);
+  max-height: 60vh;
+  overflow-y: auto;
   z-index: 4;
 }
+#serviceOptions span { max-width: 27ch; }
+.review .chat-service-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+}
+.review .chat-service-tabs button { padding-inline: 6px; }
+.review .deepseekPrefs > small { display: block; margin-top: 7px; line-height: 1.6; }
 #serviceOptions button {
   display: flex;
   width: 100%;

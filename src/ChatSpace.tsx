@@ -51,6 +51,7 @@ import { SaveChatNote } from "./SaveChatNote";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
 import { buildPrompt, type AnswerMode } from "./conversations";
 import { ChatThinking } from "./ChatThinking";
+import { textOnly } from "./serviceConfig";
 import { revealMatch, useChatFind } from "./chatFind";
 import type { Chats, Pending } from "./useChats";
 import { brief, clock, date } from "./model";
@@ -215,6 +216,7 @@ export function ChatSpace({
   const answering = chats.pending.get(current.id);
   const { q, shareUntil, image, error, includeHistory } = draft;
   const addingImage = !!draft.imageRequest;
+  const textModelWithImage = !!image && textOnly(chats.service.provider);
   const share = !!shareUntil;
   const { messages } = current;
   const page = draft.page;
@@ -437,6 +439,7 @@ export function ChatSpace({
   const [syncReply, showSync] = useState("");
   const syncAction=syncIntent(q);
   function send() {
+    if (textModelWithImage) return;
     if(syncAction&&editable){
       if(draft.externalText||image||share||addingImage){
         showSync("为避免误触，请在空白输入框直接键入「同步一下」，不要附带粘贴内容或附件。");return;
@@ -900,6 +903,15 @@ export function ChatSpace({
                 {canChooseSource && plan.savedBytes>0 &&
                   <small>少发 {(plan.savedBytes/1024).toFixed(1)} KB</small>}
               </div>}
+              {textModelWithImage && !waiting && <div role="status" className="chat-image-hint">
+                <span>当前模型只接收文字。请切换到看图模型或移除截图，草稿会保留。</span>
+                {chats.service.provider === "glm" &&
+                  <button type="button" disabled={!editable} onClick={() => {
+                    edit({ error: "" });
+                    chats.configure({ provider: "glm-vision" });
+                    input.current?.focus();
+                  }}>切换到 GLM-4.6V-Flash</button>}
+              </div>}
               <div className="composer">
                 {(image || addingImage) && (
                   <button
@@ -1040,6 +1052,7 @@ export function ChatSpace({
                       aria-label="发送"
                       disabled={
                         waiting ||
+                        textModelWithImage ||
                         addingImage ||
                         !question.trim() ||
                         (!syncAction && (plan.tooLarge || noNoteContext))

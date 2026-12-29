@@ -185,6 +185,8 @@ async fn ask(
     chat_codex: Option<Value>,
     deepseek_effort: Option<String>,
     kimi_effort: Option<String>,
+    glm_thinking: Option<bool>,
+    openrouter_effort: Option<String>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -244,7 +246,13 @@ async fn ask(
         let choice = if scope == "pet" { pet_codex } else { None };
         return run_codex(prompt, &image, request, choice, selected).await;
     }
-    let effort = if provider == "kimi" { kimi_effort } else { deepseek_effort };
+    let effort = match provider.as_str() {
+        "deepseek" => deepseek_effort,
+        "kimi" => kimi_effort,
+        "glm" | "glm-vision" => glm_thinking.map(|on| if on { "enabled" } else { "disabled" }.to_owned()),
+        "openrouter" => openrouter_effort,
+        _ => None,
+    };
     request
         .api(ask_api(
             scope, provider, endpoint, model, key, prompt, image, send, effort,
@@ -263,76 +271,74 @@ async fn ask_api(
     send: Option<Notify>,
     effort: Option<String>,
 ) -> R<String> {
-    if matches!(provider.as_str(), "api" | "deepseek" | "kimi") {
-        let official = if provider == "api" {
-            None
-        } else {
-            Some(provider_api::Provider::resolve(&provider)?)
-        };
-        // Never use an address supplied by the webview with a stored credential.
-        let (endpoint, model, auth) = if let Some(api) = official {
-            (api.endpoint(), api.model(), api.auth(&scope)?)
-        } else {
-            (
-                endpoint.as_str(),
-                model.as_str(),
-                zeroize::Zeroizing::new(key),
-            )
-        };
-        let url = reqwest::Url::parse(endpoint).map_err(|_| "请检查 API 地址")?;
-        if url.scheme() != "https"
-            && !(url.scheme() == "http"
-                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
-        {
-            return Err("远程 API 请使用 HTTPS".into());
-        }
-        let content = if image.is_empty() {
-            json!(prompt)
-        } else {
-            json!([{"type":"text","text":prompt},{"type":"image_url","image_url":{"url":image}}])
-        };
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(30))
-            .read_timeout(Duration::from_secs(125))
-            .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
-            .build()
-            .map_err(err)?;
-        let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()});
-        if let Some(api) = official {
-            let level = if send.is_some() { effort.as_deref() } else { None };
-            api.apply_effort(&mut body, &scope, level)?;
-        }
-        let mut r = client.post(url).json(&body);
-        if !auth.is_empty() {
-            r = r.bearer_auth(auth.as_str());
-        }
-        if let Some(notify) = &send {
-            notify(json!("waiting"));
-        }
-        let resp = r
-            .send()
-            .await
-            .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
-        if !resp.status().is_success() {
-            if let Some(api) = official {
-                return Err(api.http_error(resp.status().as_u16()));
-            }
-            return Err(format!(
-                "API 返回 {}，请检查地址、密钥与模型。",
-                resp.status()
-            ));
-        }
-        if let Some(notify) = send {
-            return chat_stream::read(resp, notify).await;
-        }
-        let v: Value = resp.json().await.map_err(|_| "无法解析 API 响应")?;
-        return v["choices"][0]["message"]["content"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or("请使用兼容 Chat Completions 的接口".into());
+    let official = if provider == "api" {
+        None
+    } else {
+        Some(provider_api::Provider::resolve(&provider)?)
+    };
+    // Never use an address supplied by the webview with a stored credential.
+    let (endpoint, model, auth) = if let Some(api) = official {
+        api.check_input(!image.is_empty())?;
+        (api.endpoint(), api.model(), api.auth(&scope)?)
+    } else {
+        (
+            endpoint.as_str(),
+            model.as_str(),
+            zeroize::Zeroizing::new(key),
+        )
+    };
+    let url = reqwest::Url::parse(endpoint).map_err(|_| "请检查 API 地址")?;
+    if url.scheme() != "https"
+        && !(url.scheme() == "http"
+            && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+    {
+        return Err("远程 API 请使用 HTTPS".into());
     }
-    Err("未知的问答服务，请重新选择。".into())
+    let content = if image.is_empty() {
+        json!(prompt)
+    } else {
+        json!([{"type":"text","text":prompt},{"type":"image_url","image_url":{"url":image}}])
+    };
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(30))
+        .read_timeout(Duration::from_secs(125))
+        .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
+        .build()
+        .map_err(err)?;
+    let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()});
+    if let Some(api) = official {
+        let level = if send.is_some() { effort.as_deref() } else { None };
+        api.apply_effort(&mut body, &scope, level)?;
+    }
+    let mut r = client.post(url).json(&body);
+    if !auth.is_empty() {
+        r = r.bearer_auth(auth.as_str());
+    }
+    if let Some(notify) = &send {
+        notify(json!("waiting"));
+    }
+    let resp = r
+        .send()
+        .await
+        .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
+    if !resp.status().is_success() {
+        if let Some(api) = official {
+            return Err(api.http_error(resp.status().as_u16()));
+        }
+        return Err(format!(
+            "API 返回 {}，请检查地址、密钥与模型。",
+            resp.status()
+        ));
+    }
+    if let Some(notify) = send {
+        return chat_stream::read(resp, notify).await;
+    }
+    let v: Value = resp.json().await.map_err(|_| "无法解析 API 响应")?;
+    v["choices"][0]["message"]["content"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or("请使用兼容 Chat Completions 的接口".into())
 }
 
 async fn run_codex(

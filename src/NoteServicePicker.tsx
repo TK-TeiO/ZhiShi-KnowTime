@@ -1,6 +1,6 @@
 import {createContext, useContext, useEffect, useState} from "react";
 import {call, native} from "./model";
-import {customReady, defaultService, serviceName, type ServiceConfig} from "./serviceConfig";
+import {chatOnly, customReady, defaultService, serviceName, type ServiceConfig} from "./serviceConfig";
 import {filingKey} from "./collectionAI";
 
 export type NoteProvider="follow"|"codex"|"deepseek"|"api";
@@ -68,7 +68,7 @@ export function useNoteService(initial:NoteProvider="follow"){
     ? "请先在「设置 → AI 问答 → 自定义 API」填写地址、模型和本次密钥。本机接口可免密钥。"
     : service.provider==="deepseek" && native && deep!==true
       ? deep===undefined?"正在检查 DeepSeek 配置…":"请先在「设置 → AI 问答 → DeepSeek 官方」配置密钥。"
-      : service.provider==="kimi"?"Kimi 当前仅用于知识问答，请为笔记另选服务。"
+      : chatOnly(service.provider)?serviceName(service.provider,service)+" 当前仅用于知识问答，请为笔记另选服务。"
       : !destination(service)?"请先配置问答服务。":"";
   return {selected,select,service,issue,current:routes.current,settings:routes.settings};
 }

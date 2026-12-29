@@ -1213,6 +1213,9 @@ test("每日提醒自愿开启，等待专注结束，遵守延后、跳过与�
 });
 
 import {
+  chatOnly,
+  credentialTab,
+  textOnly,
   customReady,
   initChatPreferences,
   modelChoice,
@@ -3504,6 +3507,34 @@ import { previewText, replyBuffer, readBrowserChat } from "./src/replyStream.ts"
 import { chatEffort } from "./src/conversations.ts";
 import { chatReasoning, chooseCodex, cleanChatCodex } from "./src/chatReasoning.ts";
 
+test("智谱两个模型共用密钥入口，分开记思考开关，只有视觉款能发题图", () => {
+  const t=forkChat({title:"读图", messages:[],glmThinking:false,glmVisionThinking:true,kimiEffort:"high"},0);
+  for(const provider of ["glm","glm-vision"]) {
+    const vision=provider==="glm-vision";
+    assert.equal(credentialTab(provider),"glm");
+    assert.ok(chatOnly(provider));
+    assert.equal(textOnly(provider),!vision);
+    assert.deepEqual(chatReasoning(provider,t,true,false).args,{glmThinking:vision});
+    assert.deepEqual(chatReasoning(provider,{},false,false).args,{glmThinking:true});
+    assert.deepEqual(chatReasoning(provider,t,false,true).args,{});
+    assert.deepEqual(serviceArgs("chat",{provider,endpoint:"https://example.invalid",model:"custom"},"dummy"),
+      {scope:"chat",provider,endpoint:"",model:"",key:""});
+  }
+});
+test("OpenRouter 免费文字问答独立三档，不复用其他服务的强度、地址和密钥",()=>{
+  const provider="openrouter";
+  assert.equal(credentialTab(provider),provider);
+  assert.ok(chatOnly(provider)&&textOnly(provider));
+  assert.deepEqual(serviceArgs("chat",{provider,endpoint:"https://example.invalid",model:"custom"},"dummy"),
+    {scope:"chat",provider,endpoint:"",model:"",key:""});
+  for(const level of ["low","high","max","xhigh","off",undefined]) {
+    const t=forkChat({title:"数学",messages:[],provider,openrouterEffort:level,glmThinking:false,kimiEffort:"medium"},0);
+    const openrouterEffort=["low","high","max"].includes(level)?level:"max";
+    assert.deepEqual(chatReasoning(provider,t,true,false).args,{openrouterEffort});
+    assert.deepEqual(chatReasoning(provider,t,false,true).args,{});
+    assert.deepEqual(chatReasoning("kimi",t,false,false).args,{kimiEffort:"medium"});
+  }
+});
 test("Kimi 独立五档始终思考，不带上自定义地址、密钥或其他模型的开关", () => {
   const service={provider:"kimi",endpoint:"https://example.invalid",model:"custom"};
   assert.deepEqual(serviceArgs("chat",service,"sample"),{provider:"kimi",scope:"chat",model:"",endpoint:"",key:""});

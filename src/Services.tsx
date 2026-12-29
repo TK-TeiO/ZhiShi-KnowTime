@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Settings, X, MessagesSquare, PawPrint } from "lucide-react";
 import { call, native } from "./model";
 import {
+  chatOnly,
+  chatProviders,
+  credentialTab,
   customReady,
   serviceName as name,
   newChatService,
@@ -24,8 +27,11 @@ const loginText: Record<Login, string> = {
   signed_out: "尚未登录，请在终端运行 codex login。",
   unknown: "无法确认登录状态，请重新检查。",
 };
-const labels = { codex: "本机 Codex", deepseek: "DeepSeek 官方", kimi: "Kimi 官方", api: "自定义 API" };
+const labels = { codex: "本机 Codex", deepseek: "DeepSeek 官方", kimi: "Kimi 官方", glm: "智谱 GLM", openrouter: "OpenRouter", api: "自定义 API" };
 const options = Object.keys(labels) as (keyof typeof labels)[];
+type Official = Exclude<keyof typeof labels, "api" | "codex">;
+const isOfficial = (id: string): id is Official =>
+  id !== "codex" && id !== "api" && Object.hasOwn(labels, id);
 type Props = {
   d: ChatSettings;
   scope?: ServiceScope;
@@ -49,8 +55,7 @@ export function Services({
   petModels = [],
 }: Props) {
   const [login, setLogin] = useState<Login>(native ? "checking" : "missing");
-  const [deep, setDeep] = useState(false);
-  const [kimi, setKimi] = useState(false);
+  const [keys, setKeys] = useState<Partial<Record<Official, boolean>>>({});
   const [configuring, setConfiguring] = useState(false);
   const [open, setOpen] = useState(false),
     [tab, setTab] = useState(() =>
@@ -62,18 +67,19 @@ export function Services({
     trigger = useRef<HTMLButtonElement>(null),
     dialog = useRef<HTMLDialogElement>(null);
   const pet = scope === "pet";
-  const providers = options.filter(p => !pet || p !== "kimi");
+  const providers = options.filter(p => !pet || !chatOnly(p));
   const choice = pet ? d.petCodex : undefined;
   const efforts = choice ? petEfforts(petModels, choice.model) : [];
   const locked = busy || testing;
-  const ready = providers.filter((p) =>
-    p === "codex"
-      ? login === "ready"
-      : p === "deepseek"
-        ? deep
-        : p === "kimi" ? kimi : customReady(d, token),
-  );
-  const active = settings && pet ? d.provider : tab;
+  const ready = chatProviders.filter((p) => {
+    if (pet && chatOnly(p)) return false;
+    const key = credentialTab(p);
+    return key === "codex" ? login === "ready" : isOfficial(key) ? keys[key] : customReady(d, token);
+  });
+  const active = credentialTab(settings && pet ? d.provider : tab);
+  function availability(provider: Official, saved: boolean) {
+    setKeys(previous => ({ ...previous, [provider]: saved }));
+  }
   async function refresh() {
     if (!native) return;
     setLogin("checking");
@@ -81,10 +87,10 @@ export function Services({
   }
   function refreshKey() {
     if (!native) return;
-    void call<boolean>("provider_status", { scope, provider: "deepseek" })
-      .then(setDeep).catch(() => setDeep(false));
-    if (!pet) void call<boolean>("provider_status", { scope, provider: "kimi" })
-      .then(setKimi).catch(() => setKimi(false));
+    for (const provider of providers.filter(isOfficial)) {
+      void call<boolean>("provider_status", { scope, provider })
+        .then(ok => availability(provider, ok)).catch(() => availability(provider, false));
+    }
   }
   useEffect(() => {
     void refresh();
@@ -144,7 +150,7 @@ export function Services({
   function prefs() {
     return (
       <>
-        <div className="row tabs">
+        <div className={"row tabs" + (pet ? "" : " chat-service-tabs")}>
           {providers.map(p => (
             <button
               key={p}
@@ -161,9 +167,9 @@ export function Services({
             </button>
           ))}
         </div>
-        {active === "deepseek" || (active === "kimi" && !pet) ? (
+        {isOfficial(active) && (!pet || !chatOnly(active)) ? (
           <OfficialSettings key={active} provider={active} scope={scope} busy={locked}
-            onSaved={active === "kimi" ? setKimi : setDeep} />
+            onSaved={available => availability(active, available)} />
         ) : active === "codex" ? (
           <>
             <div className="configLine">

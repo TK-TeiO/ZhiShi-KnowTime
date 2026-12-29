@@ -21,6 +21,26 @@ const note={id:"note1",kind:"知识笔记",day,text:"塔的高度",document:{ver
   pages:[{question:"如何测距",answer:"三角形"}]}};
 const item=(id)=>({id,name:id,parent:"base",done:false,target:45,due:day});
 const timer=id=>({id,task:"one",title:"练习",start:1000,end:2600});
+test("三款 GLM 仅同步合法问答偏好，关掉思考后跨设备仍为关闭",async()=>{
+  for(const provider of ["glm","glm-vision","openrouter"]) {
+    const a=device(),api=cloud(),{local}=a;
+    local.data.provider=provider;
+    local.data.petService={provider,key:"private-fixture"};
+    local.data.chat.threads=[{id:"t1",title:"读图",provider,glmThinking:false,glmVisionThinking:true,openrouterEffort:"low",
+      key:"private-fixture",messages:[{role:"user",text:"例题"}],updated:1},
+      {id:"t2",title:"无效选项",provider,glmThinking:"private-fixture",glmVisionThinking:"private-fixture",
+        openrouterEffort:"private-fixture",messages:[{role:"user",text:"复习"}],updated:2}];
+    await sync(a,api);
+    const {rows}=await unseal(api.raw,target.repoId,key);
+    assert.equal(rows["workspace/current"].provider,provider);
+    assert.equal(rows["workspace/current"].petProvider,undefined);
+    const text=JSON.stringify(rows);
+    assert.match(text,/"glmThinking":false/);
+    assert.match(text,/"glmVisionThinking":true/);
+    assert.match(text,/"openrouterEffort":"low"/);
+    assert.doesNotMatch(text,/private-fixture/);
+  }
+});
 test("Kimi 只同步问答选择与强度，不带出凭据或设置为桌宠服务",async()=>{
   const a=device(),api=cloud(),{local}=a;
   local.data.provider="kimi";

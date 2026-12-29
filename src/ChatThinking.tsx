@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Brain, Check, RefreshCw } from "lucide-react";
-import { chatEffort, kimiLevel, kimiLevels, type ChatCodex } from "./conversations";
+import { chatEffort, kimiLevel, kimiLevels, openrouterLevel, openrouterLevels, type ChatCodex } from "./conversations";
 import { effortNames } from "./serviceConfig";
-import { chooseCodex, cleanChatCodex, codexLabel, type CodexCatalog } from "./chatReasoning";
+import { chooseCodex, cleanChatCodex, codexLabel, glmMode, routerLabels, type CodexCatalog } from "./chatReasoning";
 import { call, native } from "./model";
 import type { Chats } from "./useChats";
 
@@ -49,6 +49,29 @@ function KimiThinking({ chats }: Props) {
     <select aria-label="Kimi 思考强度" value={kimiLevel(current.kimiEffort) ?? "low"}
       onChange={e => chats.changeThread(current.id, { kimiEffort: kimiLevel(e.target.value) })}>
       {kimiLevels.map(level => <option key={level} value={level}>{effortNames[level]}</option>)}
+    </select>
+  </label>;
+}
+
+function GlmThinking({ chats, input }: Props) {
+  const vision = chats.service.provider === "glm-vision";
+  const key = glmMode(vision);
+  const enabled = chats.current[key] !== false;
+  return <button type="button" className="deep-thinking" role="switch" aria-checked={enabled}
+    title={vision ? "开启时由视觉模型按题目判断是否思考，选择记在当前对话" : "仅改变当前对话中 GLM-4.7-Flash 的思考模式"}
+    onMouseDown={e => { if (e.button === 0 && document.activeElement === input.current) e.preventDefault(); }}
+    onClick={() => chats.changeThread(chats.current.id, { [key]: !enabled })}>
+    <Brain aria-hidden="true" />{vision ? "自动思考" : "深度思考"}<span aria-hidden="true" />
+  </button>;
+}
+
+function OpenRouterThinking({ chats }: Props) {
+  const { current } = chats;
+  return <label className="codex-option" title="OpenRouter · GLM-5.3 免费线路始终思考，默认最高。只接收文字。">
+    GLM-5.3 思考
+    <select aria-label="GLM-5.3 思考强度" value={openrouterLevel(current.openrouterEffort) ?? "max"}
+      onChange={e => chats.changeThread(current.id, { openrouterEffort: openrouterLevel(e.target.value) })}>
+      {openrouterLevels.map(level => <option key={level} value={level}>{routerLabels[level]}</option>)}
     </select>
   </label>;
 }
@@ -117,6 +140,9 @@ export function ChatThinking(props: Props) {
   switch (props.chats.service.provider) {
     case "deepseek": return <DeepSeekThinking {...props} />;
     case "kimi": return <KimiThinking {...props} />;
+    case "glm":
+    case "glm-vision": return <GlmThinking {...props} />;
+    case "openrouter": return <OpenRouterThinking {...props} />;
     case "codex": return native ? <CodexThinking {...props} /> : null;
     default: return null;
   }

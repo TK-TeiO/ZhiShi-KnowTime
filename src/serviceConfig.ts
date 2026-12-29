@@ -96,9 +96,16 @@ export const defaultService = (): ServiceConfig => ({
   endpoint: "https://api.openai.com/v1/chat/completions",
   model: "gpt-4.1-mini",
 });
+export const chatProviders = ["codex", "deepseek", "kimi", "glm", "glm-vision", "openrouter", "api"] as const;
+export const chatOnly = (id: string) => id === "kimi" || id === "glm" || id === "glm-vision" || id === "openrouter";
+export const textOnly = (id: string) => id === "glm" || id === "openrouter";
+export const credentialTab = (id: string) => id === "glm-vision" ? "glm" : id;
 export const serviceName = (id: string, d: ServiceConfig) =>
   id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
     : id === "kimi" ? "Kimi · K3.2 Flash"
+    : id === "glm" ? "GLM-4.7-Flash · 文字"
+    : id === "glm-vision" ? "GLM-4.6V-Flash · 看图"
+    : id === "openrouter" ? "GLM-5.3 · 免费"
     : id === "api" ? d.model.trim() || "自定义 API" : "未识别的服务";
 
 export function customReady(d: ServiceConfig, key: string) {
