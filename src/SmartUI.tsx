@@ -455,6 +455,15 @@ function ProcessView({
           <div>
             <button
               type="button"
+              title="回到第一步并暂停"
+              aria-label="重置演示"
+              disabled={!index&&!playing}
+              onClick={()=>jump(0)}
+            >
+              <RotateCcw />
+            </button>
+            <button
+              type="button"
               title="上一步"
               aria-label="上一步"
               disabled={!index}

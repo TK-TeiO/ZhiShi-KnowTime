@@ -1,6 +1,8 @@
-import { lazy, Suspense, useRef } from "react";
+import { useRef } from "react";
 import { putTemplate, texTemplates } from "./noteSnippets";
-const Formula = lazy(() => import("./Formula"));
+// The user may go offline before opening a note. Load the renderer and styles
+// with the application so an unavailable dynamic chunk cannot unmount the editor.
+import Formula from "./Formula";
 
 export function Equation({
   tex,
@@ -9,11 +11,7 @@ export function Equation({
   tex: string;
   block?: boolean;
 }) {
-  return (
-    <Suspense fallback={<span>{tex}</span>}>
-      <Formula tex={tex} block={block} />
-    </Suspense>
-  );
+  return <Formula tex={tex} block={block} />;
 }
 export function EquationInput({
   value,
