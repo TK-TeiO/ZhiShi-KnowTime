@@ -24,7 +24,7 @@ export function Comparison({parts,owner,original}:{parts:Coaching;owner:string;o
     <div><b>中文直译</b>{parts.literal}</div>
     <div><b>我理解的本意</b>{parts.meaning}</div>
     <div className="en-sample">
-      <div className="en-label"><Headphones size={16}/> 更自然的英文 <small data-search-ignore>MOSS · 点单词听读音</small></div>
+      <div className="en-label"><Headphones size={16}/> 更自然的英文 <small data-search-ignore>点单词听读音</small></div>
       <div lang="en">{text.split(/([a-z]+(?:['’-][a-z]+)*)/ig).map((word,i)=>
         i%2 ? <button key={i} type="button" title={"听单词 " + word}
           onClick={()=>void readAloud(owner,word)}
@@ -33,7 +33,7 @@ export function Comparison({parts,owner,original}:{parts:Coaching;owner:string;o
         <button type="button" onClick={()=>void readAloud(owner,text)}><Volume2 size={16}/>听示范</button>
         <button type="button" onClick={()=>void readAloud(owner,text,.75)}>慢读 0.75×</button>
         {current&&!current.error&&<button type="button" onClick={()=>stopReading(owner)}><Pause size={15}/>停止</button>}
-        {current?.preparing&&<small role="status">正在准备 MOSS 读音…</small>}
+        {current?.preparing&&<small role="status">正在准备读音…</small>}
       </div>
       {current?.error&&<small role="alert">{current.error}</small>}
     </div>
@@ -44,7 +44,7 @@ export function Comparison({parts,owner,original}:{parts:Coaching;owner:string;o
 export function PracticeExample() {
   return <details className="en-example">
     <summary>试一试 · 听一组英文示范</summary>
-    <p>只把你点的单词或这句英文交给 MOSS。慢读和重播会优先复用刚生成的音频。</p>
+    <p>只把你点的单词或这句英文交给选中的语音合成服务。慢读和重播会优先复用刚生成的音频。</p>
     <Comparison owner="sample" original="Why does the moon looks diffrent every night?" parts={{
       literal:"为什么月亮每天晚上看起来都不一样？",
       meaning:"你想问月亮为什么会有圆缺变化。",

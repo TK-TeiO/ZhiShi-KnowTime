@@ -1,3 +1,4 @@
+import {customService,isCustom} from "./customServices";
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
 import { localOnly } from "./excerpts";
 import { imageQuestion, pageAnswer, snapshotThread, type PageViews } from "./pageAnswers";
@@ -397,7 +398,7 @@ export function useChats(
     const outgoing = summary ? { ...empty, q: summary }
       : draft.image && !draft.q.trim() ? { ...draft, q: imageQuestion } : draft;
     const requestService = options && "summary" in options && options.service ? options.service : service;
-    if (requestService.provider==="none") {
+    if (requestService.provider==="none" || (isCustom(requestService.provider)&&!customService(requestService.provider,"chat"))) {
       edit({error:"先在对话顶部选择模型，或到「AI 服务中心」设置默认 AI 模型。内容还没有发送。"});
       return;
     }

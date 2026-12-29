@@ -11,6 +11,7 @@ mod local_protection;
 mod official;
 mod mcp_setup;
 mod moss;
+mod custom_service;
 mod note_open;
 mod note_recovery;
 mod pet_codex;
@@ -189,7 +190,7 @@ async fn ask(
     kimi_effort: Option<String>,
     glm_thinking: Option<bool>,
     openrouter_effort: Option<String>,
-    shared_deepseek: Option<bool>,
+    profile_rev: Option<String>,
     scope: String,
     provider: String,
     endpoint: String,
@@ -259,7 +260,7 @@ async fn ask(
     request
         .api(ask_api(
             scope, provider, endpoint, model, key, prompt, image, send, effort,
-            shared_deepseek.unwrap_or(false),
+            profile_rev,
         ))
         .await
 }
@@ -274,18 +275,23 @@ async fn ask_api(
     image: String,
     send: Option<Notify>,
     effort: Option<String>,
-    shared_deepseek: bool,
+    profile_rev: Option<String>,
 ) -> R<String> {
-    let official = if provider == "api" {
+    let profile = if provider.starts_with("svc-") {
+        Some(custom_service::resolve(&provider,"chat",profile_rev.as_deref().unwrap_or(""))?)
+    } else { None };
+    let official = if provider == "api" || profile.is_some() {
         None
     } else {
         Some(provider_api::Provider::resolve(&provider)?)
     };
     // Never use an address supplied by the webview with a stored credential.
-    let (endpoint, model, auth) = if let Some(api) = official {
+    let (endpoint, model, auth) = if let Some(ref p) = profile {
+        (p.info["endpoint"].as_str().ok_or("服务地址无效")?,
+         p.info["model"].as_str().ok_or("模型无效")?, p.key.clone())
+    } else if let Some(api) = official {
         api.check_input(!image.is_empty())?;
-        let credentials = api.credential_scope(&scope, shared_deepseek)?;
-        (api.endpoint(), api.model(), api.auth(credentials)?)
+        (api.endpoint(), api.model(), api.auth("chat")?)
     } else {
         (
             endpoint.as_str(),
@@ -305,8 +311,9 @@ async fn ask_api(
     } else {
         json!([{"type":"text","text":prompt},{"type":"image_url","image_url":{"url":image}}])
     };
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
+    let builder = reqwest::Client::builder();
+    let builder = if custom_service::local(&url) { builder.no_proxy() } else { builder };
+    let client = builder.redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(30))
         .read_timeout(Duration::from_secs(125))
         .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
@@ -624,6 +631,8 @@ fn main() {
             voice_input,
             speech::speech_profile,
             speech::transcribe_clip,
+            custom_service::custom_service,
+            custom_service::synthesize_custom,
             moss::moss_profile,
             moss::read_english,
             codex_status,
@@ -822,7 +831,7 @@ mod tests {
                 }
             })),
             None,
-            false,
+            None,
         ));
         server.join().unwrap();
         assert_eq!(reply.unwrap(), "上下");
@@ -878,7 +887,7 @@ mod tests {
             "data:image/png;base64,AA==".into(),
             None,
             None,
-            false,
+            None,
         ));
         assert_eq!(result.unwrap(), "测试回答");
         server.join().unwrap();

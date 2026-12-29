@@ -111,11 +111,35 @@ async function rust(){
 
 // The endpoint only accepts the invented model name and never uses a real credential.
 async function modelServer(){
-  const state={requests:[],mode:"ok",attachments:0,clips:0};
+  const state={requests:[],mode:"ok",attachments:0,clips:0,readings:[],named:[]};
   const server=createServer(async(req,res)=>{
     const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
     if(req.method==="OPTIONS"){res.writeHead(204,headers);res.end();return}
     try{
+      if(req.method==="POST"&&req.url==="/fixture/tts"&&!req.headers.authorization){
+        let body="";
+        for await(const chunk of req)body+=chunk;
+        const sample=JSON.parse(body);
+        assert.equal(sample.model,"test-speech");
+        assert.equal(sample.voice,"test-voice");
+        assert.equal(sample.response_format,"wav");
+        assert.ok(["moon","Why does the moon look different every night?"].includes(sample.input));
+        state.readings.push(sample.input);
+        const wav=Buffer.alloc(3244);
+        wav.write("RIFF");wav.writeUInt32LE(wav.length-8,4);wav.write("WAVEfmt ",8);
+        [16,65537,16000,32000,1048578].forEach((v,i)=>wav.writeUInt32LE(v,16+i*4));
+        wav.write("data",36);wav.writeUInt32LE(wav.length-44,40);
+        res.writeHead(200,{"Content-Type":"audio/wav"});res.end(wav);return;
+      }
+      if(req.method==="POST"&&req.url==="/fixture/named"&&!req.headers.authorization){
+        let body="";
+        for await(const chunk of req)body+=chunk;
+        const sample=JSON.parse(body);
+        assert.equal(sample.model,"local-math:small");
+        state.named.push(sample.model);
+        res.writeHead(200,{"Content-Type":"text/event-stream"});
+        res.end("data: "+JSON.stringify({choices:[{delta:{content:"本机模拟回答成功。"}}]})+"\n\ndata: [DONE]\n\n");return;
+      }
       if(req.method==="POST"&&req.url==="/fixture/clip"&&!req.headers.authorization){
         const chunks=[];
         for await (const chunk of req) chunks.push(chunk);
@@ -178,7 +202,7 @@ async function saveExample(note){
 async function run(start,read,mock,isLive=false){
   active=null;
   try{
-    await exercise({start:async()=>active=await start(),read,step,snap,saveExample,mock,live:isLive});
+    await exercise({start:async(...args)=>active=await start(...args),read,step,snap,saveExample,mock,live:isLive});
   }catch(e){
     if(active&&!active.isClosed()&&!isLive)await snap(active,"失败现场 · "+stepName).catch(()=>{});
     throw e;
@@ -220,8 +244,8 @@ async function web(){
       await blank.getByRole("alert").filter({hasText:"内容还没有发送"}).waitFor();
       await click("配置问答服务");
       await click("本地模型");
-      await click("配置本机接口");
-      await blank.getByLabel("Chat Completions 完整地址").fill(mock.endpoint);
+      await click("本机问答");
+      await blank.getByLabel("完整接口地址").fill(mock.endpoint);
       await blank.getByLabel("模型名称",{exact:true}).fill("fixture");
       await click("保存接口");
       await click("设为默认");

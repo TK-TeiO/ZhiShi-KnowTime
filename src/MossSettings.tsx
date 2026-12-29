@@ -1,4 +1,4 @@
-import {setVoiceRoutes} from "./voiceRoutes";
+import {setVoiceRoutes,voiceRoutes,withoutLegacy} from "./voiceRoutes";
 import {useEffect, useState} from "react";
 import {Headphones, KeyRound, RefreshCw, Volume2} from "lucide-react";
 import {call, native} from "./model";
@@ -42,10 +42,10 @@ export function MossSettings({onChange}:{onChange:(state:MossState,added:boolean
     const args = action==="save" ? {key:input.trim()} : action==="choose" && profile ?
       {voice:profile.voice,model:profile.model,auto:profile.auto,...choice} : {};
     try {
-      if (!profile && (action==="save" || action==="env")) setVoiceRoutes({tts:"off",english:"default"});
+      if (!profile && (action==="save" || action==="env")) setVoiceRoutes(withoutLegacy(voiceRoutes(),"tts"));
       const next=await call<MossState>("moss_profile",{action,rev:profile?.rev,...args});
       setState(next);
-      if(action==="clear") setVoiceRoutes({tts:"off",english:"default"});
+      if(action==="clear") setVoiceRoutes(withoutLegacy(voiceRoutes(),"tts"));
       onChange(next,!profile && !!next.profile);
       enter("");edit(false);
       report(action==="choose"?"已保存在本机。":action==="clear"?"已断开 MOSS。":

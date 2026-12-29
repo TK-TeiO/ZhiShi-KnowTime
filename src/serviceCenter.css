@@ -84,3 +84,17 @@
   .sc-center nav button {padding:7px;font-size:13px}
   .sc-center nav svg {display:none}
 }
+
+.sc-center .sc-editor {display:grid;gap:12px;margin:8px 0 12px}
+.sc-center .sc-editor p {margin:0}
+.sc-center .sc-editor .frame-setting {margin:0}
+.sc-editor .sc-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sc-center .sc-editor label:not(.frame-setting) {display:grid;gap:6px;min-width:0;margin:0;font-size:14px;color:var(--ink)}
+.sc-editor input:not([type=checkbox]) {width:100%;min-width:0}
+.sc-editor input:read-only:not([type=checkbox]) {background:var(--soft);color:var(--muted)}
+.sc-editor .sc-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sc-actions button {display:inline-flex;align-items:center;gap:6px}
+.sc-center .sc-editor [role=alert] {color:var(--red,#ad412c)}
+.sc-center .sc-pack {border-top:1px solid var(--edge);padding-top:14px;margin:4px 0}
+.sc-account span {overflow-wrap:anywhere;min-width:0}
+@container (max-width:520px){.sc-editor .sc-pair {grid-template-columns:1fr}}

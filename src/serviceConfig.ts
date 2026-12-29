@@ -1,3 +1,4 @@
+import {customLabel,customService,isCustom,type CustomId} from "./customServices.ts";
 import type { ChatBook } from "./conversations";
 
 // 学习库只保存服务偏好。密钥由各自的会话或 Windows 凭据文件提供。
@@ -27,16 +28,14 @@ export type ServiceConfig = {
   apiFrames?: boolean;
   deepseekFrames?: boolean;
   petCodex?: PetCodex;
-  // 只由本次桌宠分配产生，不把凭据写入学习库。
-  sharedDeepseek?: boolean;
 };
-export type ModelId = typeof chatProviders[number];
+export type ModelId = typeof chatProviders[number] | CustomId;
 export type LearningTask = "notes" | "cards" | "assessment";
 export type NoteRoute = "default" | "follow" | ModelId;
 export type Assignments = {
   ai?: ModelId;
-  // 未指定时沿用旧版独立的桌宠配置。
-  pet?: "default" | "codex" | "api" | "deepseek";
+  pet?: "default" | ModelId;
+  framesByModel?: Record<string,boolean>;
   sharedApiFrames?: boolean;
   sharedDeepseekFrames?: boolean;
 } & Partial<Record<LearningTask, NoteRoute>>;
@@ -56,23 +55,24 @@ export function freshRouting(): Pick<ChatSettings, "newChatMode" | "aiRoutes"> {
 
 export function defaultAI(d:ChatSettings):ServiceConfig {
   const id = d.aiRoutes?.ai;
-  return {provider:id && chatProviders.includes(id) ? id : "none",endpoint:d.endpoint,model:d.model};
+  return {provider:id && (isCustom(id)||chatProviders.includes(id)) ? id : "none",endpoint:d.endpoint,model:d.model};
 }
 
 export function learningService(d:ChatSettings,current:ServiceConfig,choice:NoteRoute):ServiceConfig {
   if(choice==="follow") return current;
   if(choice==="default") return defaultAI(d);
-  return {provider:chatProviders.includes(choice)?choice:"none",model:d.model,endpoint:d.endpoint};
+  return {provider:isCustom(choice)||chatProviders.includes(choice)?choice:"none",model:d.model,endpoint:d.endpoint};
 }
 
 export function assignedPet(d:ChatSettings, saved:ServiceConfig):ServiceConfig {
-  const target=d.aiRoutes?.pet;
-  if (!target) return {...saved,sharedDeepseek:false};
+  // An old private pet connection is not consent to use another account.
+  const target=d.aiRoutes?.pet??(saved.provider==="codex"?"codex":"none");
   const id=target==="default" ? defaultAI(d).provider : target;
-  const provider=["api","codex","deepseek"].includes(id) ? id : "none";
-  return {...saved,provider,sharedDeepseek:provider==="deepseek",
-    deepseekFrames:d.aiRoutes?.sharedDeepseekFrames===true,
-    ...(provider==="api" ? {endpoint:d.endpoint,model:d.model,apiFrames:d.aiRoutes?.sharedApiFrames===true} : {})};
+  const provider=isCustom(id)||chatProviders.some(p=>p===id) ? id : "none";
+  const previous=provider==="api"?d.aiRoutes?.sharedApiFrames:provider==="deepseek"?d.aiRoutes?.sharedDeepseekFrames:false;
+  const frames=!textOnly(provider)&&(d.aiRoutes?.framesByModel?.[provider]??previous)===true;
+  return {provider,model:d.model,endpoint:d.endpoint,petCodex:saved.petCodex,
+    apiFrames:frames,deepseekFrames:frames};
 }
 
 // 只记住模型标识。请求地址和凭据始终取自当前配置。
@@ -143,6 +143,7 @@ export const chatOnly = (id: string) => id === "kimi" || id === "glm" || id === 
 export const textOnly = (id: string) => id === "glm" || id === "openrouter";
 export const credentialTab = (id: string) => id === "glm-vision" ? "glm" : id;
 export const serviceName = (id: string, d: ServiceConfig) =>
+  isCustom(id) ? (customService(id,"chat") ? customLabel(customService(id,"chat")!) : "服务不可用") :
   id === "none" ? "未选择模型" : id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
     : id === "kimi" ? "Kimi · K3.2 Flash"
     : id === "glm" ? "GLM-4.7-Flash · 文字"
@@ -165,7 +166,7 @@ export function customReady(d: ServiceConfig, key: string) {
 export function petFrames(d: ServiceConfig) {
   if (d.provider === "api") return d.apiFrames !== false;
   if (d.provider === "deepseek") return d.deepseekFrames === true;
-  return d.provider === "codex";
+  return d.provider === "codex" || (!textOnly(d.provider)&&d.apiFrames===true);
 }
 
 // 仅允许所选服务的字段进入 IPC，避免把其他服务的地址或密钥一起发出。
@@ -177,8 +178,7 @@ export function serviceArgs(scope: ServiceScope, d: ServiceConfig, key: string) 
     endpoint: api ? d.endpoint.trim() : "",
     model: api ? d.model.trim() : "",
     key: api ? key.trim() : "",
-    ...(scope === "pet" && d.provider === "deepseek" && d.sharedDeepseek
-      ? { sharedDeepseek:true } : {}),
+    ...(isCustom(d.provider) ? {profileRev:customService(d.provider,"chat")?.rev??""}:{}),
     ...(scope === "pet" && d.provider === "codex" && d.petCodex
       ? { petCodex: { model: d.petCodex.model, effort: d.petCodex.effort } }
       : {}),

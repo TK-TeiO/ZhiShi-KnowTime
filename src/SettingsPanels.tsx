@@ -70,7 +70,7 @@ export function OfficialSettings({
   async function clear() {
     if (
       !(await ask({
-        title: `清除${scope === "pet" ? "桌宠独立账户" : "共用账户"}的 ${name} 密钥？`,
+        title: `清除共用账户的 ${name} 密钥？`,
         subject: name,
         icon: LockKeyhole,
         action: "清除密钥",
@@ -117,7 +117,7 @@ export function OfficialSettings({
           <LockKeyhole />
           <input
             aria-label={
-              `${scope === "pet" ? "桌宠 " : ""}${name} API Key`
+              `${name} API Key`
             }
             type="password"
             autoComplete="new-password"
@@ -165,7 +165,7 @@ export function OfficialSettings({
         <small>请用 OpenRouter 的密钥。仅用于 GLM-5.3 免费文字模型，限流或不可用时停下，不切换到付费模型。</small>
         <small>验证只检查密钥和免费型号。提问时，文字会经 OpenRouter 转给模型提供方。</small>
       </> : <small>
-        本密钥仅供{scope === "pet" ? "桌宠" : "选择这个账户的功能"}
+        本密钥仅供选择这个账户的功能
         使用。验证只查询官方模型列表。问答按 {name}
         账户单独计费，密钥不写入学习记录或导出文件。
       </small>}

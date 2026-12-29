@@ -1,3 +1,5 @@
+import {chatProviders} from "./serviceConfig";
+import {customService} from "./customServices";
 import { Channel } from "@tauri-apps/api/core";
 import { call, native } from "./model";
 import { talkPrompt } from "./screenTalk";
@@ -27,7 +29,6 @@ export type VisualQuestion = {
 export type LiveProvider = {
   name: string;
   kind: string;
-  sharedDeepseek?: boolean;
   images: boolean;
   issue: string;
   sceneBook?: () => SceneBook | undefined;
@@ -45,7 +46,7 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
   const issue =
     args.provider === "api" && !customReady(d, token)
       ? "请先在「设置 → AI 服务中心 → 我的服务」填写接口、模型和本次运行的密钥。本机接口可不填密钥。"
-      : ["api", "codex", "deepseek"].includes(args.provider)
+      : chatProviders.some(id=>id===args.provider)||customService(args.provider,"chat")
         ? ""
         : "请在「AI 服务中心 → 功能分配」为桌宠选择可用的模型。";
   const host =
@@ -58,7 +59,6 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
         (args.petCodex.effort ? " · " + effortNames[args.petCodex.effort] + "思考" : "")
       : serviceName(args.provider, d) + host,
     kind: args.provider,
-    sharedDeepseek: args.sharedDeepseek,
     images,
     issue,
     sceneBook,

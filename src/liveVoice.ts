@@ -1,3 +1,5 @@
+import {voiceRoutes} from "./voiceRoutes";
+import {customService} from "./customServices";
 import { call } from "./model";
 import type { LiveProvider } from "./liveProvider";
 import { memoryEpoch } from "./petStore";
@@ -23,10 +25,16 @@ export type VoiceUpdate = {
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
 const now = () => performance.now();
-const recognize = (pcm: Int16Array) =>
-  call<string>("voice_input", { pcm: encode(pcm) });
-
 export class VoiceLoop {
+  // Bind both the microphone and media track to one local profile for this session.
+  private readonly choice=voiceRoutes().live??"local";
+  private readonly transcriber=customService(this.choice,"asr");
+  private async recognize(pcm:Int16Array){
+    if(this.choice==="local")return call<string>("voice_input",{pcm:encode(pcm)});
+    const p=this.transcriber;
+    if(!p?.local)throw "请在「功能分配」重新选择本机连续听写服务。";
+    return call<string>("transcribe_clip",{id:p.id,rev:p.rev,endpoint:p.endpoint,model:p.model,localOnly:true,pcm:encode(pcm)});
+  }
   private ctx: AudioContext;
   private provider: LiveProvider;
   private emit: (event: VoiceUpdate) => void;
@@ -104,7 +112,7 @@ export class VoiceLoop {
     const time = now(),
       order = ++this.captionOrder,
       id = this.epoch;
-    this.pending = recognize(pcm)
+    this.pending = this.recognize(pcm)
       .then((words) => {
         if (!this.ended && id === this.epoch && words.trim())
           this.captions.push({ order, time, words: words.trim().slice(0, 240) });
@@ -141,7 +149,7 @@ export class VoiceLoop {
     const id = this.epoch;
     const valid = () =>
       id === this.epoch && !this.ended && !this.paused && !this.replay;
-    this.emit({ stage: "decoding", text: "千问正在本机听写…" });
+    this.emit({ stage: "decoding", text: "正在本机听写…" });
     this.background?.flush();
     // 只等本次发言结束时已开始的听写。同一时刻的后续字幕也不带入。
     const ended = now(),
@@ -153,14 +161,14 @@ export class VoiceLoop {
     ]);
     const visual = this.snapshot().catch(() => ({ image: "", count: 0 }));
     try {
-      const heard = (await recognize(pcm)).trim();
+      const heard = (await this.recognize(pcm)).trim();
       if (!valid()) return;
       if (!heard) {
         this.emit({ stage: "ready", text: "没听清这句，能再说一次吗？" });
         return;
       }
       this.emit({ stage: "thinking", text: "正在想…", heard });
-      // 字幕的等待上限从发言结束计时，与千问和截图并行。
+      // 字幕的等待上限从发言结束计时，与听写和截图并行。
       const [frame] = await Promise.all([visual, captionsReady]);
       if (!valid()) return;
       const captions = this.recent(ended - 15000, ended, through);

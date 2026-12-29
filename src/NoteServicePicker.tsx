@@ -1,3 +1,5 @@
+import {customService,isCustom} from "./customServices";
+import {useConnections} from "./Services";
 import {createContext, useContext, useEffect, useState} from "react";
 import {call, native} from "./model";
 import {chatProviders, credentialTab, customReady, defaultAI, defaultService, learningService, serviceName, textOnly,
@@ -14,7 +16,7 @@ const choices:NoteProvider[]=["default","follow",...chatProviders];
 export function pinnedProvider():NoteProvider {
   try {
     const selected=localStorage.getItem(preference) as NoteProvider;
-    if(choices.includes(selected))return selected;
+    if(isCustom(selected)||choices.includes(selected))return selected;
   } catch { /* Storage is optional. */ }
   return "follow";
 }
@@ -25,6 +27,10 @@ export function noteService(routes:Routes,selected:NoteProvider):ServiceConfig {
 
 export function destination(service:ServiceConfig) {
   const name=serviceName(service.provider,service);
+  if(isCustom(service.provider)){
+    const p=customService(service.provider,"chat");
+    return p?name+" · "+new URL(p.endpoint).origin:"";
+  }
   if(service.provider==="api"){
     try {
       const url=new URL(service.endpoint);
@@ -57,7 +63,7 @@ export function useNoteService(initial?:NoteProvider,task:LearningTask="notes",i
   const [verified,ready]=useState<{id:string;ok:boolean}>();
   const service=noteService(routes,selected);
   const id=credentialTab(service.provider);
-  const official=id!=="api" && id!=="codex" && id!=="none";
+  const official=!isCustom(id)&&id!=="api" && id!=="codex" && id!=="none";
   useEffect(()=>{
     if(!official || !native)return;
     let live=true;
@@ -72,22 +78,24 @@ export function useNoteService(initial?:NoteProvider,task:LearningTask="notes",i
     : official && native && (verified?.id!==id || !verified.ok)
       ? verified?.id!==id?"正在检查配置…":"请先在「AI 服务中心 → 我的服务」连接 "+serviceName(service.provider,service)+"。"
       : !destination(service)?"请先选择模型，或在「AI 服务中心」设置默认 AI。":"";
-  return {selected,select,service,issue,current:routes.current,settings:routes.settings};
+  return {selected,select,service,issue,withKey:routes.withKey,current:routes.current,settings:routes.settings};
 }
 
 export function NoteServicePicker({route,label,disabled=false}:{
   route:ReturnType<typeof useNoteService>; label:string; disabled?:boolean;
 }){
+  const {ready}=useConnections(route.settings,route.withKey?"present":"");
   return <div className="zs-model">
     <label><span>{label}</span>
       <select aria-label={label} disabled={disabled} value={route.selected}
         onChange={e=>route.select(e.currentTarget.value as NoteProvider)}>
         <option value="default">跟随默认 · {serviceName(defaultAI(route.settings).provider,route.settings)}</option>
         <option value="follow">跟随当前问答 · {serviceName(route.current.provider,route.current)}</option>
-        {chatProviders.map(p=><option key={p} value={p}>{p==="api"?"自定义 API · ":""}{serviceName(p,route.settings)}</option>)}
+        {route.selected!=="default"&&route.selected!=="follow"&&!ready.some(p=>p===route.selected)&&<option disabled value={route.selected}>{serviceName(route.selected,route.settings)} · 未连接</option>}
+        {ready.map(p=><option key={p} value={p}>{p==="api"?"自定义 API · ":""}{serviceName(p,route.settings)}</option>)}
       </select>
     </label>
     {route.issue ? <small role="status">{route.issue}</small> :
-      route.service.provider==="api" && <small>发送至 {destination(route.service)}</small>}
+      (route.service.provider==="api"||isCustom(route.service.provider)) && <small>发送至 {destination(route.service)}</small>}
   </div>;
 }

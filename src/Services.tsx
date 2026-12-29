@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {getServices,subscribeServices} from "./customServices";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, ChevronDown, Settings, X } from "lucide-react";
 import { call, native } from "./model";
 import {
   chatProviders, credentialTab, customReady, serviceName as name,
-  effortNames, petEfforts, type PetModel, type ChatSettings, type ServiceScope,
+  effortNames, petEfforts, type PetModel, type ChatSettings, type ModelId,
 } from "./serviceConfig";
 import { OfficialSettings } from "./SettingsPanels";
 import "./services.css";
@@ -39,12 +40,11 @@ export function useConnections(d:ChatSettings, token:string) {
   async function refresh() {
     const id=++round.current;
     if (!native) {setChecked(true);return;}
-    const checks=[...options.filter(isOfficial),"pet-deepseek"];
+    const checks=options.filter(isOfficial);
     const [next,items]=await Promise.all([
       call<Login>("codex_status").catch(()=>"unknown" as const),
       Promise.all(checks.map(async provider=>{
-        const pet=provider==="pet-deepseek";
-        const ok=await call<boolean>("provider_status",{scope:pet?"pet":"chat",provider:pet?"deepseek":provider}).catch(()=>false);
+        const ok=await call<boolean>("provider_status",{scope:"chat",provider}).catch(()=>false);
         return [provider,ok] as const;
       })),
     ]);
@@ -54,9 +54,11 @@ export function useConnections(d:ChatSettings, token:string) {
     setChecked(true);
   }
   useEffect(()=>{void refresh();return ()=>{++round.current;};},[]);
-  const ready=chatProviders.filter(p=>p==="codex"?login==="ready":
+  const profiles=useSyncExternalStore(subscribeServices,getServices);
+  const ready:ModelId[]=chatProviders.filter(p=>p==="codex"?login==="ready":
     p==="api"?customReady(d,token):keys[credentialTab(p)]);
-  return {ready,keys,login,refresh,checked};
+  ready.push(...profiles.filter(p=>p.kind==="chat").map(p=>p.id));
+  return {ready,keys,login,refresh,checked,profiles};
 }
 
 export function PetCodexOptions({d,petModels,patch,locked}:{
@@ -107,11 +109,10 @@ export function PetCodexOptions({d,petModels,patch,locked}:{
   </>;
 }
 
-export function AccountEditor({d,busy,patch,token,setToken,clearError,active,scope="chat",connections,changed}:AccountProps & {
-  active:keyof typeof labels; scope?:ServiceScope; connections:ReturnType<typeof useConnections>;
+export function AccountEditor({d,busy,patch,token,setToken,clearError,active,connections,changed}:AccountProps & {
+  active:keyof typeof labels; connections:ReturnType<typeof useConnections>;
   changed:(available:boolean)=>void;
 }) {
-  const pet=scope==="pet";
   const [testing,test]=useState(false),[result,report]=useState("");
   const {login,refresh}=connections;
   const locked=busy||testing;
@@ -125,7 +126,7 @@ export function AccountEditor({d,busy,patch,token,setToken,clearError,active,sco
     } catch(e) {report(String(e));}
     finally {test(false);}
   }
-  if(isOfficial(active))return <OfficialSettings provider={active} scope={scope} busy={locked} onSaved={changed}/>;
+  if(isOfficial(active))return <OfficialSettings provider={active} scope="chat" busy={locked} onSaved={changed}/>;
   if(active==="codex")return <>
     <div className="configLine">
       <b>Codex CLI</b>
@@ -165,13 +166,13 @@ export function AccountEditor({d,busy,patch,token,setToken,clearError,active,sco
     )}
 
   </>;
-  return <CustomAccount {...{d,busy:locked,patch,token,setToken,clearError,pet,changed}}/>;
+  return <CustomAccount {...{d,busy:locked,patch,token,setToken,clearError,changed}}/>;
 }
 
 // Keep edits local until the user saves a complete configuration. A key
 // entered for one endpoint can never travel to another endpoint.
-function CustomAccount({d,busy,patch,token,setToken,clearError,pet,changed}:
-  AccountProps & {pet:boolean;changed:(ok:boolean)=>void}) {
+function CustomAccount({d,busy,patch,token,setToken,clearError,changed}:
+  AccountProps & {changed:(ok:boolean)=>void}) {
   const [endpoint,address]=useState(d.endpoint);
   const [model,choose]=useState(d.model);
   const [input,enter]=useState("");
@@ -196,7 +197,7 @@ function CustomAccount({d,busy,patch,token,setToken,clearError,pet,changed}:
     <label>模型名称
       <input disabled={busy} value={model} onChange={e=>{choose(e.target.value);report("");}}/>
     </label>
-    <label>{pet?"桌宠独立密钥":"接口密钥"}（仅本次运行有效）
+    <label>接口密钥（仅本次运行有效）
       <input disabled={busy} type="password" autoComplete="new-password" value={input}
         placeholder={previous?"本次已填写，留空继续使用":"本机接口可留空"}
         onChange={e=>{enter(e.target.value);report("");}}/>

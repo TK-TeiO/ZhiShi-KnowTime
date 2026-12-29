@@ -1,3 +1,4 @@
+import {customService, isCustom, type CustomId} from "./customServices";
 import {resolveVoice, voiceRoutes} from "./voiceRoutes";
 import { useSyncExternalStore } from "react";
 import { call, native } from "./model";
@@ -45,7 +46,7 @@ export function stopReading(owner?: string) {
   refresh();
 }
 
-export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false) {
+export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false, preview?:CustomId) {
   if (automatic && (!native || !settings.enabled || listening() ||
       document.visibilityState !== "visible" || !document.hasFocus())) return;
   stopReading();
@@ -56,23 +57,25 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
     stopReading();
     if (error) { playback = { owner, phrase, error }; refresh(); }
   };
-  const fail = "未能播放 MOSS 音频，请检查输出设备后再试。";
+  const fail = "未能播放音频，请检查输出设备后再试。";
   try {
     if (listening()) return done("麦克风正在录音，请先停止采集再试听。");
-    if (!native) return done("请在知时桌面版配置 MOSS 英语朗读。");
-    const {profile} = await getMoss();
+    if (!native) return done("请在知时桌面版配置语音合成。");
+    const routes=voiceRoutes();
+    const id=preview??(owner==="moss-settings"?"moss":resolveVoice(routes,false,true).english);
+    const profile=isCustom(id)?customService(id,"tts"):id==="moss"?(await getMoss()).profile:null;
     const interrupted = () => playback !== ticket || listening() || document.hidden ||
       (automatic && (!settings.enabled || !document.hasFocus()));
     if (interrupted() || (automatic && !profile?.auto)) return done();
-    if (owner!=="moss-settings" && resolveVoice(voiceRoutes(),false,!!profile).english!=="moss")
-      return done(automatic?undefined:"请在「AI 服务中心 → 功能分配」为英语朗读选择 MOSS。");
-    if (!profile) return done("请先到「AI 服务中心 → 我的服务」连接 MOSS 英语朗读。");
+    if (!profile) return done("请在「AI 服务中心 → 功能分配」为英语朗读选择可用的语音合成服务。");
     try { checkSecrets(phrase); }
-    catch { return done("可能含有密钥或密码，已暂停云端朗读。"); }
-    const wav = await recordings.get(profile.rev,phrase,() =>
-      call<ArrayBuffer>("read_english", { text: phrase, rev:profile.rev, automatic }));
+    catch { return done("可能含有密钥或密码，已暂停朗读。"); }
+    const wav = await recordings.get(id+":"+profile.rev,phrase,() =>
+      call<ArrayBuffer>(isCustom(id)?"synthesize_custom":"read_english", {
+        ...(isCustom(id)?{id}:{}),text:phrase,rev:profile.rev,automatic
+      }));
     if (interrupted()) return done();
-    const url = URL.createObjectURL(new Blob([wav], {type:"audio/wav"}));
+    const url = URL.createObjectURL(new Blob([wav], {type:new Uint8Array(wav)[0]===82?"audio/wav":"audio/mpeg"}));
     const player = new Audio(url);
     player.preservesPitch = true;
     player.playbackRate = speed;

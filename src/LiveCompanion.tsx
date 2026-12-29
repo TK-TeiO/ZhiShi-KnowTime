@@ -1,3 +1,5 @@
+import {voiceRoutes} from "./voiceRoutes";
+import {customService} from "./customServices";
 import type { VoiceUpdate } from "./liveVoice";
 import { VoiceSettings } from "./VoiceSettings";
 import { Dictation } from "./Dictation";
@@ -225,6 +227,8 @@ export const LiveCompanion = memo(function LiveCompanion({
   const field = useRef<HTMLTextAreaElement>(null);
   const currentService = useRef(service);
   currentService.current = service;
+  const localAsr=voiceRoutes().live??"local";
+  const localProfile=customService(localAsr,"asr");
   const [keyState, setKeyState] = useState("");
   const selected = session.current?.service ?? service;
   const issue =
@@ -309,8 +313,8 @@ export const LiveCompanion = memo(function LiveCompanion({
     if (el.open) el.close();
     el.showModal();
     if (!session.current && currentService.current.kind === "deepseek") {
-      setKeyState("正在检查桌宠密钥…");
-      void call<boolean>("provider_status", { scope: currentService.current.sharedDeepseek ? "chat" : "pet", provider: "deepseek" })
+      setKeyState("正在检查服务…");
+      void call<boolean>("provider_status", { scope: "chat", provider: "deepseek" })
         .then((ok) =>
           setKeyState(ok ? "" : "请先在「AI 服务中心 → 我的服务」连接选中的 DeepSeek 账户。"),
         )
@@ -724,7 +728,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div>
                     <b>麦克风对话 · 免按键</b>
                     <small>
-                      千问本机听写。说完自动提问，回答显示在桌宠上方，不朗读。
+                      {localAsr==="local"?"内置千问":localProfile?.local?localProfile.label:"听写服务不可用"} · 本机听写。说完自动提问，回答显示在桌宠上方，不朗读。
                     </small>
                   </div>
                   <input
@@ -734,7 +738,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                     onChange={(e) => remember({ mic: e.target.checked })}
                   />
                 </label>
-                {(mic || shared) && <VoiceSettings compact />}
+                {(mic || shared) && (localAsr==="local"?<VoiceSettings compact />:<small>{localProfile?.local?"连续听写将使用本机接口 "+localProfile.endpoint:"请在「功能分配」重新选择本机听写服务。"}</small>)}
                 {talkControls}
                 <p>
                   {mic

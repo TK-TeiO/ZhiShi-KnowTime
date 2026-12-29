@@ -1,3 +1,4 @@
+import {customService,isCustom,localAddress} from "./customServices";
 import {useLayoutEffect, useRef, useState, type RefObject} from "react";
 import { LoaderCircle, Mic, Square, X } from "lucide-react";
 import { call, native } from "./model";
@@ -7,7 +8,7 @@ import { stopReading } from "./reading";
 import {resolveVoice, voiceRoutes} from "./voiceRoutes";
 import { uploadSeconds } from "./voiceVad";
 
-export type SpeechProfile = {endpoint:string; model:string};
+export type SpeechProfile = {endpoint:string; model:string; id?:string; rev?:string};
 export const getSpeech = () => call<SpeechProfile|null>("speech_profile", {action:"get"});
 type Target = RefObject<HTMLTextAreaElement | null>;
 type Recording = {area:HTMLTextAreaElement; original:string; start:number; end:number};
@@ -139,10 +140,12 @@ function RecordingBar({recording,change,target,close}:Props & {recording:Recordi
       if(!native) return fail("请在知时 Windows 版使用语音输入。这里也可以用 Win + H。");
       try{
         const config=voiceRoutes();
-        const useLocal=config.input==="local" || (config.input!=="api" && config.asr==="local");
-        const p=useLocal ? null : await getSpeech();
-        if(!p && resolveVoice(config,false,false).input==="api"){
-          if(!cancelled)fail("所选转写 API 尚未配置。请在「AI 服务中心」连接服务或选择本机千问。");
+        const choice=config.input&&config.input!=="default"?config.input:config.asr;
+        const named=isCustom(choice)?customService(choice,"asr"):undefined;
+        const p:SpeechProfile|null=named?{id:named.id,rev:named.rev,endpoint:named.endpoint,model:named.model}
+          :choice==="local"||isCustom(choice)?null:await getSpeech();
+        if(!p && resolveVoice(config,false,false).input!=="local"){
+          if(!cancelled)fail("所选转写 API 尚未配置。请在「AI 服务中心」重新选择听写服务。");
           return;
         }
         if (cancelled) return;
@@ -195,7 +198,7 @@ function RecordingBar({recording,change,target,close}:Props & {recording:Recordi
       <time>{clock(meter.time)}{profile&&" / "+clock(uploadSeconds)}</time>
       {profile&&<span>API · 待确认</span>}
     </> : stage==="confirm" && profile ? <>
-      <span className="voice-destination">将录音交给 {profile.endpoint} · {profile.model}，可能计费。</span>
+      <span className="voice-destination">将录音交给 {profile.endpoint} · {profile.model}{localAddress(profile.endpoint)?"（本机接口）":"，可能计费。"}</span>
       <button type="button" className="voice-finish" onClick={()=>void convert(profile)}>发送录音转写</button>
     </> : stage==="error" ? <>
       <span role="alert">{error}</span>

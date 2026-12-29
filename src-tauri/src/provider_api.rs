@@ -78,22 +78,10 @@ impl Provider {
     fn key_name(self, scope: &str) -> R<&'static str> {
         match (self, scope) {
             (Self::DeepSeek, "chat") => Ok("deepseek.dpapi"),
-            (Self::DeepSeek, "pet") => Ok("pet-deepseek.dpapi"),
             (Self::Kimi, "chat") => Ok("kimi.dpapi"),
             (Self::Glm | Self::GlmVision, "chat") => Ok("zhipu.dpapi"),
             (Self::OpenRouter, "chat") => Ok("openrouter.dpapi"),
             _ => Err("该服务不支持此用途，请重新选择。".into()),
-        }
-    }
-
-    // Sharing only selects a credential. Pet cancellation, effort and fixed hosts
-    // still use the original request context.
-    pub fn credential_scope(self, scope: &str, shared_deepseek: bool) -> R<&str> {
-        self.key_name(scope)?;
-        match (self, scope, shared_deepseek) {
-            (Self::DeepSeek, "pet", true) => Ok("chat"),
-            (_, _, false) => Ok(scope),
-            _ => Err("此服务不支持共用该凭据。".into()),
         }
     }
 
@@ -106,7 +94,7 @@ impl Provider {
     }
 
     pub fn apply_effort(self, body: &mut Value, scope: &str, effort: Option<&str>) -> R<()> {
-        self.key_name(scope)?;
+        self.key_name(if scope=="pet" { "chat" } else { scope })?;
         if matches!(self, Self::Glm | Self::GlmVision) {
             let mode = effort.unwrap_or("enabled");
             if !matches!(mode, "enabled" | "disabled") {
@@ -325,12 +313,8 @@ mod tests {
     }
     #[test]
     fn scoped_credentials() {
-        assert_eq!(Provider::DeepSeek.credential_scope("pet", true).unwrap(), "chat");
-        assert_eq!(Provider::DeepSeek.credential_scope("pet", false).unwrap(), "pet");
-        assert!(Provider::Kimi.credential_scope("pet", true).is_err());
-        assert!(Provider::DeepSeek.credential_scope("chat", true).is_err());
         assert_eq!(Provider::DeepSeek.key_name("chat").unwrap(), "deepseek.dpapi");
-        assert_ne!(Provider::DeepSeek.key_name("pet").unwrap(), Provider::DeepSeek.key_name("chat").unwrap());
+        assert!(Provider::DeepSeek.key_name("pet").is_err());
         assert!(Provider::DeepSeek.key_name("").is_err());
         assert!(Provider::DeepSeek.key_name("../other").is_err());
     }
@@ -339,7 +323,7 @@ mod tests {
     fn independent_keys() {
         let dir = tempfile::tempdir().unwrap();
         let chat = dir.path().join(Provider::DeepSeek.key_name("chat").unwrap());
-        let pet = dir.path().join(Provider::DeepSeek.key_name("pet").unwrap());
+        let pet = dir.path().join(Provider::Kimi.key_name("chat").unwrap());
         store_key(&chat, "sample-for-chat").unwrap();
         assert!(read_key(&pet).is_err());
         store_key(&pet, "sample-for-pet").unwrap();
@@ -419,7 +403,7 @@ mod tests {
             assert!(api.key_name("pet").is_err());
             assert!(api.key_name("notes").is_err());
             assert!(api.check_input(false).is_ok());
-            assert!(api.apply_effort(&mut serde_json::json!({}), "pet", None).is_err());
+            assert!(api.apply_effort(&mut serde_json::json!({}), "pet", None).is_ok());
         }
         for other in [Provider::Kimi, Provider::DeepSeek, text] {
             assert_ne!(router.key_name("chat").unwrap(), other.key_name("chat").unwrap());

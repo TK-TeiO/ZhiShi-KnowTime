@@ -1,9 +1,11 @@
+import {customLabel,customService,isCustom,type CustomKind,type CustomService} from "./customServices";
+import {CustomServiceForm,kindInfo,type ProfileEdit} from "./CustomServiceForm";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronRight, CirclePlus, Cpu, Headphones, KeyRound, Mic, Monitor, SlidersHorizontal, Sparkles } from "lucide-react";
 import { call, native } from "./model";
 import { AccountEditor, labels, options, PetCodexOptions, useConnections, type AccountProps } from "./Services";
 import {
-  assignedPet, chatOnly, credentialTab, customReady, defaultAI, newChatService,
+  assignedPet, textOnly, credentialTab, defaultAI, newChatService,
   petFrames, serviceName, type Assignments, type ModelId, type PetModel, type ServiceConfig,
 } from "./serviceConfig";
 import { getSpeech, type SpeechProfile } from "./Dictation";
@@ -22,12 +24,11 @@ const tabs = [
   ["local","本地模型",Monitor],
 ] as const;
 type Tab=typeof tabs[number][0];
-const accountNames = {...labels, moss:"MOSS 英语朗读", speech:"转写 API",
-  "pet-deepseek":"DeepSeek · 桌宠独立账户", "pet-api":"自定义 API · 桌宠独立账户"};
+const accountNames = {...labels, moss:"MOSS 英语朗读", speech:"转写 API"};
 type Account=keyof typeof accountNames;
 type Props={
   chat:AccountProps;
-  pet:AccountProps;
+  pet:Pick<AccountProps,"busy"|"d"|"patch">;
   petModels:PetModel[];
   current:ServiceConfig;
   fromChat?:boolean;
@@ -38,13 +39,6 @@ const learning=[
   ["cards","AI 制卡","扫描笔记和手动选材制卡"],
   ["assessment","学习成果检测","教会伙伴时的提问与反馈"],
 ] as const;
-const describe:Record<Account,string>={
-  codex:"使用本机 CLI 的登录与额度",deepseek:"DeepSeek Flash",kimi:"Kimi K3.2 Flash",
-  glm:"GLM 文字、看图共用一个账户",openrouter:"GLM-5.3 免费文字模型",
-  api:"兼容 Chat Completions 的本机或远程服务",
-  speech:"将麦克风录音转成文字",moss:"整句朗读、慢读和单词发音",
-  "pet-api":"单独设置桌宠使用的接口","pet-deepseek":"仅供桌宠使用的独立密钥",
-};
 
 function Field({title,hint,value,choose,children,disabled,icon:Icon}:{
   title:string;hint?:string;value:string;choose:(v:string)=>void;children:ReactNode;
@@ -64,9 +58,11 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const catalog=useConnections(d,chat.token);
   const {ready,checked}=catalog;
   const [tab,page]=useState<Tab>(fromChat?"accounts":"assign");
-  const [account,show]=useState<Account|undefined>(()=>{
-    const id=credentialTab(current.provider);
-    return fromChat && options.some(p=>p===id) ? id as Account : undefined;
+  const [account,show]=useState<Account>();
+  const [edit,open]=useState<ProfileEdit|undefined>(()=>{
+    if(!fromChat)return;
+    const p=customService(current.provider,"chat");
+    return p?{kind:p.kind,id:p.id}:undefined;
   });
   const [adding,add]=useState(false);
   const [speech,setSpeech]=useState<SpeechProfile|null>();
@@ -81,15 +77,11 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const next=newChatService(d);
   const live=assignedPet(d,pet.d);
   const isReady=(id:string)=>ready.some(p=>p===id);
-  const legacy=pet.d.provider==="deepseek"?"pet-deepseek":pet.d.provider==="api"?"pet-api":"codex";
-  const petSelection=routes.pet??legacy;
-  const known:Record<Account,boolean>={
-    codex:isReady("codex"),deepseek:isReady("deepseek"),kimi:isReady("kimi"),glm:isReady("glm"),
-    openrouter:isReady("openrouter"),api:isReady("api"),"pet-deepseek":!!catalog.keys["pet-deepseek"],
-    "pet-api":customReady(pet.d,pet.token),speech:!!speech,moss:!!moss,
-  };
-  const all:Account[]=[...options,"speech","moss","pet-deepseek","pet-api"];
-  const linked=all.filter(a=>known[a]);
+  const petSelection=routes.pet??(pet.d.provider==="codex"?"codex":"");
+  const profiles=catalog.profiles;
+  const linked:Account[]=options.filter(id=>isReady(id)||(id==="api"&&d.provider==="api"&&!!d.model));
+  if(speech)linked.push("speech");
+  if(moss)linked.push("moss");
   const label=(id:string)=>serviceName(id,d);
   const defaultLabel=global.provider==="none"?"未设置":modelName(global)+(checked&&!isReady(global.provider)?" · 未连接":"");
   const waiting=!checked||speech===undefined||moss===undefined;
@@ -103,7 +95,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     return ()=>{closed=true;};
   },[tab]);
   function navigate(target:Tab,id?:Account){
-    page(target);show(id);add(false);prompt(undefined);report("");
+    page(target);show(id);open(undefined);add(false);prompt(undefined);report("");
     if(target!=="local")void catalog.refresh();
     record(voiceRoutes());
   }
@@ -118,58 +110,64 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     }catch{warn("无法保存语音选择，请检查本机存储。原选择已保留。");return false;}
   }
   function applyDefault(id:NonNullable<typeof offer>){
-    if(id==="speech"||id==="moss"){
-      if(!voice(id==="speech"?{asr:"api"}:{tts:"moss"}))return;
+    if(id==="speech"||id==="moss"||isCustom(id)){
+      const profile=profiles.find(p=>p.id===id);
+      if(id==="speech"){if(!voice({asr:"api"}))return;}
+      else if(id==="moss"){if(!voice({tts:"moss"}))return;}
+      else if(profile?.kind==="asr"){if(!voice({asr:profile.id}))return;}
+      else if(profile?.kind==="tts"){if(!voice({tts:profile.id}))return;}
+      else if(profile?.kind==="chat")route({ai:profile.id});
+      else return;
     }else route({ai:id});
-    report("已设为默认。只有选择了「跟随默认」的功能会随之切换。");prompt(undefined);
+    report("已设为默认，只有跟随默认的功能会随之切换。");prompt(undefined);
   }
-  function choosePet(id:string){
-    if(id==="pet-api"||id==="pet-deepseek"){
-      pet.patch({provider:id==="pet-api"?"api":"deepseek"});
-      route({pet:undefined});
-    }else route({pet:id as Assignments["pet"]});
-  }
-  function modelOptions(value:string,forPet=false){
-    const models=ready.filter(id=>!forPet||!chatOnly(id));
-    const keep=value && !["default","follow","recent","pet-deepseek","pet-api"].includes(value) && !models.some(id=>id===value);
+  function modelOptions(value:string){
+    const keep=value && !["default","follow","recent"].includes(value) && !isReady(value);
     return <>
       {keep&&<option disabled value={value}>{label(value)} · {checked?"未连接":"检查中"}</option>}
-      {models.map(id=><option key={id} value={id}>{id==="api"?"自定义 · ":""}{label(id)}</option>)}
+      {ready.map(id=><option key={id} value={id}>{id==="api"?"自定义 · ":""}{label(id)}</option>)}
     </>;
   }
   const follow=<option value="default">跟随默认 · {defaultLabel}</option>;
-  const asrOptions=<>
-    <option value="local">本机千问 ASR{local===false?" · 待安装":""}</option>
+  const builtIn=<option value="local">内置千问 ASR{local===false?" · 待安装":""}</option>;
+  function speechName(id:string){
+    const p=profiles.find(p=>p.id===id);
+    return p?customLabel(p):id==="api"?"转写 API":id==="local"?"内置千问":id==="moss"?"MOSS":id==="off"?"不使用":"服务不可用";
+  }
+  function namedOptions(kind:CustomKind,localOnly=false){
+    const items=profiles.filter(p=>p.kind===kind&&(!localOnly||p.local));
+    const selected=localOnly?[audio.live]:kind==="asr"?[resolved.asr,resolved.input]:[resolved.tts,resolved.english];
+    return <>
+      {Array.from(new Set(selected)).filter(isCustom).filter(id=>!items.some(p=>p.id===id)).map(id=>
+        <option disabled key={id} value={id}>服务不可用，请重新选择</option>)}
+      {items.map(p=><option key={p.id} value={p.id}>{customLabel(p)}</option>)}
+    </>;
+  }
+  const asrOptions=<>{builtIn}{namedOptions("asr")}
     {(speech||resolved.asr==="api"||resolved.input==="api")&&
       <option disabled={!speech} value="api">转写 API · {speech?.model??"未连接"}</option>}
   </>;
   const ttsOptions=<>
-    <option value="off">不使用</option>
+    <option value="off">不使用</option>{namedOptions("tts")}
     {(moss||resolved.tts==="moss"||resolved.english==="moss")&&<option value="moss" disabled={!moss}>
       MOSS 英语朗读{!moss?" · 未连接":""}</option>}
   </>;
   const chatSelection=d.newChatMode==="fixed"?d.provider:d.newChatMode??"recent";
-  const includePet=!chatOnly(global.provider);
   const canUnify=isReady(global.provider)&&(chatSelection!=="default" ||
-    (includePet && routes.pet!=="default") || learning.some(([task])=>routes[task]!=="default"));
+    routes.pet!=="default" || learning.some(([task])=>routes[task]!=="default"));
   async function useDefaultForLearning(){
     if(!canUnify || pet.busy)return;
-    const tasks=includePet?"新对话、桌宠对话、笔记整理、AI 制卡和学习成果检测":"新对话、笔记整理、AI 制卡和学习成果检测";
     if(!await ask({
       title:"让这些功能跟随默认 AI？",subject:defaultLabel,action:"确认跟随",
-      message:tasks+"将使用这个模型，今后会随默认 AI 一起改变。"+
-        (includePet?"原桌宠独立账户会保留。":"这个模型不支持桌宠，桌宠设置保持原样。")+
-        "旧对话、收藏归档和语音设置不变。使用时可能计费。",
+      message:"新对话、桌宠对话、笔记整理、AI 制卡和学习成果检测将随默认 AI 一起改变。旧对话、收藏归档和语音设置不变。使用时可能计费。",
     }))return;
     chat.patch({newChatMode:"default",aiRoutes:{
-      ...routes,notes:"default",cards:"default",assessment:"default",...(includePet?{pet:"default"}:{}),
+      ...routes,notes:"default",cards:"default",assessment:"default",pet:"default",
     }});
   }
   function assignments(){
-    const canShare=live.provider==="deepseek"||live.provider==="api";
-    const petIssue=live.provider==="none"&&global.provider!=="none"?"当前默认模型不支持桌宠，请单独选择。":
-      petSelection==="pet-deepseek"||petSelection==="pet-api" ? "仅使用桌宠独立账户。" :
-      canShare?"共用「我的服务」中的配置，无需重复填写密钥。":"模型选择与桌宠外观相互独立。";
+    const canShare=isReady(live.provider)&&live.provider!=="codex"&&!textOnly(live.provider);
+    const petIssue=petSelection?"直接使用「我的服务」中的问答模型。":"请选择已配置的问答模型。";
     return <>
       <section className="sc-defaults" aria-label="默认模型">
         <div className="sc-title"><h2>默认模型</h2>
@@ -198,19 +196,16 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
         </Field>
         <div id="pet-service">
           <Field title="桌宠对话" value={petSelection} disabled={pet.busy}
-            hint={pet.busy?"请先停止实时陪伴，再调整桌宠服务。":petIssue} choose={choosePet}>
-            <option value="default">跟随默认 · {chatOnly(global.provider)?"暂不支持":defaultLabel}</option>
-            {modelOptions(petSelection,true)}
-            {(["pet-deepseek","pet-api"] as const).filter(id=>known[id]||petSelection===id).map(id=>
-              <option key={id} value={id}>{accountNames[id]}{known[id]?"":" · 未连接"}</option>)}
+            hint={pet.busy?"请先停止实时陪伴，再调整桌宠服务。":petIssue} choose={id=>route({pet:id as Assignments["pet"]})}>
+            {petSelection===""&&<option value="" disabled>请选择服务</option>}
+            {follow}{modelOptions(petSelection)}
           </Field>
           {live.provider==="codex"&&<details><summary>桌宠模型与思考强度</summary>
             <PetCodexOptions d={live} petModels={petModels} patch={pet.patch} locked={pet.busy}/></details>}
           {canShare&&<label className="frame-setting">
             <input type="checkbox" checked={petFrames(live)} disabled={pet.busy} onChange={event=>{
               const yes=event.target.checked;
-              if(routes.pet)route(live.provider==="api"?{sharedApiFrames:yes}:{sharedDeepseekFrames:yes});
-              else pet.patch(live.provider==="api"?{apiFrames:yes}:{deepseekFrames:yes});
+              route({framesByModel:{...routes.framesByModel,[live.provider]:yes}});
             }}/>
             <span>发送画面拼图<small>需要支持图片的模型。关闭后只传提问和相关文字。</small></span>
           </label>}
@@ -225,93 +220,131 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
         <div className="sc-title"><h2>语音</h2><button onClick={()=>navigate("local")}>本地模型<ChevronRight size={15}/></button></div>
         <Field title="语音输入" hint="录音转文字。使用 API 时，每段录音发送前都要确认。" value={audio.input??"default"}
           choose={id=>voice({input:id as VoiceRoutes["input"]})} disabled={speech===undefined}>
-          <option value="default">跟随默认 · {resolved.asr==="api"?"转写 API":"本机千问"}</option>{asrOptions}
+          <option value="default">跟随默认 · {speechName(resolved.asr)}</option>{asrOptions}
         </Field>
         <Field title="英语朗读" hint="把改写句或单词读出来，可单独关闭。" value={audio.english??"default"}
           choose={id=>voice({english:id as VoiceRoutes["english"]})} disabled={moss===undefined}>
-          <option value="default">跟随默认 · {resolved.tts==="moss"?"MOSS":"不使用"}</option>{ttsOptions}
+          <option value="default">跟随默认 · {speechName(resolved.tts)}</option>{ttsOptions}
         </Field>
-        <small>实时陪伴的连续听写仅在本机进行。{!moss?"可在「我的服务」添加 MOSS。":""}</small>
+        <Field title="实时陪伴听写" hint="连续听写仅限本机，用于麦克风和共享声音。" value={audio.live??"local"}
+          choose={id=>voice({live:id as VoiceRoutes["live"]})} disabled={pet.busy}>
+          {builtIn}{namedOptions("asr",true)}
+        </Field>
       </section>
     </>;
   }
-  function accounts(){
-    const usage=(id:Account)=>{
-      if(!known[id])return describe[id];
-      if(id==="moss")return resolved.english==="moss"?"正在用于英语朗读":"未分配到英语朗读";
-      if(id==="speech")return (resolved.input==="api"?"正在用于语音输入 · ":"未分配 · ")+speech?.model;
-      const tasks:string[]=[];
-      if(credentialTab(global.provider)===id)tasks.push("默认 AI");
-      if(credentialTab(next.provider)===id)tasks.push("新对话");
-      if((routes.pet?live.provider:legacy)===id)tasks.push("桌宠对话");
-      for(const [task,title] of learning){
-        const target=routes[task]??"follow";
-        const provider=target==="follow"?current.provider:target==="default"?global.provider:target;
-        if(credentialTab(provider)===id)tasks.push(title);
-      }
-      return (id==="api"?d.model+" · ":id==="pet-api"?pet.d.model+" · ":"")+
-        (tasks.length?tasks.join("、"):"可在功能分配中选择");
-    };
-    const list=(ids:Account[])=>ids.map(id=>
-      <button className="sc-account" key={id} aria-label={accountNames[id]}
-        onClick={()=>{show(id);add(false);report("");prompt(undefined);}}>
-        <span><b>{accountNames[id]}</b><small>{usage(id)}</small></span>
-        {known[id]&&<em><Check size={14}/>{id==="codex"?"已登录":id.endsWith("api")?"已填写":"已配置"}</em>}
-        <ChevronRight size={16}/>
-      </button>);
-    if(!account){
-      const unlinked=all.filter(id=>!known[id]&&!id.startsWith("pet-"));
-      return <section aria-label="服务列表">
-        <div className="sc-title"><h2>{adding?"添加服务":"我的服务"}</h2>
-          <button className={adding?"":"primary"} onClick={()=>add(!adding)}>
-            {!adding&&<CirclePlus size={16}/>}{adding?"返回我的服务":"添加服务"}
-          </button>
-        </div>
-        <p>{adding?"只需在此连接一次，再到「功能分配」选择用途。":"已配置的服务可以重复选择。切换或查看账户不会更改模型。"}</p>
-        {waiting&&!error?<small>正在检查本机配置…</small>:
-          !adding?linked.length?list(linked):<div className="sc-empty">还没有连接服务。可以添加已有账户，或使用本机接口。</div>:
-          <>
-            {unlinked.some(id=>id!=="speech"&&id!=="moss")&&<h3>问答与学习</h3>}
-            {list(unlinked.filter(id=>id!=="speech"&&id!=="moss"))}
-            {unlinked.some(id=>id==="speech"||id==="moss")&&<h3>语音</h3>}
-            {list(unlinked.filter(id=>id==="speech"||id==="moss"))}
-            {!unlinked.length&&<small>支持的服务都已添加，可以返回管理账户。</small>}
-            {(!known["pet-api"]||!known["pet-deepseek"])&&<details>
-              <summary>给桌宠使用不同的账户</summary>
-              {list(all.filter(id=>id.startsWith("pet-")&&!known[id]))}
-            </details>}
-          </>}
-      </section>;
+  const scopes={chat:"问答与学习",asr:"语音转写",tts:"语音合成"};
+  function usage(id:string){
+    const tasks:string[]=[];
+    if(credentialTab(global.provider)===id)tasks.push("默认 AI");
+    if(credentialTab(next.provider)===id)tasks.push("新对话");
+    if(credentialTab(live.provider)===id)tasks.push("桌宠对话");
+    for(const [task,title] of learning){
+      const target=routes[task]??"follow";
+      const provider=target==="follow"?current.provider:target==="default"?global.provider:target;
+      if(credentialTab(provider)===id)tasks.push(title);
     }
-    const independent=account.startsWith("pet-");
-    const active=account.replace(/^pet-/,"") as keyof typeof labels;
-    const locked=pet.busy&&(independent||live.provider===active);
-    return <section className="ai-service" aria-label="服务详情" key={account}>
+    if((id==="speech"?"api":id)===resolved.input&&id!=="api")tasks.push("语音输入");
+    if(id===audio.live)tasks.push("实时陪伴听写");
+    if(id===resolved.english)tasks.push("英语朗读");
+    return tasks.length?tasks.join("、"):"可在功能分配中选择";
+  }
+  function row(key:string,title:string,hint:string,click:()=>void,status?:string){
+    return <button key={key} className="sc-account" aria-label={title} onClick={click}>
+      <span><b>{title}</b><small>{hint}</small></span>
+      {status&&<em><Check size={14}/>{status}</em>}<ChevronRight size={16}/>
+    </button>;
+  }
+  function namedRow(p:CustomService){
+    return row(p.id,customLabel(p),scopes[p.kind]+" · "+usage(p.id),()=>open({kind:p.kind,id:p.id}),"已配置");
+  }
+  function entry(kind:CustomKind,localOnly=false){
+    const info=kindInfo[kind];
+    const summary={chat:"问答、桌宠、笔记整理和制卡",asr:"把录音转成文字",tts:"把英语句子和单词读出来"};
+    return row(kind,localOnly?info.local:info.title,summary[kind],()=>{open({kind});report("");});
+  }
+  function offerDefault(id:NonNullable<typeof offer>,kind:CustomKind){
+    return <div className="sc-offer">
+      <span>设为默认{kind==="chat"?" AI":kind==="tts"?"语音合成":"语音识别"}？</span>
+      <button className="primary" disabled={kind==="chat"&&pet.busy&&routes.pet==="default"}
+        onClick={()=>applyDefault(id)}>设为默认</button>
+    </div>;
+  }
+  const mossEditor=<MossSettings onChange={(s,added)=>{
+    setMoss(!!s.profile);record(voiceRoutes());if(added||!s.profile)prompt(added?"moss":undefined);
+  }}/>;
+  function editor({kind,id}:ProfileEdit){
+    const p=id?customService(id,kind):undefined;
+    const locked=!!id&&pet.busy&&(id===live.provider||id===audio.live);
+    const current=kind==="chat"?routes.ai:kind==="asr"?resolved.asr:resolved.tts;
+    return <section className="ai-service" aria-label="自定义服务">
       <div className="sc-title">
-        <h2>{accountNames[account]}</h2>
+        <h2>{p?customLabel(p):tab==="local"?kindInfo[kind].local:kindInfo[kind].title}</h2>
+        <button onClick={()=>navigate(tab)}>返回列表</button>
+      </div>
+      {locked&&<small>请先停止实时陪伴，再修改正在使用的服务。</small>}
+      {id&&!p?<p>服务已移除。</p>:<CustomServiceForm key={id??kind} kind={kind} existing={p}
+        localOnly={tab==="local"} locked={locked} done={next=>{
+          open({id:next,kind});report("服务已保存，保存操作不会调用接口。");chat.clearError();
+        }} removed={()=>{navigate(tab);report("已移除服务，原有分配不会自动换成其他服务。");}}/>}
+      {notice&&<p role="status">{notice}</p>}
+      {p&&current!==p.id&&offerDefault(p.id,kind)}
+      {kind==="tts"&&!p&&tab==="accounts"&&native&&!moss&&<details>
+        <summary>使用 MOSS 专用音色库</summary>{mossEditor}
+      </details>}
+      {offer==="moss"&&offerDefault("moss","tts")}
+    </section>;
+  }
+  function accounts(){
+    if(!account)return <section aria-label="服务列表">
+      <div className="sc-title"><h2>{adding?"添加服务":"我的服务"}</h2>
+        <button className={adding?"":"primary"} onClick={()=>{add(!adding);report("");}}>
+          {!adding&&<CirclePlus size={16}/>}{adding?"返回我的服务":"添加服务"}
+        </button>
+      </div>
+      {notice&&<p role="status">{notice}</p>}
+      {adding?<>
+        <p>填写接口和模型名称，保存后到「功能分配」选择用途。</p>
+        <h3>问答与学习</h3>{entry("chat")}
+        <h3>语音</h3>{entry("asr")}{entry("tts")}
+      </>:waiting&&!error?<small>正在检查本机配置…</small>:<>
+        {linked.length+profiles.length===0?<p className="sc-empty">还没有服务。可以添加 API，或前往「本地模型」配置本机接口。</p>:<>
+          <p>在这里配置一次，各个功能都能选用。查看服务不会切换模型。</p>
+          {linked.map(id=>row(id,accountNames[id],(id==="api"?d.model+" · ":"")+usage(id),
+            ()=>navigate("accounts",id),id==="codex"?"已登录":id==="api"&&!isReady(id)?"待连接":"已配置"))}
+          {profiles.map(namedRow)}
+        </>}
+      </>}
+    </section>;
+    const locked=pet.busy&&credentialTab(live.provider)===account;
+    return <section className="ai-service" aria-label="服务详情" key={account}>
+      <div className="sc-title"><h2>{accountNames[account]}</h2>
         <button onClick={()=>navigate("accounts")}>返回列表</button>
       </div>
       {locked&&<p>请先停止实时陪伴，再修改正在使用的服务。</p>}
       {account==="speech"?<SpeechSettings onChange={(p,added)=>{
         setSpeech(p);record(voiceRoutes());prompt(added?"speech":undefined);
-      }}/>:account==="moss"?<MossSettings onChange={(s,added)=>{
-        setMoss(!!s.profile);record(voiceRoutes());if(added||!s.profile)prompt(added?"moss":undefined);
-      }}/>:<>
-        <AccountEditor {...(independent?pet:chat)} active={active} scope={independent?"pet":"chat"}
-          busy={locked} connections={catalog}
-          changed={ok=>{
-            void catalog.refresh();
-            prompt(ok&&!independent&&!routes.ai?active:undefined);
-          }}/>
-        {independent&&<p>这份配置仅供桌宠使用，其他功能仍使用原账户。</p>}
-      </>}
+      }}/>:account==="moss"?mossEditor:<AccountEditor {...chat} active={account}
+        busy={locked} connections={catalog} changed={ok=>{
+          void catalog.refresh();prompt(ok&&!routes.ai?account:undefined);
+        }}/>}
       {notice&&<p className="settingOk" role="status">{notice}</p>}
-      {((offer&&offer===account)||(!independent&&!routes.ai&&account!=="speech"&&account!=="moss"&&known[account]))&&
-        <div className="sc-offer">
-          <span>{account==="speech"?"用于默认语音识别？":account==="moss"?"用于默认语音合成？":"用 "+label(active)+" 作为默认 AI？"}</span>
-          <button className="primary" disabled={pet.busy&&routes.pet==="default"&&account!=="speech"&&account!=="moss"}
-            onClick={()=>applyDefault(offer??active)}>设为默认</button>
-        </div>}
+      {(offer===account||(!routes.ai&&account!=="speech"&&account!=="moss"&&isReady(account)))&&
+        offerDefault(account,account==="speech"?"asr":account==="moss"?"tts":"chat")}
+    </section>;
+  }
+  function localModels(){
+    const installed=profiles.filter(p=>p.local);
+    return <section aria-label="本地服务">
+      <div className="sc-title"><h2><Cpu size={18}/> 本地模型</h2></div>
+      <p>先在电脑上启动模型服务，再填写本机接口地址和模型名。每类都可以添加多个，保存后在「功能分配」中选择。</p>
+      {notice&&<small role="status">{notice}</small>}
+      {installed.length>0&&<><h3>已配置</h3>{installed.map(namedRow)}</>}
+      <h3>添加本机接口</h3>
+      {entry("chat",true)}{entry("asr",true)}{entry("tts",true)}
+      <details className="sc-pack"><summary>可选 · 内置千问听写包{local?"（已安装）":""}</summary>
+        <VoiceSettings/>
+      </details>
     </section>;
   }
   return <div className="sc-center">
@@ -320,15 +353,6 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
         onClick={()=>navigate(key)}><Icon size={16}/>{text}</button>)}
     </nav>
     {error&&<small role="alert">{error}</small>}
-    {tab==="assign"?assignments():tab==="accounts"?accounts():<>
-      <VoiceSettings/>
-      <section>
-        <div className="sc-title"><h2><Cpu size={18}/> 本机问答模型</h2>
-          <button onClick={()=>navigate("accounts","api")}>配置本机接口<ChevronRight size={15}/></button>
-        </div>
-        <p>如果你已经用本机软件运行了模型，在自定义 API 中填入回环地址和模型名，就可以在「功能分配」中选择。</p>
-        <small>本机千问 ASR 负责听写。英语朗读可在「我的服务」中连接 MOSS。</small>
-      </section>
-    </>}
+    {edit?editor(edit):tab==="assign"?assignments():tab==="accounts"?accounts():localModels()}
   </div>;
 }

@@ -1,3 +1,4 @@
+import {getServices, subscribeServices, setServices, type CustomService} from "./customServices";
 import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
 import { collectExcerpts, localOnly } from "./excerpts.ts";
@@ -248,6 +249,16 @@ function download({ github: _connection, librarySync: _library, noteShelf:_shelf
 }
 const channel = new BroadcastChannel("zhishi-local");
 function App({ initial }: { initial: Data }) {
+  const profiles=React.useSyncExternalStore(subscribeServices,getServices);
+  useEffect(()=>{
+    if(!native)return;
+    let cancelled=false;
+    const initialList=getServices();
+    void call<CustomService[]>("custom_service",{action:"list"}).then(items=>{
+      if(!cancelled&&getServices()===initialList)setServices(items);
+    }).catch(()=>{ /* Missing profiles never fall back to another destination. */ });
+    return ()=>{cancelled=true;};
+  },[]);
   useEffect(() => { void loadPetMemory(); }, []);
   const [d, set] = useState(()=>{
     const growth=reconcile(initial,date());
@@ -385,7 +396,6 @@ function App({ initial }: { initial: Data }) {
     [notesHidden, hideDirectory] = useState(false),
     [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean;review?:Card}>(),
     [key, secret] = useState(""),
-    [petKey, setPetKey] = useState(""),
     [liveActive, setLiveActive] = useState(false);
   const preview = useRef<Window | null>(null);
   const changingPet = useRef(false);
@@ -1069,8 +1079,8 @@ function App({ initial }: { initial: Data }) {
   }), [d.petService, petModels]);
   const liveService = React.useMemo(() => {
     const selected=assignedPet(d,petConfig);
-    return petProvider(selected,d.aiRoutes?.pet && selected.provider==="api" ? key : petKey);
-  }, [petConfig,petKey,key,d.aiRoutes,d.endpoint,d.model]);
+    return petProvider(selected,key);
+  }, [petConfig,profiles,key,d.aiRoutes,d.endpoint,d.model]);
   function configurePet() {
     go(3, () => selectSettings(1));
     expand(false);
@@ -1091,7 +1101,7 @@ function App({ initial }: { initial: Data }) {
   const center = {
     chat:services,current:chats.service,petModels,
     pet:{
-      d:petConfig,busy:liveActive,token:petKey,setToken:setPetKey,clearError:()=>{},
+      d:petConfig,busy:liveActive,
       patch:(fields:Partial<ServiceConfig>)=>patch({petService:{...(ref.current.petService??defaultService()),...fields}}),
     },
   };

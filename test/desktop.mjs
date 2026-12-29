@@ -27,9 +27,14 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
     }
     child=null;
   };
-  const start=async(file)=>{
+  let profile;
+  const start=async(file,keepProfile=false)=>{
     await close();
-    const profile=await mkdtemp(join(root,"profile-"));
+    // A restart within one test may retain the disposable WebView's local settings.
+    if(!keepProfile||!profile)profile=await mkdtemp(join(root,"profile-"));
+    else await delay(1000);
+    const portFile=join(profile,"EBWebView","DevToolsActivePort");
+    const previous=await readFile(portFile,"utf8").catch(()=>"");
     child=spawn(copy,["--test-window",...(file ? [file] : [])],{
       cwd:root,windowsHide:true,stdio:"ignore",
       env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
@@ -39,7 +44,8 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
     const deadline=Date.now()+25000;
     while(Date.now()<deadline){
       if(child.exitCode!==null)throw Error("验证程序提前退出 "+child.exitCode);
-      const portInfo=await readFile(join(profile,"EBWebView","DevToolsActivePort"),"utf8").catch(()=>"");
+      const portInfo=await readFile(portFile,"utf8").catch(()=>"");
+      if(previous&&portInfo===previous){await delay(120);continue;}
       const match=portInfo.match(/^(\d+)\r?\n(\/devtools\/browser\/[a-f0-9-]+)/i);
       if(match){
         browser=await chromium.connectOverCDP("ws://127.0.0.1:"+match[1]+match[2],{timeout:10000});

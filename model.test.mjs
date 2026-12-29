@@ -1303,7 +1303,8 @@ import {
   serviceArgs,
   threadService,
 } from "./src/serviceConfig.ts";
-import {resolveVoice} from "./src/voiceRoutes.ts";
+import {resolveVoice,withoutLegacy} from "./src/voiceRoutes.ts";
+import {setServices,localAddress} from "./src/customServices.ts";
 
 test("服务中心首次使用不选厂商，默认、最近、固定与历史模型互不覆盖",()=>{
   const d={...defaultService(),...freshRouting(),lastChatModel:{provider:"kimi"}};
@@ -1321,23 +1322,47 @@ test("服务中心首次使用不选厂商，默认、最近、固定与历史�
   assert.equal(newChatService(d).provider,"none");
 });
 
-test("共用仅引用指定的账户，独立桌宠配置和画面授权保留且不会套给新接口",()=>{
+test("桌宠复用问答服务，旧账户不自动改投，画面授权独立",()=>{
   const d={...defaultService(),provider:"api",endpoint:"http://localhost:1234/v1",model:"fixture"};
   const pet={...defaultService(),provider:"deepseek",deepseekFrames:true,apiFrames:true};
-  assert.equal(serviceArgs("pet",assignedPet(d,pet),"").sharedDeepseek,undefined);
+  assert.equal(assignedPet(d,pet).provider,"none");
   d.aiRoutes={pet:"default",ai:"deepseek"};
   const shared=assignedPet(d,pet);
   assert.equal(petFrames(shared),false);
   assert.deepEqual(serviceArgs("pet",shared,"discard"),{
-    provider:"deepseek",scope:"pet",sharedDeepseek:true,endpoint:"",model:"",key:"",
+    provider:"deepseek",scope:"pet",endpoint:"",model:"",key:"",
   });
-  assert.equal(serviceArgs("chat",shared,"").sharedDeepseek,undefined);
   d.aiRoutes.ai="api";
   assert.equal(assignedPet(d,pet).endpoint,d.endpoint);
   assert.equal(petFrames(assignedPet(d,pet)),false);
   d.aiRoutes.ai="kimi";
-  assert.equal(assignedPet(d,pet).provider,"none");
+  assert.equal(assignedPet(d,pet).provider,"kimi");
+  assert.equal(petFrames(assignedPet(d,pet)),false);
   assert.equal(pet.deepseekFrames,true);
+});
+
+test("本机与远程服务按编号分配，画面授权、语音路径和密钥相互独立",()=>{
+  const a="svc-"+"a".repeat(32),b="svc-"+"b".repeat(32);
+  const d={...defaultService(),aiRoutes:{ai:a,pet:"default",framesByModel:{[a]:true}}};
+  setServices([{id:a,kind:"chat",rev:"11"},{id:b,kind:"tts",rev:"22"}]);
+  try{
+    assert.equal(defaultAI(d).provider,a);
+    assert.equal(learningService(d,d,a).provider,a);
+    assert.equal(petFrames(assignedPet(d,d)),true);
+    assert.deepEqual(serviceArgs("pet",assignedPet(d,d),"ignored"),{
+      scope:"pet",provider:a,profileRev:"11",key:"",endpoint:"",model:""
+    });
+    d.aiRoutes.ai=b;
+    assert.equal(petFrames(assignedPet(d,d)),false);
+    assert.equal(serviceArgs("chat",defaultAI(d),"").profileRev,"");
+    assert.ok(localAddress("http://[::1]:8080/tts"));
+    assert.ok(!localAddress("https://localhost.example.org/tts"));
+    assert.deepEqual(resolveVoice({asr:a,tts:b},true,true),{asr:a,tts:b,input:a,english:b});
+    assert.equal(resolveVoice({input:a,tts:"moss",english:b},false,false).english,b);
+    assert.deepEqual(withoutLegacy({asr:a,input:"api"},"asr"),{asr:a,input:"local"});
+    assert.deepEqual(withoutLegacy({tts:b,english:"default"},"tts"),{tts:b,english:"default"});
+    assert.deepEqual(withoutLegacy({tts:"moss",english:b},"tts"),{tts:"off",english:b});
+  }finally{setServices([]);}
 });
 
 test("语音识别和朗读可独立跟随、单独关闭且兼容已有配置",()=>{

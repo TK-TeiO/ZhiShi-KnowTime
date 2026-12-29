@@ -1,3 +1,4 @@
+import {customService,isCustom} from "./customServices.ts";
 import { readBrowserChat } from "./replyStream.ts";
 import { previewArchive, previewRecovery, type RecoveryRequest } from "./noteRecovery.ts";
 import type { ChatSettings, ServiceConfig } from "./serviceConfig";
@@ -260,6 +261,11 @@ export async function call<T>(
     return (prev.revision + 1) as T;
   }
   if (cmd === "codex_status") return "missing" as T;
+  if (cmd==="ask"&&isCustom(args.provider)) {
+    const profile=customService(args.provider,"chat");
+    if (!profile?.local||profile.rev!==args.profileRev) throw Error("请重新选择本机服务");
+    args={...args,provider:"api",endpoint:profile.endpoint,model:profile.model,key:""};
+  }
   if (cmd === "ask" && args.provider === "api") {
     const url = new URL(String(args.endpoint));
     if (

@@ -42,7 +42,7 @@ fn validate_key(key: &str) -> R<()> {
     Ok(())
 }
 
-fn revision() -> String {
+pub(super) fn revision() -> String {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -317,6 +317,14 @@ fn speech_body(profile: &Profile, text: &str, automatic: bool) -> R<Value> {
     if automatic && profile.prefs["auto"] != true {
         return Err(CHANGED.into());
     }
+    let text = validate_text(text)?;
+    Ok(
+        json!({"model":profile.prefs["model"],"voice_id":profile.prefs["voice"],
+        "input":text,"language":"English","response_format":"wav","stream":false,"delivery_method":"audio"}),
+    )
+}
+
+pub(super) fn validate_text(text: &str) -> R<&str> {
     let text = text.trim();
     if !text.bytes().any(|b| b.is_ascii_alphabetic())
         || text.chars().count() > 480
@@ -348,10 +356,7 @@ fn speech_body(profile: &Profile, text: &str, automatic: bool) -> R<Value> {
     {
         return Err("这句话可能含链接、密钥或号码，已暂停云端朗读。".into());
     }
-    Ok(
-        json!({"model":profile.prefs["model"],"voice_id":profile.prefs["voice"],
-        "input":text,"language":"English","response_format":"wav","stream":false,"delivery_method":"audio"}),
-    )
+    Ok(text)
 }
 
 fn check_audio(data: Vec<u8>) -> R<Vec<u8>> {

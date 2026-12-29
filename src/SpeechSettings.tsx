@@ -3,7 +3,7 @@ import {Languages} from "lucide-react";
 import {call, native} from "./model";
 import {getSpeech, type SpeechProfile} from "./Dictation";
 import {PracticeExample, PracticeSwitch} from "./English";
-import {setVoiceRoutes} from "./voiceRoutes";
+import {setVoiceRoutes,voiceRoutes,withoutLegacy} from "./voiceRoutes";
 import {uploadSeconds} from "./voiceVad";
 
 const defaultUrl = "https://api.openai.com/v1/audio/transcriptions";
@@ -41,16 +41,16 @@ export function SpeechSettings({onChange}:{onChange:(p:SpeechProfile|null,added:
     if(busy)return;
     wait(true);report("");warn("");
     try {
-      if(useApi && !current) setVoiceRoutes({asr:"local",input:"default"});
+      if(useApi && !current) setVoiceRoutes(withoutLegacy(voiceRoutes(),"asr"));
       const p=await call<SpeechProfile|null>("speech_profile",useApi?
         {action:"save",endpoint:endpoint.trim(),model:model.trim(),key:key.trim()}:{action:"clear"});
       setCurrent(p);
-      if(!p) setVoiceRoutes({asr:"local",input:"default"});
+      if(!p) setVoiceRoutes(withoutLegacy(voiceRoutes(),"asr"));
       onChange(p,!current && !!p);
       enter("");
       showApi(false);
       if(!p){ address(defaultUrl);choose(defaultModel); }
-      report(p?"配置已保存。请在功能分配中选择使用，录音仍需逐次确认发送。":"已清除转写 API 配置，改用本机千问。");
+      report(p?"配置已保存。请在功能分配中选择使用，录音仍需逐次确认发送。":"已移除这项转写配置，其他服务已保留。");
     } catch(e){warn(typeof e==="string"?e:"保存失败，请重试。");}
     finally{wait(false);}
   }
@@ -61,7 +61,7 @@ export function SpeechSettings({onChange}:{onChange:(p:SpeechProfile|null,added:
     {native&&<div className="en-options">
       <button type="button" disabled={busy} onClick={()=>{showApi(!api);enter("");report("");}}>
         {api?"取消编辑":current?"修改转写 API":"配置转写 API"}</button>
-      {(current||error&&current===undefined)&&<button type="button" disabled={busy} onClick={()=>void save(false)}>清除配置并用本机听写</button>}
+      {(current||error&&current===undefined)&&<button type="button" disabled={busy} onClick={()=>void save(false)}>移除此转写配置</button>}
     </div>}
     {api&&<fieldset className="speech-config" disabled={busy}>
       <legend>兼容 OpenAI 的音频转写接口</legend>

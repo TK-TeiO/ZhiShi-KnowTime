@@ -125,7 +125,7 @@ pub fn speech_profile(
 // Mono PCM16 at 16 kHz. Only this bounded clip and the model name enter the request.
 // Five minutes of audio plus the same 0.5 s of padding as DictationAudio.
 const MAX_PCM: usize = (5 * 60 * 16000 + 8000) * 2;
-const BOUNDARY: &str = "zhishi-clip-9c1f3ff07bf54d3e9b54";
+pub(super) const BOUNDARY: &str = "zhishi-clip-9c1f3ff07bf54d3e9b54";
 fn upload(pcm: &[u8], model: &str) -> R<Vec<u8>> {
     if !(3200..=MAX_PCM).contains(&pcm.len())
         || pcm.len() % 2 != 0
@@ -150,7 +150,13 @@ fn upload(pcm: &[u8], model: &str) -> R<Vec<u8>> {
 
 async fn recognize(p: Profile, pcm: &[u8]) -> R<String> {
     let fail = "无法连接语音服务，请检查地址和网络。";
-    let client = reqwest::Client::builder()
+    let builder = reqwest::Client::builder();
+    let builder = if super::custom_service::local(&p.url) {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    let client = builder
         .redirect(Policy::none())
         .timeout(Duration::from_secs(45))
         .build()
@@ -199,17 +205,39 @@ pub async fn transcribe_clip(
     endpoint: String,
     model: String,
     pcm: String,
+    id: Option<String>,
+    rev: Option<String>,
+    local_only: Option<bool>,
 ) -> R<String> {
     main_window(&window)?;
     if pcm.len() > MAX_PCM.div_ceil(3) * 4 {
         return Err("录音过长。".into());
     }
-    let path = data_dir()
-        .map_err(|_| "未找到语音配置目录。")?
-        .join("dictation.dpapi");
-    let profile = Profile::load(&path)?
-        .filter(|p| p.url.as_str() == endpoint && p.model == model)
-        .ok_or("语音配置已变化，请重新确认。")?;
+    let profile = if let Some(id) = id {
+        let p = super::custom_service::resolve(&id, "asr", rev.as_deref().unwrap_or(""))?;
+        if p.info["endpoint"] != endpoint || p.info["model"] != model {
+            return Err("转写服务已变化，请重新确认。".into());
+        }
+        let url = Url::parse(&endpoint).map_err(|_| "请检查转写地址。")?;
+        if local_only == Some(true) && !super::custom_service::local(&url) {
+            return Err("连续听写只可选择本机接口。".into());
+        }
+        Profile {
+            url,
+            model,
+            key: p.key,
+        }
+    } else {
+        if local_only == Some(true) {
+            return Err("请重新选择本机听写。".into());
+        }
+        let path = data_dir()
+            .map_err(|_| "未找到语音配置目录。")?
+            .join("dictation.dpapi");
+        Profile::load(&path)?
+            .filter(|p| p.url.as_str() == endpoint && p.model == model)
+            .ok_or("语音配置已变化，请重新确认。")?
+    };
     let bytes = STANDARD.decode(pcm).map_err(|_| "无效的录音。")?;
     recognize(profile, &bytes).await
 }
