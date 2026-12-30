@@ -11,6 +11,9 @@ mod local_protection;
 mod official;
 mod mcp_setup;
 mod moss;
+mod qwen_tts;
+#[cfg(windows)]
+mod qwen_setup;
 mod custom_service;
 mod note_open;
 mod note_recovery;
@@ -626,6 +629,9 @@ fn main() {
             ask,
             stop_codex,
             stop_pet_request,
+            qwen_tts::tts_pack,
+            qwen_tts::read_qwen,
+            qwen_tts::stop_qwen,
             voice_status,
             install_voice,
             voice_input,
@@ -714,6 +720,7 @@ fn main() {
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 match window.label() {
                     "main" => {
+                        qwen_tts::shutdown();
                         #[cfg(windows)]
                         official::discard();
                         window.app_handle().exit(0);

@@ -1366,6 +1366,10 @@ test("本机与远程服务按编号分配，画面授权、语音路径和密�
 });
 
 test("语音识别和朗读可独立跟随、单独关闭且兼容已有配置",()=>{
+  assert.equal(resolveVoice({tts:"qwen"},true,true).english,"qwen");
+  assert.equal(resolveVoice({tts:"moss",english:"qwen"},true,true).english,"qwen");
+  assert.equal(resolveVoice({tts:"qwen",english:"off"},false,true).english,"off");
+  assert.deepEqual(withoutLegacy({tts:"qwen",english:"qwen"},"tts"),{tts:"qwen",english:"qwen"});
   assert.deepEqual(resolveVoice({},false,false),{asr:"local",tts:"off",input:"local",english:"off"});
   assert.deepEqual(resolveVoice({},true,true),{asr:"api",tts:"moss",input:"api",english:"moss"});
   assert.deepEqual(resolveVoice({asr:"local",tts:"off"},true,true),

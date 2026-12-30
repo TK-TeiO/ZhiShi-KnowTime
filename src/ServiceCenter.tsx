@@ -13,6 +13,7 @@ import { getMoss, clearReadings } from "./reading";
 import { resolveVoice, setVoiceRoutes, voiceRoutes, type VoiceRoutes } from "./voiceRoutes";
 import { MossSettings } from "./MossSettings";
 import { SpeechSettings } from "./SpeechSettings";
+import { QwenSettings, useQwenPack } from "./QwenSettings";
 import { VoiceSettings } from "./VoiceSettings";
 import { FilingSettings } from "./CollectionFiling";
 import { ask } from "./PromptHost";
@@ -68,6 +69,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const [speech,setSpeech]=useState<SpeechProfile|null>();
   const [moss,setMoss]=useState<boolean>();
   const [local,setLocal]=useState<boolean>();
+  const qwen=useQwenPack(tab==="local");
   const [audio,record]=useState(voiceRoutes);
   const [error,warn]=useState("");
   const [offer,prompt]=useState<ModelId|"speech"|"moss">();
@@ -132,7 +134,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const builtIn=<option value="local">内置千问 ASR{local===false?" · 待安装":""}</option>;
   function speechName(id:string){
     const p=profiles.find(p=>p.id===id);
-    return p?customLabel(p):id==="api"?"转写 API":id==="local"?"内置千问":id==="moss"?"MOSS":id==="off"?"不使用":"服务不可用";
+    return p?customLabel(p):id==="api"?"转写 API":id==="local"?"内置千问":id==="qwen"?"本机千问朗读":id==="moss"?"MOSS":id==="off"?"不使用":"服务不可用";
   }
   function namedOptions(kind:CustomKind,localOnly=false){
     const items=profiles.filter(p=>p.kind===kind&&(!localOnly||p.local));
@@ -149,6 +151,8 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   </>;
   const ttsOptions=<>
     <option value="off">不使用</option>{namedOptions("tts")}
+    {(qwen.state?.installed||resolved.tts==="qwen"||resolved.english==="qwen")&&
+      <option value="qwen" disabled={!qwen.state?.installed}>本机千问朗读{qwen.state?.installed?"":" · 请安装"}</option>}
     {(moss||resolved.tts==="moss"||resolved.english==="moss")&&<option value="moss" disabled={!moss}>
       MOSS 英语朗读{!moss?" · 未连接":""}</option>}
   </>;
@@ -337,14 +341,16 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     const installed=profiles.filter(p=>p.local);
     return <section aria-label="本地服务">
       <div className="sc-title"><h2><Cpu size={18}/> 本地模型</h2></div>
-      <p>先在电脑上启动模型服务，再填写本机接口地址和模型名。每类都可以添加多个，保存后在「功能分配」中选择。</p>
+      <p>内置模型由知时自动启动。已在电脑上运行的其他模型，也能通过下方接口添加。</p>
+      <QwenSettings pack={qwen} selected={resolved.english==="qwen"} choose={()=>voice({english:"qwen"})}/>
+      <details className="sc-pack"><summary>内置千问听写包{local?"（已安装）":""}</summary>
+        <VoiceSettings/>
+      </details>
       {notice&&<small role="status">{notice}</small>}
       {installed.length>0&&<><h3>已配置</h3>{installed.map(namedRow)}</>}
       <h3>添加本机接口</h3>
       {entry("chat",true)}{entry("asr",true)}{entry("tts",true)}
-      <details className="sc-pack"><summary>可选 · 内置千问听写包{local?"（已安装）":""}</summary>
-        <VoiceSettings/>
-      </details>
+
     </section>;
   }
   return <div className="sc-center">

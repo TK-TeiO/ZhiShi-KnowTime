@@ -964,6 +964,9 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await snap(page,"我的服务 · 只列已配置账户");
     await button(center,"本地模型").click();
     assert.deepEqual(await center.locator(".sc-account b").allTextContents(),["本机问答","本机转写","本机语音合成"]);
+    const pack=center.getByRole("group",{name:"千问本机朗读"});
+    await button(pack,"一键下载安装").waitFor();
+    assert.match(await pack.innerText(),/原权重加速版/);
     await snap(page,"本地模型 · 问答、转写和合成都可配置");
     await button(page,"知识问答").click();
     await page.locator(".servicePick").filter({hasText:"Kimi"}).waitFor();

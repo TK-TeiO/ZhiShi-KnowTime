@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { call, native } from "./model";
 import { listening } from "./audioTap";
 import { PracticeAudio, type MossState } from "./mossAudio";
+import { localSpeech, qwenProfile } from "./qwenAudio";
 import { checkSecrets } from "./quickIntake";
 
 const listeners = new Set<() => void>();
@@ -26,15 +27,17 @@ export function changePractice() {
 }
 
 const recordings = new PracticeAudio();
+const localClips = new PracticeAudio();
 export function clearReadings() {
   stopReading();
   recordings.clear();
+  localClips.clear();
 }
 export const getMoss = () => call<MossState>("moss_profile", { action:"get" });
 
 // One player per window. Invalidate an unfinished synthesis when navigating or
 // starting the microphone. No sound file or practice text goes into preferences.
-type Playback = { owner: string; phrase: string; error?: string; preparing?: boolean };
+type Playback = { owner: string; phrase: string; error?: string; preparing?: boolean; stage?: string };
 let playback: Playback | undefined;
 let dispose: (() => void) | undefined;
 export const usePlayback = () => useSyncExternalStore(subscribe, () => playback);
@@ -46,11 +49,11 @@ export function stopReading(owner?: string) {
   refresh();
 }
 
-export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false, preview?:CustomId) {
+export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false, preview?:CustomId|"qwen") {
   if (automatic && (!native || !settings.enabled || listening() ||
       document.visibilityState !== "visible" || !document.hasFocus())) return;
   stopReading();
-  let ticket = playback = { owner, phrase, preparing: native };
+  let ticket:Playback = playback = { owner, phrase, preparing: native };
   refresh();
   const done = (error?: string) => {
     if (playback !== ticket) return;
@@ -63,18 +66,33 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
     if (!native) return done("请在知时桌面版配置语音合成。");
     const routes=voiceRoutes();
     const id=preview??(owner==="moss-settings"?"moss":resolveVoice(routes,false,true).english);
-    const profile=isCustom(id)?customService(id,"tts"):id==="moss"?(await getMoss()).profile:null;
+    const local=id==="qwen"?qwenProfile():null;
+    const profile=local??(isCustom(id)?customService(id,"tts"):id==="moss"?(await getMoss()).profile:null);
     const interrupted = () => playback !== ticket || listening() || document.hidden ||
       (automatic && (!settings.enabled || !document.hasFocus()));
     if (interrupted() || (automatic && !profile?.auto)) return done();
     if (!profile) return done("请在「AI 服务中心 → 功能分配」为英语朗读选择可用的语音合成服务。");
     try { checkSecrets(phrase); }
     catch { return done("可能含有密钥或密码，已暂停朗读。"); }
-    const wav = await recordings.get(id+":"+profile.rev,phrase,() =>
+    let speech:ReturnType<typeof localSpeech>|undefined;
+    const wav = local ? await localClips.get(local.rev,phrase,()=>{
+      speech=localSpeech(phrase,local.rev,speed===1,stage=>{
+        if(interrupted())return;
+        ticket=playback={owner,phrase,preparing:!!stage,stage};
+        refresh();
+      },()=>done(),interrupted);
+      dispose=()=>{
+        localClips.abandonPending();
+        speech?.stop();
+      };
+      return speech.wav;
+    }) : await recordings.get(id+":"+profile.rev,phrase,() =>
       call<ArrayBuffer>(isCustom(id)?"synthesize_custom":"read_english", {
         ...(isCustom(id)?{id}:{}),text:phrase,rev:profile.rev,automatic
       }));
     if (interrupted()) return done();
+    if(speech?.started())return;
+    speech?.stop();
     const url = URL.createObjectURL(new Blob([wav], {type:new Uint8Array(wav)[0]===82?"audio/wav":"audio/mpeg"}));
     const player = new Audio(url);
     player.preservesPitch = true;

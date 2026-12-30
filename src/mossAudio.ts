@@ -18,10 +18,13 @@ export class PracticeAudio {
     this.maxBytes=maxBytes;
     this.capacity=capacity;
   }
-  clear() {
+  abandonPending() {
     this.run++;
-    this.ready.clear();
     this.pending.clear();
+  }
+  clear() {
+    this.abandonPending();
+    this.ready.clear();
     this.bytes=0;
   }
   get(rev:string,text:string,generate:()=>Promise<ArrayBuffer>) {

@@ -33,7 +33,7 @@ export function Comparison({parts,owner,original}:{parts:Coaching;owner:string;o
         <button type="button" onClick={()=>void readAloud(owner,text)}><Volume2 size={16}/>听示范</button>
         <button type="button" onClick={()=>void readAloud(owner,text,.75)}>慢读 0.75×</button>
         {current&&!current.error&&<button type="button" onClick={()=>stopReading(owner)}><Pause size={15}/>停止</button>}
-        {current?.preparing&&<small role="status">正在准备读音…</small>}
+        {current?.preparing&&<small role="status">{current.stage??"正在准备读音…"}</small>}
       </div>
       {current?.error&&<small role="alert">{current.error}</small>}
     </div>

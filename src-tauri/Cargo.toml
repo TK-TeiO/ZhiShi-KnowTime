@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.60.0"
+version="0.61.0"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -22,10 +22,21 @@ wry={version="0.58.2",default-features=false}
 webview2-com="0.39.1"
 sherpa-onnx={version="=2.0.4",default-features=false,features=["shared"]}
 sha2="0.11"
+zip={version="9.10.1",default-features=false,features=["deflate"]}
 windows={version="0.62.2",features=["Win32_System_Com","Win32_System_LibraryLoader","Win32_UI_Shell","Win32_Foundation","Win32_UI_Shell_Common","Win32_UI_WindowsAndMessaging","Win32_Security_Cryptography","Win32_System_Pipes","Win32_System_Threading","Win32_System_RemoteDesktop"]}
 [profile.dev]
 debug=0
 incremental=false
+
+# Optional voice packages are several GB, including on trial builds.
+[profile.dev.package.zlib-rs]
+opt-level=3
+[profile.dev.package.flate2]
+opt-level=3
+[profile.dev.package.crc32fast]
+opt-level=3
+[profile.dev.package.sha2]
+opt-level=3
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
