@@ -64,6 +64,7 @@ import {
   rememberRule,
   sameSource,
   canContinueNote,
+  isRoundCollection,
   suggestFiling,
   topicTags,
   type FilingRule,
@@ -160,7 +161,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
   const continuations = useMemo(() => {
     const note = props.note;
     if (draft || props.inline || duplicates.length || !note.source || note.id ||
-        !note.document || note.text !== roundOutline(note.document.pages)) return [];
+        !note.document || !isRoundCollection(note)) return [];
     return [...library.books.values()].filter(n => canContinueNote(note, n))
       .sort((a,b) => b.document.pages.length - a.document.pages.length);
   }, [props.note, props.inline, draft, duplicates, library]);

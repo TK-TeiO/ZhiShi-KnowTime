@@ -11,7 +11,7 @@ import {
 } from "./richBlocks.ts";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { readDiagram, type Diagram } from "./diagramSpec.ts";
-import { demoSource, progressToken, savedPoint, validatedProgress, type DemoProgress } from "./demoProgress.ts";
+import { appendProgress, demoSource, progressToken, savedPoint, validatedProgress, type DemoProgress } from "./demoProgress.ts";
 import type { Entry } from "./model";
 import type { SavedNote } from "./noteLinks";
 import { readableNote, sectionPath } from "./noteTree.ts";
@@ -98,6 +98,31 @@ export function pageCells(text: string, layout?: Layout) {
     });
 }
 
+export const supplementHeading = "## 补充整理";
+
+// 旧版同源更新只拼接了正文。必须逐字核对完整旧布局和固定追加标记，
+// 才能把补充内容接在最后一栏。旧块、栏宽和原文不变，不用于导入纠错。
+export function supplementLayout(text: string, layout?: Layout) {
+  if (!layout || !Array.isArray(layout.items) || layout.items.length > text.length + 1) return layout;
+  let end = 0;
+  for (const item of layout.items) {
+    if (!item || !Number.isSafeInteger(item.length) || item.length < 1) return layout;
+    end += (end ? 2 : 0) + item.length;
+    if (end >= text.length) return layout;
+  }
+  const marker = (end ? "\n\n" : "") + supplementHeading + "\n\n";
+  if (!text.startsWith(marker, end) || !unpackLayout(text.slice(0, end), layout)) return layout;
+  const extra = text.slice(end + marker.length);
+  if (!extra.trim()) return layout;
+  const lane = layout.widths.length - 1;
+  const parts = pageCells(extra).map(c => c.source);
+  const add = parts.join("\n\n") === extra ? parts : [extra];
+  return {
+    ...layout, revision: revisionOf(text),
+    items: [...layout.items, ...[supplementHeading, ...add].map(s => ({id: crypto.randomUUID(), lane, length: s.length}))],
+  };
+}
+
 function portableLayout(text: string, layout?: Layout) {
   if (!layout || layout.widths.length === 1) return;
   check(!!unpackLayout(text, layout));
@@ -148,22 +173,41 @@ export function demoIndex(text: string, pages: StudyPage[], core?: DemoProgress)
 export function retainDemos(
   text: string,
   pages: StudyPage[],
-  omitted: string[],
+  omitted: {text: string; demoProgress?: DemoProgress}[],
+  demoProgress?: DemoProgress,
 ) {
-  if (!omitted.length) return text;
-  const seen = new Set(
-    demoIndex(text, pages).demos.map((d) => JSON.stringify(d.spec)),
-  );
+  if (!omitted.length) return {text, demoProgress};
+  const core = parseBody(text).clips;
+  const seen = new Set<string>();
+  function include(spec: Diagram, point?: DemoProgress[number]) {
+    const key = JSON.stringify(spec);
+    const state = point ? key + "/" + progressToken(point.value) : key;
+    if (seen.has(state)) return false;
+    seen.add(key);
+    seen.add(state);
+    return true;
+  }
+  function remember(clips: Clip[], progress?: DemoProgress) {
+    clips.forEach(({spec}, slot) => include(spec, progress && savedPoint(progress, slot, demoSource(spec))));
+  }
+  const current = validatedProgress(demoProgress, core);
+  remember(core, current);
+  for (const p of pages) remember(pageClips(p), p.demoProgress);
   const parts = [text];
-  for (const summary of omitted)
-    for (const clip of parseBody(summary).clips) {
-      const key = JSON.stringify(clip.spec);
-      if (!seen.has(key)) {
-        parts.push(clip.fence);
-        seen.add(key);
-      }
+  const extra: DemoProgress = [];
+  for (const summary of omitted) {
+    const clips = parseBody(summary.text).clips;
+    const progress = validatedProgress(summary.demoProgress, clips);
+    for (const [slot, clip] of clips.entries()) {
+      const point = progress && savedPoint(progress, slot, demoSource(clip.spec));
+      if (!include(clip.spec, point)) continue;
+      // 旧摘要文字及部分重复演示已被省略，原序号不能直接沿用。
+      if (point) extra.push({...point, slot: parts.length - 1});
+      parts.push(clip.fence);
     }
-  return parts.join("\n\n");
+  }
+  const result = parts.join("\n\n");
+  return {text: result, demoProgress: checkedProgress(result, appendProgress(current, extra, core.length))};
 }
 
 // 旧版可能只存下文字。仅查原会话中可核实的消息，绝不按标题、位置或相似问题猜测来源。
@@ -305,6 +349,8 @@ export function checkedProgress(text: string, raw: unknown) {
 export function encodeNote(entry: Entry) {
   const { document: d, text, question } = readableNote(entry);
   const assets = usedAssets(text, d.pages, d.assets);
+  const layout = entry.id && entry.source?.threadId && d.pages.length && !localOnly(entry)
+    ? supplementLayout(text, d.layout) : d.layout;
   const data = JSON.stringify({
     format: "zhishi-note",
     ...(d.board ? { board: readBoard(d.board,image), localOnly: localOnly(entry) || undefined } : {}),
@@ -315,7 +361,7 @@ export function encodeNote(entry: Entry) {
         : assets
           ? 2
           : 1,
-    layout: portableLayout(text, d.layout),
+    layout: portableLayout(text, layout),
     assets,
     title: d.title,
     section: d.section,

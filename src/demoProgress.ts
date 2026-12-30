@@ -68,6 +68,13 @@ export function savedPoint(progress: DemoProgress | undefined, slot: number, sou
   if (Array.isArray(progress)) return progress.find(p => p?.slot === slot && p.source === source);
 }
 
+// 拼接正文时按已有演示数平移新增保存点。容量用完也不挤掉旧进度。
+export function appendProgress(prior: DemoProgress | undefined, extra: DemoProgress, offset: number) {
+  const room = maxPerPage - (prior?.length ?? 0);
+  if (!extra.length || room <= 0) return prior;
+  return [...(prior ?? []), ...extra.slice(0, room).map(p => ({ ...p, slot: p.slot + offset }))];
+}
+
 export function rememberDemo(doc: StudyDocument, page: number, point: DemoPoint, mirror = false): StudyDocument {
   const {slot} = point;
   const update = (progress?: DemoProgress) => {

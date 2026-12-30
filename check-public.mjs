@@ -20,6 +20,7 @@ const approved = new Set([
   "test/demo-resume.mjs",
   "test/demo-slider.mjs",
   "test/tag-view.mjs",
+  "test/continued-note.mjs",
   "test/note-open.mjs",
   "test/verify.mjs",
   "test/flow.mjs",

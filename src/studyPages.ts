@@ -3,7 +3,7 @@ import { captured, type DemoProgress } from "./demoProgress.ts";
 import { roundOutline } from "./chatReading.ts";
 import { plainProse } from "./noteProse.ts";
 import { localKnowledge, normalizeTags } from "./answerKnowledge.ts";
-import { suggestFiling } from "./noteFiling.ts";
+import { markRoundCollection, suggestFiling } from "./noteFiling.ts";
 import type { Entry } from "./model";
 import {
   buildPrompt,
@@ -95,7 +95,7 @@ function noteRounds(
   single = false,
 ) {
   const rounds: { question?: Message; reply: Message; index: number }[] = [];
-  const priorSummaries: string[] = [];
+  const priorSummaries: Message[] = [];
   let question: Message | undefined;
   for (let i = 0; i < end; i++) {
     const reply = messages[i];
@@ -111,7 +111,7 @@ function noteRounds(
       rounds.length &&
       !question?.imageAttached
     ) {
-      priorSummaries.push(reply.text);
+      priorSummaries.push(reply);
     } else {
       rounds.push({ question, reply, index: i });
     }
@@ -244,11 +244,15 @@ export function collectPages(
     heading(summary?.text || "") ||
     thread.title ||
     first.question.split("\n")[0].slice(0, 64);
-  const text =
+  const core =
     summary?.text.replace(/^\s*#\s+[^\n]+\n+/, "").trim() ||
     roundOutline(pages);
   const originIds = pages.flatMap((p) => (p.originId ? [p.originId] : []));
-  const demoProgress = summary && captured(summary);
+  const {text, demoProgress} = retainDemos(
+    core, pages,
+    priorSummaries.map(m => ({text: m.text, demoProgress: captured(m)})),
+    summary && captured(summary),
+  );
   const document: StudyDocument = {
     version: 1,
     ...(demoProgress && {demoProgress}),
@@ -261,15 +265,17 @@ export function collectPages(
     ...(summaryOmitted ? { summaryOmitted } : {}),
   };
   document.section = suggestFiling(document).section;
-  return {
+  const draft: Entry = {
     id: "",
     day,
     kind: "知识笔记",
-    text: retainDemos(text, pages, priorSummaries),
+    text,
     source,
     ...(single ? { question: first.question } : {}),
     document,
   };
+  if (!summary && !single) markRoundCollection(draft);
+  return draft;
 }
 // 列表只需要首个结果，打开后才遍历其余页面。-1 是核心笔记。
 export function* matchingNotePages(

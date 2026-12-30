@@ -12,6 +12,7 @@ import {fixture,exercise,exampleAnswer,followupAnswer} from "./flow.mjs";
 import {desktop} from "./desktop.mjs";
 import {checkSlider} from "./demo-slider.mjs";
 import {checkTagView} from "./tag-view.mjs";
+import {checkContinuedNote} from "./continued-note.mjs";
 import {encodeNote,decodeNote} from "../src/noteFormat.ts";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -276,6 +277,7 @@ async function windows(){
   finally{mock.close()}
   if(!live)await step("问答演示拖动、保存和离线续学",()=>checkSlider(exe));
   if(!live)await step("问答和笔记的标签列表、筛选和图谱",()=>checkTagView(exe));
+  if(!live)await step("整理演示追加、分栏续学和导出重开",()=>checkContinuedNote(exe));
   if(live)await desktop(exe,fixture(),(start,read)=>run(start,read,null,true));
 }
 let ok=false;

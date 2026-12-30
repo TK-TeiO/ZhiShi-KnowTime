@@ -1,5 +1,7 @@
 import { localKnowledge, normalizeTags, tagKey } from "./answerKnowledge.ts";
 import { roundOutline } from "./chatReading.ts";
+import { appendProgress, validatedProgress } from "./demoProgress.ts";
+import { checkedProgress, parseBody, supplementHeading, supplementLayout } from "./noteFormat.ts";
 import {
   hasStudyPage,
   validLinks,
@@ -336,13 +338,37 @@ export function sameSource(draft: Entry, saved: SavedNote) {
   );
 }
 
+// 整段收录有时在目录后附带旧整理里的演示。只认本次生成且未改动的原文草稿，
+// 不按外形相似的 AI 提炼结果猜测。标记不随笔记入库或导出。
+const collections = new WeakMap<Entry, string>();
+export function markRoundCollection(draft: Entry) {
+  collections.set(draft, draft.text);
+}
+export function isRoundCollection(draft: Entry) {
+  const text = collections.get(draft);
+  return text !== undefined && text === draft.text;
+}
+
+// 已入库的整段笔记可能只有一问。自测题可编辑，只看原始目录及其后附的内容。
+// 此判断用于标签计数和定位旧目录，不能据此授权将新稿追加到旧稿。
+function savedOutline(note: Entry) {
+  const pages = note.document?.pages;
+  if (!note.id || !note.text || !pages?.length || !pages.every(p => p.question) ||
+      (pages.length === 1 && note.text === pages[0].answer)) return;
+  const outline = roundOutline(pages);
+  if (note.text === outline || note.text.startsWith(outline + "\n\n")) return outline;
+}
+export function isSavedRoundCollection(note: Entry) {
+  return savedOutline(note) !== undefined;
+}
+
 // 只对同一会话中已完整收录的前几轮提供追加。不能用相同标题、相似正文或分支猜来源。
 export function canContinueNote(draft: Entry, saved: SavedNote) {
   const prior = saved.document, next = draft.document;
   if (!next || !saved.id || draft.id || !draft.source?.threadId ||
       saved.source?.threadId !== draft.source.threadId ||
       saved.source.messageIndex >= draft.source.messageIndex ||
-      next.localOnly || prior.localOnly || !prior.pages.length || draft.text !== roundOutline(next.pages) ||
+      next.localOnly || prior.localOnly || !prior.pages.length || !isRoundCollection(draft) ||
       prior.pages.length >= next.pages.length ||
       !prior.pages.every((p,i) => !p.excerpt && !!p.originId && next.pages[i].originId === p.originId))
     return false;
@@ -360,13 +386,18 @@ export function continueNote(saved: SavedNote, draft: Entry): SavedNote {
   const prior = saved.document, fresh = draft.document!;
   const extra = fresh.pages.slice(prior.pages.length);
   const pages = [...prior.pages, ...extra];
+  const outline = prior.layout ? undefined : savedOutline(saved);
+  const demos = draft.text.slice(roundOutline(fresh.pages).length);
+  const plainOutline = saved.text === outline;
+  const refresh = plainOutline || (outline !== undefined && saved.text === outline + demos);
   // 旧页可能已经手写批注、调过分栏或移除了原图。保留原对象和所有页码。
   return {
     ...saved,
     source: draft.source,
-    text: !prior.layout && saved.text === roundOutline(prior.pages) ? draft.text : saved.text,
+    text: refresh ? roundOutline(pages) + demos : saved.text,
     document: {
       ...prior,
+      ...(plainOutline && fresh.demoProgress && {demoProgress: fresh.demoProgress}),
       pages,
       originIds: pages.map(p => p.originId!),
       tags: normalizeTags([...(prior.tags ?? []), ...extra.flatMap(p => p.tags ?? [])]),
@@ -448,15 +479,27 @@ export function updateDraft(
 ): SavedNote {
   const fresh = draft.document!;
   const old = saved.document;
+  let text = saved.text;
+  let {layout, demoProgress} = old;
+  if (append && !text.includes(draft.text)) {
+    text = [saved.text, supplementHeading, draft.text].filter(Boolean).join("\n\n");
+    layout = supplementLayout(text, layout);
+    if (demoProgress || fresh.demoProgress) {
+      // 先按各自原文验证，避免已删演示的保存点被同位置的新增演示复用。
+      const prior = parseBody(saved.text).clips;
+      const kept = validatedProgress(demoProgress, prior);
+      const added = checkedProgress(draft.text, fresh.demoProgress) ?? [];
+      demoProgress = checkedProgress(text, appendProgress(kept, added, prior.length));
+    }
+  }
   return {
     ...saved,
     source: draft.source ?? saved.source,
-    text:
-      append && !saved.text.includes(draft.text)
-        ? saved.text + "\n\n## 补充整理\n\n" + draft.text
-        : saved.text,
+    text,
     document: {
       ...old,
+      ...(layout && {layout}),
+      ...(old.demoProgress || demoProgress ? {demoProgress} : {}),
       originIds: fresh.originIds ?? old.originIds,
       tags: old.tags ?? fresh.tags,
       points: old.points ?? fresh.points,
