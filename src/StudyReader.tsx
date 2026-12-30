@@ -91,6 +91,7 @@ type ReaderProps = {
   query?: string;
   matchedPages?:number[];
   initialPage?: number;
+  initialAnchor?: string;
   close: () => void;
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
@@ -156,7 +157,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
     [notes],
   );
   const [trail, setTrail] = useState<Visit[]>([
-    { id: props.note.id, query: props.query, page:props.initialPage,matchedPages:props.matchedPages },
+    { id: props.note.id, query: props.query, page:props.initialPage,matchedPages:props.matchedPages,anchor:props.initialAnchor },
   ]);
   const visit = trail[trail.length - 1];
   const [draft, choose] = useState<Entry>();
@@ -410,6 +411,7 @@ function ReaderView({
     links.length !== originalLinks.length ||
     links.some((l, i) => !sameLink(l, originalLinks[i])) ||
     doc.board !== original.board ||
+    doc.bookRefs !== original.bookRefs ||
     doc.layout !== original.layout ||
     doc.demoProgress !== original.demoProgress ||
     text !== note.text ||
@@ -1065,9 +1067,15 @@ function ReaderView({
                 />
               )}
               {metadata}
-              {inline?.openBook&&sources(doc).map((ref,i)=><button key={i} type="button" className="ks-latest" onClick={()=>inline.openBook?.(ref)}>
+              {inline?.openBook&&sources(doc).map((ref,i)=><div key={i} style={{display:"flex",alignItems:"center",gap:6}}>
+                <button type="button" className="ks-latest" style={{flex:1,minWidth:0}} onClick={()=>inline.openBook?.(ref)}>
                 <b>回到资料原文</b><span>{ref.label||"第 "+ref.page+" 页"}{ref.area?" · 框选 "+(i+1):""}</span><ChevronRight/>
-              </button>)}
+                </button>
+                <button type="button" className="text" aria-label={"解除引用 "+(i+1)} onClick={async()=>{
+                  if(await ask({title:"解除这条引用？",subject:ref.label||"第 "+ref.page+" 页",message:"保留笔记里的文字、题图和书架原件。",action:"解除引用"}))
+                    setDoc(current=>({...current,bookRef:undefined,bookRefs:sources(current).filter((_,j)=>i!==j)}));
+                }}>解除</button>
+              </div>)}
               {followups && !outlineOnly && (
                 <button type="button" className="ks-latest" onClick={() => jump(doc.pages.length - 1)}>
                   <MessageCircle/><b>最新追问</b><span>{doc.pages.at(-1)!.question}</span><ChevronRight/>

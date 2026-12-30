@@ -41,6 +41,7 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import { makeExcerpt } from "./bookExcerpt";
+import {sources as bookSources,sourceKey} from "./bookRef";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
 import {RecallDialog} from "./RecallDialog";
@@ -127,7 +128,7 @@ import { petProvider } from "./liveProvider";
 import { LearningSettings } from "./SpeechSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
-import { encodeBackup } from "./libraryBackup";
+import { encodeBackup,previewBackup } from "./libraryBackup";
 import "./style.css";
 import { PanelLeft, Bell, CircleUserRound } from "lucide-react";
 import { Week } from "./Week";
@@ -476,7 +477,7 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
-  const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[]}>();
+  const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[];anchor?:string}>();
   const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
   const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
   const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
@@ -1742,10 +1743,29 @@ function App({ initial }: { initial: Data }) {
               jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
               ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
               notes={d.notes}
-              visit={id=>{
+              backup={async()=>{
+                await readyForMigration();
+                const body=previewBackup(encodeBackup(ref.current)).body;
+                return call<string|null>("copy_learning_library",{body});
+              }}
+              practice={id=>openRecall({noteId:id,create:true})}
+              relink={async(id,old,next)=>{
+                if(!await ask({title:"重新定位这条引用？",subject:old.label||"第 "+old.page+" 页",
+                  message:"改到 "+next.label+(next.area?" 的框选区域":"")+"。保留原笔记内容。",action:"更新定位"}))return false;
+                const entry=ref.current.notes.find(n=>n.id===id&&n.kind==="知识笔记");
+                const refs=bookSources(entry?.document);
+                const index=refs.findIndex(r=>sourceKey(r)===sourceKey(old));
+                if(!entry?.document||index<0)throw Error("原引用已变化，请重新选择。");
+                if(refs.some(r=>sourceKey(r)===sourceKey(next)))throw Error("本篇笔记已引用此处。");
+                refs[index]={...next,anchor:refs[index].anchor};
+                if(!await writeNote({...entry,document:{...entry.document,bookRef:undefined,bookRefs:refs}},false))
+                  throw Error("新定位尚未写入磁盘，请在主窗口重试保存。");
+                return true;
+              }}
+              visit={(id,anchor)=>{
                 const entry=ref.current.notes.find(n=>n.kind==="知识笔记"&&n.id===id);
                 if(!entry)return inform("找不到笔记","这条引用的笔记已移除。");
-                go(notesPage,()=>{setClipVisit("");setOpenedNote({entry})});
+                go(notesPage,()=>{setClipVisit("");setOpenedNote({entry,page:anchor?-1:undefined,anchor})});
               }}
               note={async(clip,target)=>{
                 const parent=target?ref.current.notes.find(n=>n.id===target&&n.kind==="知识笔记"):undefined;

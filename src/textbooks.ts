@@ -12,7 +12,7 @@ export type Book={id:string;format:"PDF"|"PPTX"|"MD"|"DOCX"|"EPUB";title:string;
 export type ReaderDoc=PDFDocumentProxy|SlideDeck|FlowBook;
 type ReaderPage=PDFPageProxy|SlidePage|FlowPage;
 export type Run=[string,number,number,number,number];
-export type Kind="text"|"scan"|"ocr"|"failed";
+export type Kind="text"|"scan"|"ocr"|"failed"|"corrected";
 export type Hit={id:string;n:number;kind:Kind;excerpt:string};
 export type Chapter={title:string;page:number;depth:number;y?:number};
 export function data<T=void>(action:string,args:object={}){
@@ -118,7 +118,7 @@ async function readText(page:ReaderPage){
 export interface OcrProvider {
   recognize(canvas:HTMLCanvasElement,signal:AbortSignal):Promise<Run[]>;
 }
-const windowsOcr:OcrProvider={
+export const windowsOcr:OcrProvider={
   async recognize(canvas,signal){
     signal.throwIfAborted();
     const {width,height}=canvas;

@@ -80,7 +80,9 @@ export function useNoteLocation(o:LocationOptions){
       const p=paragraphPositions(o.text,o.layout).find(row=>row.key===o.anchor);
       const page=root.querySelector('[data-note-page="'+o.page+'"]');
       const scope=p?.cell?page?.querySelector('[data-prose-cell="'+p.cell+'"]')??page:page;
-      const node=p&&scope?.querySelector<HTMLElement>('[data-note-offset="'+p.offset+'"]');
+      const node=o.anchor.startsWith("photo:")
+        ?page?.querySelector<HTMLElement>('[data-note-photo="'+CSS.escape(o.anchor.slice(6))+'"]')
+        :p&&scope?.querySelector<HTMLElement>('[data-note-offset="'+p.offset+'"]');
       hits.current=node?[{node}]:[];
     }else hits.current=matches(root,o.term);
     const scroll=first&&!returning.current;

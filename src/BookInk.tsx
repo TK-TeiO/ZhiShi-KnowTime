@@ -10,6 +10,10 @@ const colors=["#265ccb","#c43f32","#128363","#252934"];
 const markers=["#ffda30","#80e6ad","#fd92bd","#79c7ff"];
 const saved=new Map<string,Promise<void>>();
 const pending=new Map<string,Stroke[]>();
+export async function flushInk(){
+  await Promise.all(saved.values());
+  if(pending.size)throw Error("还有手写批注未保存，请先回到对应页重试。");
+}
 function path(points:Point[],ratio:number){
   return "M"+points.map(([x,y])=>x+" "+y*ratio).join(" L")+(points.length===1?" l.01 0":"");
 }
@@ -25,11 +29,13 @@ export function useInk(id:string,n:number,clipping=false,exitClip?:()=>void){
   const [bar,setBar]=useState<HTMLDivElement|null>(null);
   const [tool,select]=useState<Tool>("读"),[pen,setPen]=useState(0),[marker,setMarker]=useState(0);
   const highlight=tool==="标";
-  return {read:()=>select("读"),bar:<div className="tb-ink-bar" ref={setBar}/>,layer:<InkPage key={id+n} {...{id,n,bar}} tool={clipping?"读":tool}
+  const [revision,refresh]=useState(0);
+  return {revision,read:()=>select("读"),bar:<div className="tb-ink-bar" ref={setBar}/>,layer:<InkPage key={id+n} {...{id,n,bar}} changed={()=>refresh(i=>i+1)} tool={clipping?"读":tool}
     select={t=>{exitClip?.();select(t)}}
     color={(highlight?markers:colors)[highlight?marker:pen]} choose={highlight?setMarker:setPen}/>};
 }
-function InkPage({id,n,bar,tool,select,color,choose}:{
+function InkPage({id,n,bar,tool,select,color,choose,changed}:{
+  changed:()=>void;
   id:string;n:number;bar:HTMLDivElement|null;tool:Tool;select:(t:Tool)=>void;color:string;choose:(i:number)=>void;
 }){
   const key=id+"-"+n,svg=useRef<SVGSVGElement>(null);
@@ -54,7 +60,7 @@ function InkPage({id,n,bar,tool,select,color,choose}:{
     const job=(saved.get(key)??Promise.resolve()).then(async()=>{
       try{
         await data("save_ink",{id,n,lines:next});
-        if(pending.get(key)===next){pending.delete(key);if(live.current)say("已保存")}
+        if(pending.get(key)===next){pending.delete(key);changed();if(live.current)say("已保存")}
       }catch{if(live.current)say("未保存")}
     });
     saved.set(key,job);

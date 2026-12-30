@@ -89,6 +89,26 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb .tb-row {display:flex;gap:4px;justify-content:space-between}
 .tb .tb-row button,.tb .tb-foot button {font-size:13px;color:var(--green);background:var(--mint);padding:4px 8px}
 .tb .tb-link {display:grid;gap:10px;padding:12px;margin:8px 0;border:1px solid var(--edge);border-radius:10px;overflow-wrap:anywhere}
+.tb .tb-tools {margin:10px 0;font-size:13px}
+.tb .tb-tools summary {padding:7px 0;cursor:pointer;color:var(--green)}
+.tb .tb-tools[open] {padding-bottom:10px;border-bottom:1px solid var(--edge)}
+.tb .tb-piece {display:flex;align-items:center;gap:5px;padding:6px 0;font-size:13px;border-bottom:1px solid var(--edge)}
+.tb .tb-piece img {width:45px;height:40px}
+.tb .tb-piece span {flex:1;overflow-wrap:anywhere}
+.tb .tb-piece button {padding:3px;color:var(--green)}
+.tb .tb-editor .tb-keep {display:flex;align-items:center;color:var(--ink)}
+.tb .tb-editor .tb-keep input {width:auto;accent-color:var(--green)}
+.tb .tb-title>.tb-row {flex:none;gap:10px}
+.tb .tb-title>.tb-row button {padding:10px 14px;font-size:14px}
+.tb .tb-title>.tb-row .tb-cta {background:var(--green);color:white}
+.tb .tb-tabs {display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.tb .tb-tabs button {font-weight:600;padding:8px 14px}
+.tb .tb-index article {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0;border-top:1px solid var(--edge)}
+.tb .tb-index article>button {flex:none}
+.tb .tb-index article>div {min-width:0;overflow-wrap:anywhere}
+.tb .tb-index article>div>div {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tb .tb-index article>div button {color:var(--green);background:var(--soft);font-size:13px;white-space:normal;text-align:left}
+.tb .tb-index article>div button:hover {background:var(--mint)}
 .tb aside nav {padding:8px 4px;gap:0}
 .tb aside nav button {padding:5px 2px;white-space:nowrap}
 .tb .tb-page .tb-ink {mix-blend-mode:multiply}

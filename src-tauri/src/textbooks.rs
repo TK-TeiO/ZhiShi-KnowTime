@@ -25,8 +25,51 @@ fn db() -> R<Connection> {
  CREATE TABLE IF NOT EXISTS books(id TEXT PRIMARY KEY,title TEXT,size INTEGER,pages INTEGER,pos TEXT,visited INTEGER);
  CREATE TABLE IF NOT EXISTS book_formats(book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,format TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS book_ink(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,strokes TEXT NOT NULL,PRIMARY KEY(book,n));
+ CREATE TABLE IF NOT EXISTS book_chapters(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,title TEXT NOT NULL,PRIMARY KEY(book,n));
  CREATE TABLE IF NOT EXISTS pages(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,kind TEXT,runs TEXT,plain TEXT,PRIMARY KEY(book,n));").map_err(err)?;
     Ok(c)
+}
+// Read the manifest from a compact snapshot, never recurse over the user's folder.
+pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
+    let target = dir.join("学习资料");
+    fs::create_dir(&target).map_err(err)?;
+    let path = target.join("shelf.sqlite3");
+    db()?
+        .backup(rusqlite::DatabaseName::Main, &path, None)
+        .map_err(err)?;
+    let snapshot = Connection::open(&path).map_err(err)?;
+    snapshot.execute_batch("VACUUM").map_err(err)?;
+    let mut query=snapshot.prepare("SELECT id,size,COALESCE(format,'PDF') FROM books LEFT JOIN book_formats ON books.id=book_formats.book").map_err(err)?;
+    let rows = query
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, u64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })
+        .map_err(err)?;
+    for row in rows {
+        let (id, size, format) = row.map_err(err)?;
+        if !matches!(format.as_str(), "PDF" | "PPTX" | "EPUB" | "MD" | "DOCX") {
+            return Err("资料格式无效".into());
+        }
+        let source = pdf(&id)?.with_extension(format.to_ascii_lowercase());
+        let meta =
+            fs::symlink_metadata(&source).map_err(|_| "书架有副本缺失，请重新导入原件后再备份")?;
+        if !meta.is_file() || meta.len() != size {
+            return Err("书架副本异常，请先检查原件".into());
+        }
+        let mut output =
+            fs::File::create_new(target.join(source.file_name().ok_or("资料文件名错误")?))
+                .map_err(err)?;
+        let mut input = fs::File::open(source).map_err(err)?;
+        if std::io::copy(&mut input, &mut output).map_err(err)? != size {
+            return Err("资料复制不完整".into());
+        }
+        output.sync_all().map_err(err)?;
+    }
+    Ok(())
 }
 fn pdf(id: &str) -> R<PathBuf> {
     if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -319,6 +362,38 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
             }
             return Ok(json!({"id":key,"duplicate":added==0}));
         }
+        "navigation" => {
+            let mut q = c
+                .prepare("SELECT n,title FROM book_chapters WHERE book=?")
+                .map_err(err)?;
+            let chapters = q
+                .query_map([id], |r| {
+                    Ok((r.get::<_, u32>(0)?.to_string(), Value::String(r.get(1)?)))
+                })
+                .map_err(err)?
+                .collect::<Result<serde_json::Map<String, Value>, _>>()
+                .map_err(err)?;
+            let mut q = c
+                .prepare("SELECT n FROM book_ink WHERE book=? AND strokes!='[]' ORDER BY n")
+                .map_err(err)?;
+            let ink = q
+                .query_map([id], |r| r.get::<_, u32>(0))
+                .map_err(err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(err)?;
+            return Ok(json!({"chapters":chapters,"ink":ink}));
+        }
+        "chapter" => {
+            let title = args["title"].as_str().unwrap_or("").trim();
+            if title.is_empty() {
+                c.execute("DELETE FROM book_chapters WHERE book=? AND n=?", params![id, n]).map_err(err)?;
+            } else if title.chars().count() > 120 || c.execute(
+                "INSERT OR REPLACE INTO book_chapters SELECT id,?,? FROM books WHERE id=? AND ? BETWEEN 1 AND pages",
+                params![n, title, id, n],
+            ).map_err(err)? == 0 {
+                return Err("目录标题或页码无效".into());
+            }
+        }
         "ink" => {
             let s: String = c
                 .query_row(
@@ -356,7 +431,9 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
                 .filter_map(|r| r[0].as_str())
                 .collect::<String>();
             let data = args["runs"].to_string();
-            if data.len() > 4_000_000 || !matches!(kind, "ocr" | "text" | "scan" | "failed") {
+            if data.len() > 4_000_000
+                || !matches!(kind, "ocr" | "text" | "scan" | "failed" | "corrected")
+            {
                 return Err("无法保存该页文字".into());
             }
             if c.execute("INSERT OR REPLACE INTO pages SELECT id,?,?,?,? FROM books WHERE id=? AND ? BETWEEN 1 AND pages",params![n,kind,data,normalized(&text),id,n]).map_err(err)?==0{return Err("书籍或页码无效".into())}

@@ -140,7 +140,7 @@ export function NoteImage({ photo, src, change, blur }: Props) {
     </button>
   );
   return (
-    <figure className="ni-photo">
+    <figure className="ni-photo" data-note-photo={photo.id}>
       {change && (
         <div className="nr-actions">
           {alignment.map(([name, pos, Icon]) => (

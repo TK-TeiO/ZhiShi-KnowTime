@@ -353,14 +353,18 @@ fn validate_backup(body: &str) -> R<()> {
 }
 
 fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
+    write_copy(parent, body, exe, false)
+}
+
+fn write_copy(parent:&Path,body:&str,exe:&Path,with_shelf:bool)->R<String>{
     validate_backup(body)?;
     if !parent.is_absolute() || !parent.is_dir() {
         return Err("请选择已有的本地文件夹。".into());
     }
-    let root = parent.join(COPY_DIR);
+    let root = parent.join(if with_shelf {"知时学习迁移副本"}else{COPY_DIR});
     // Reserve the entire namespace, including storage.path, logs and WebView.
     fs::create_dir(&root).map_err(|e| match e.kind() {
-        ErrorKind::AlreadyExists => "已有“知时恢复副本”，请另选文件夹。".to_owned(),
+        ErrorKind::AlreadyExists => "已有同名副本，请另选空文件夹。".to_owned(),
         _ => err(e),
     })?;
     let dir = root.join("知时数据");
@@ -377,6 +381,7 @@ fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
         let same: bool = reopened.query_row("SELECT body=?1 FROM journal WHERE id=1", [body], |r| r.get(0)).map_err(err)?;
         if !same { return Err("恢复副本内容校验失败。".into()); }
     }
+    if with_shelf { super::textbooks::copy_shelf(&dir)?; }
     // Publish the program last. Never copy the original user data directory.
     let mut program = NamedTempFile::new_in(&root).map_err(err)?;
     let mut source = File::open(exe).map_err(err)?;
@@ -390,6 +395,25 @@ fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
     let path = root.join("知时.exe");
     program.persist_noclobber(&path).map_err(err)?;
     Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub async fn copy_learning_library(body:String)->R<Option<String>>{
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        let parent=if cfg!(debug_assertions)
+            && std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--test-window"))
+            && std::env::current_exe().map_err(err)?.file_name()==Some(std::ffi::OsStr::new("zhishi-ui-test.exe")){
+            data_dir().map_err(err)?
+        }else{
+            let Some(choice)=pick_local(false)? else{return Ok(None)};
+            PathBuf::from(choice)
+        };
+        let exe=std::env::current_exe().map_err(err)?;
+        write_copy(&parent,&body,&exe,true).map(Some)
+    }).await.map_err(err)?;
+    #[cfg(not(windows))]
+    Err("目前仅支持 Windows 桌面版".into())
 }
 
 #[tauri::command]

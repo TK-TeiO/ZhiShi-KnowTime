@@ -39,7 +39,7 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
     if(restored){
       // The hidden-window guard requires the test basename and an explicit
       // local path. Keep the recovered SQLite file exactly as created.
-      const recovered=join(root,"知时恢复副本");
+      const recovered=restored==="learning"?join(library,"知时学习迁移副本"):join(root,"知时恢复副本");
       program=join(recovered,"zhishi-ui-test.exe");
       await copyFile(join(recovered,"知时.exe"),program);
       await writeFile(join(recovered,"知时数据","storage.path"),".",{flag:"wx"});
