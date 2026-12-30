@@ -1,7 +1,5 @@
 import type {LeaveNote,WriteNote} from "./useNoteSession";
 import {imeKey} from "./noteKeys";
-import {lazy,Suspense} from "react";
-const TextbookShelf=lazy(()=>import("./TextbookShelf"));
 import {useNoteWindow} from "./useNoteWindow";
 import { localOnly } from "./excerpts.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -44,7 +42,6 @@ import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 const PreviewTags=memo(ListPreview);
 type Props = {
-  askBook:(q:string)=>void;
   due:number;
   recall:(id:string,create:boolean)=>void;
   teach:(id:string)=>void;
@@ -76,7 +73,6 @@ type Props = {
 };
 
 export function KnowledgeNotes({
-  askBook,
   due,recall,teach,
   shelf,changeShelf,organizeNotes,
   maps, onMap,
@@ -101,7 +97,6 @@ export function KnowledgeNotes({
   const tree = useMemo(() => buildNoteTree(notes), [notes]);
   const [scope, setScope] = useState<string | null>(null);
   const [mapping,showMap]=useState(false);
-  const [books,showBooks]=useState(false);
   const views=useRef(new Map<string,import("./noteBoard").Camera>());
   const key=mapKey(scope);
   const [term, search] = useState("");
@@ -324,13 +319,6 @@ export function KnowledgeNotes({
   }
   return (
     <div className="kn-workspace" data-folded={hideDirectory}>
-      {books&&<Suspense fallback={<span>打开学习资料…</span>}>
-        <TextbookShelf close={()=>showBooks(false)} ask={askBook} note={(title,text)=>{
-          const n=newKnowledgeNote(today,"教材摘录");
-          n.document.title=title.slice(0,60);n.text=text;
-          showBooks(false);void importDraft(n);
-        }}/>
-      </Suspense>}
       {!hideDirectory && (
         <div className="kn-directory">
           <h2>
@@ -363,9 +351,6 @@ export function KnowledgeNotes({
               <ArchiveRestore/>恢复{draftCount>0&&<i>{draftCount}</i>}
             </button>
           </div>
-          <button className="sm-toggle" onClick={async()=>{
-            if(!unsaved.current||await leaveCurrent())showBooks(true);
-          }}><BookOpen/>学习资料<span>PDF 书架</span></button>
           <button className="sm-toggle" aria-pressed={mapping} onClick={async()=>{
             if(!mapping&&unsaved.current&&!(await leaveCurrent()))return;
             const target=matches.find(n=>n.id===reader.entry?.id)??matches[0]??inScope[0];

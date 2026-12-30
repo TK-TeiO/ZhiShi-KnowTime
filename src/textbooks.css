@@ -1,6 +1,11 @@
-dialog.tb {width:min(1520px,97vw);height:95vh;max-width:none;max-height:none;margin:auto;padding:0;border:1px solid var(--edge);border-radius:16px;background:var(--surface);color:var(--ink);overflow:hidden;font-size:14px;box-shadow:0 20px 80px #071b2433}
-.tb::backdrop {background:#0a171f61}
-.tb[open],.tb aside,.tb-right,.tb-hit,.tb-book span,.tb-empty {display:flex;flex-direction:column}
+main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;background:var(--surface)}
+.tb-main > .notice {margin:8px 14px;max-width:none;flex:none}
+.tb-main > .tb {width:100%;max-width:none;flex:1;min-height:0;margin:0;overflow:hidden;color:var(--ink);font-size:14px}
+.tb:not([hidden]),.tb aside:not([hidden]),.tb-right,.tb-hit,.tb-book span,.tb-empty {display:flex;flex-direction:column}
+.tb[hidden],.tb aside[hidden] {display:none}
+.tb .tb-body[data-folded=true] {grid-template-columns:minmax(0,1fr)}
+.shell:has(.tb-main .tb-shelf) .sideToggle {visibility:hidden}
+.tb section {border:none;border-radius:0;box-shadow:none}
 .tb :is(header,.tb-bar,.tb-foot,.tb-title,.tb-query,.tb-range,.tb-check,nav,footer),.tb button {display:flex;align-items:center;gap:8px}
 .tb button {justify-content:center;background:none;color:inherit;border:0;box-shadow:none;border-radius:8px;padding:7px 10px;font-size:14px;line-height:1.45;min-height:32px;white-space:normal;cursor:pointer}
 .tb button:disabled {opacity:.45;cursor:default}
@@ -15,9 +20,12 @@ dialog.tb {width:min(1520px,97vw);height:95vh;max-width:none;max-height:none;mar
 .tb h2,.tb h3 {margin:4px 0;color:var(--ink)}
 .tb h2 {font-size:25px}
 .tb h3 {font-size:16px}
-.tb-shelf {overflow:auto;padding:clamp(22px,4vw,60px);width:100%;max-width:1260px;align-self:center;flex:1}
+.tb-shelf {overflow:auto;padding:clamp(22px,3vw,52px) clamp(24px,5vw,96px);width:100%;align-self:center;flex:1}
+.tb-shelf h2 small {background:var(--mint);color:var(--green);border-radius:20px;padding:3px 10px;vertical-align:middle;margin-left:5px}
+.tb .tb-shelf>.tb-query {padding:5px 15px;margin-bottom:26px}
+.tb-title button {flex:none}
 .tb-title {justify-content:space-between;margin-bottom:22px}
-.tb-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px;margin:18px 0}
+.tb-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(325px,1fr));gap:18px;margin:14px 0 24px}
 .tb-grid article {position:relative;border:1px solid var(--edge);border-radius:12px;overflow:hidden}
 .tb .tb-book {padding:18px 42px 18px 16px;gap:16px;width:100%;text-align:left;justify-content:start}
 .tb-book i {display:grid;align-content:space-between;justify-items:start;font-size:11px;font-style:normal;letter-spacing:2px;background:#17675f;color:white;padding:15px;border-radius:4px 8px 8px 4px;width:78px;height:108px;box-shadow:inset 5px 0 #0002,inset 6px 0 #fff3,0 5px 12px #10182014;flex:none}

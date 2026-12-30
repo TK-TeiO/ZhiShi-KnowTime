@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
+import { newKnowledgeNote } from "./noteTree";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
 import {RecallDialog} from "./RecallDialog";
@@ -154,6 +155,8 @@ import { ask, inform, PromptHost } from "./PromptHost";
 const isPet = location.hash === "#pet";
 const root = createRoot(document.getElementById("root")!);
 const notesPage = 5;
+const booksPage = 6;
+const TextbookShelf = React.lazy(() => import("./TextbookShelf"));
 const pages = [
   "今日专注",
   "知识问答",
@@ -161,6 +164,7 @@ const pages = [
   "设置",
   "时间安排",
   "知识笔记",
+  "学习资料",
 ];
 const icons = [
   AlarmClock,
@@ -169,6 +173,7 @@ const icons = [
   Settings,
   CalendarDays,
   NotebookPen,
+  BookOpen,
 ];
 const fullDay = (d: string) =>
   new Date(d + "T12:00:00").toLocaleDateString("zh-CN", {
@@ -401,6 +406,8 @@ function App({ initial }: { initial: Data }) {
     [webWide, setWebWide] = useState(false),
     [chatHidden, hideLibrary] = useState(false),
     [notesHidden, hideDirectory] = useState(false),
+    [booksMounted, mountBooks] = useState(false),
+    [bookHidden, hideBookPanel] = useState(false),
     [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean;review?:Card}>(),
     [key, secret] = useState(""),
     [liveActive, setLiveActive] = useState(false);
@@ -435,13 +442,16 @@ function App({ initial }: { initial: Data }) {
         ? !chatHidden
         : page === notesPage
           ? !notesHidden
+          : page === booksPage
+            ? !bookHidden
           : drawer;
   React.useLayoutEffect(() => {
-    if (page === 3) document.querySelector("main")?.scrollTo(0, 0);
-  }, [page, settingsPage]);
+    document.querySelector("main")?.scrollTo(0, 0);
+  }, [page, page === 3 ? settingsPage : null]);
   function go(next: number, after?: () => void, website = false) {
     const enter = () => {
       if (next !== notesPage) setClipVisit("");
+      if (next === booksPage) mountBooks(true);
       setWebWide(false);
       setWebMode(next === 1 && website);
       setPage(next);
@@ -1171,6 +1181,8 @@ function App({ initial }: { initial: Data }) {
                 ? hideLibrary(!chatHidden)
                 : page === notesPage
                   ? hideDirectory(!notesHidden)
+                  : page === booksPage
+                    ? hideBookPanel(!bookHidden)
                   : expand(!drawer)
           }
           aria-label={sideOpen ? "收起侧栏" : "展开侧栏"}
@@ -1183,7 +1195,7 @@ function App({ initial }: { initial: Data }) {
           知时
         </div>
         <nav aria-label="主导航">
-          {[0, 4, 1, notesPage, 2, 3].map((i) => {
+          {[0, 4, 1, notesPage, booksPage, 2, 3].map((i) => {
             const Icon = icons[i];
             return (
               <button
@@ -1234,7 +1246,7 @@ function App({ initial }: { initial: Data }) {
             select={selectSettings}
           />
         )}
-        {drawer && page !== 3 && page !== 1 && page !== notesPage && (
+        {drawer && page !== 3 && page !== 1 && page !== notesPage && page !== booksPage && (
           <aside className="shortcuts">
             <h2>
               <CalendarDays />
@@ -1291,15 +1303,17 @@ function App({ initial }: { initial: Data }) {
           </aside>
         )}
         <main
-          key={page}
           className={
             page === 1
               ? "chat-main" + (basket.open ? " ex-open" : "")
               : page === notesPage
                 ? "kn-main"
+                : page === booksPage
+                  ? "tb-main"
                 : undefined
           }
         >
+          <React.Fragment key={page}>
           {notice && (
             <div className="notice" role="status">
               <Bell />
@@ -1570,7 +1584,6 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
-              askBook={q=>go(1,()=>chats.seed(q))}
               showTags={openTags}
               due={due} recall={(noteId,create)=>openRecall({noteId,create})}
               teach={noteId=>openGrowth({bookId:partnerBook,noteId})}
@@ -1719,6 +1732,18 @@ function App({ initial }: { initial: Data }) {
               )}
             </div>
           )}
+          </React.Fragment>
+          {booksMounted && <React.Suspense fallback={page===booksPage?<p>正在打开学习资料…</p>:null}>
+            <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
+              ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
+              note={(title,text)=>go(notesPage,()=>{
+                const entry=newKnowledgeNote(today,"教材摘录");
+                entry.document.title=title.slice(0,60);
+                entry.text=text;
+                setClipVisit("");
+                setOpenedNote({entry});
+              })}/>
+          </React.Suspense>}
         </main>
       </div>
       {choosing && (

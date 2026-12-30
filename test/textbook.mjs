@@ -4,8 +4,8 @@ import {fixture} from "./flow.mjs";
 import {resolve,join} from "node:path";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
 import assert from "node:assert/strict";
-const out=resolve("测试输出/学习资料");
-const path=join(out,"408 页面置换 · 书架体验.pdf");
+const out=resolve("测试输出/学习资料/独立工作区");
+const path=resolve("测试输出/学习资料/408 页面置换 · 书架体验.pdf");
 // A clean checkout can build its own document. The optional local illustrated
 // edition stays in the private test output and is never part of a release.
 async function makeFixture(page){
@@ -49,11 +49,23 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    page=await start();page.setDefaultTimeout(8500);
    page.on("pageerror",e=>console.error(e.message.slice(0,200)));
    page.on("console",m=>{if(m.type()==="error"||/PDF|worker/i.test(m.text()))console.log(m.text().slice(0,210))});
-   await click("知识笔记");await click(/学习资料/);
+   await page.getByRole("navigation",{name:"主导航"}).getByRole("button",{name:"学习资料",exact:true}).click();
    await page.locator(".tb-shelf").waitFor();
+   assert.equal(await page.locator("dialog.tb").count(),0);
+   assert.equal(await page.locator(".topbar nav [aria-current=page]").innerText(),"学习资料");
+   assert.ok(await page.locator(".tb-main").evaluate(el=>el.clientWidth>=innerWidth-5));
  };
  try{
    await open();
+   const session=await page.context().newCDPSession(page);
+   const clipped=[];
+   for(const width of [890,921,990,1031,1061,1070,1151,1180,1201,1366,1371,1421,1520,1661]){
+     await session.send("Emulation.setDeviceMetricsOverride",{width,height:720,deviceScaleFactor:1,mobile:false});
+     const overflow=await page.locator(".topbar nav").evaluate(el=>el.scrollWidth-el.clientWidth);
+     if(overflow>1)clipped.push({width,overflow});
+   }
+   await session.send("Emulation.clearDeviceMetricsOverride");
+   await session.detach();
    const pdf=process.argv.includes("--illustrated")?await readFile(path):await makeFixture(page);
    await writeFile(join(library,"408 体验样书.pdf"),pdf);
    const upload=()=>click("导入 PDF");
@@ -65,6 +77,11 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await click("目录");
    await click(/页面置换的两种策略/);
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
+   await click("收起侧栏");
+   await page.locator(".tb aside").waitFor({state:"hidden"});
+   assert.ok(await page.locator(".tb-right").evaluate(el=>el.clientWidth>=innerWidth-5));
+   await shot("04 收起目录");
+   await click("展开侧栏");
    await click("查找");
    const search=async text=>{
      await page.getByLabel("查找书内文字").fill(text);
@@ -81,19 +98,26 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await click("书架");await upload();
    await page.getByText(/书架已有/).waitFor();
    assert.equal(await page.locator(".tb-book").count(),1);
+   await open();await page.locator(".tb-book").first().waitFor();
    await shot("03 书架");
-   await open();await page.locator(".tb-book").first().click();
+   await page.locator(".tb-book").first().click();
    await page.locator(".tb-page canvas[aria-label='PDF 第 3 页']").waitFor();
    await page.locator(".tb-page mark").first().waitFor();
    assert.equal(await page.getByLabel("查找书内文字").inputValue(),"缺页中断");
    await click("摘录 / 提问");
    assert.match(await page.getByLabel("教材摘录").inputValue(),/缺页中断/);
    await page.getByLabel("教材摘录").fill("缺页中断未必需要置换。");
+   await click("知识笔记");
+   assert.equal(await page.locator(".kn-list").getByRole("button",{name:/学习资料/}).count(),0);
+   await click("学习资料");
+   assert.equal(await page.getByLabel("教材摘录").inputValue(),"缺页中断未必需要置换。");
    await click("带入知识问答");
    await page.locator(".chat textarea").first().waitFor();
    assert.match(await page.locator(".chat textarea").first().inputValue(),/PDF 第 3 页/);
    assert.equal(read().notes.length,1);
-   await click("知识笔记");await click(/学习资料/);
+   await click("学习资料");
+   await page.locator(".tb-page canvas[aria-label='PDF 第 3 页']").waitFor();
+   await click("书架");
    await page.getByLabel("搜索书架").fill("LRU");
    await page.locator(".tb-hit").filter({hasText:"第 2 页"}).first().click();
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
@@ -102,9 +126,12 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await click("保存笔记");
    for(let i=0;i<40&&!read().notes.some(n=>n.text.includes("PDF 第 2 页"));i++)await page.waitForTimeout(100);
    assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
-   await click(/学习资料/);
+   await click("学习资料");
+   await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
+   await click("书架");await page.getByLabel("搜索书架").fill("");
    await click(/移除 408/);await click("确认移除");await page.locator(".tb-empty").waitFor();
    assert.deepEqual(await readFile(join(library,"408 体验样书.pdf")),pdf);
+   assert.deepEqual(clipped,[],"主导航在这些宽度溢出 "+JSON.stringify(clipped));
    assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
    console.log("PDF 目录、文字查找、OCR、跨重启恢复、去重、问答草稿、搜索、笔记及移除通过");
  }catch(e){

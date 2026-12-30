@@ -345,6 +345,27 @@ main > .review {
   .topbar {gap:8px;padding-inline:12px}
   .topbar nav button {padding-inline:8px;gap:6px}
 }
+/* Seven primary destinations share the bar with the profile and service controls. */
+@media (max-width: 1660px) {
+  .topbar .todayStamp {white-space:nowrap}
+  .topbar nav button {padding-inline:8px;gap:6px}
+  .topbar .brand {margin-right:4px}
+}
+@media (max-width: 1420px) {
+  .topbar .todayStamp > span, .topbar .profile-open span {display:none}
+  .topbar {padding-inline:10px;gap:6px}
+}
+@media (max-width: 1200px) {
+  .topbar nav {gap:2px}
+  .topbar nav button {padding-inline:6px;gap:4px;font-size:14px}
+  .topbar .brand {margin-right:0}
+}
+@media (max-width: 1060px) {
+  .topbar nav button svg {display:none}
+}
+@media (max-width: 920px) {
+  .topbar .brand {display:none}
+}
 @container (max-width:970px) {
   .columns {
     gap: 12px;

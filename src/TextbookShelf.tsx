@@ -1,17 +1,16 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
-import {BookOpen,Bookmark,ChevronLeft,ChevronRight,FileText,Import,Minus,Plus,ScanText,Search,Trash2,X} from "lucide-react";
+import {BookOpen,Bookmark,ChevronLeft,ChevronRight,FileText,Import,Minus,Plus,ScanText,Search,Trash2} from "lucide-react";
 import type {PDFDocumentProxy,RenderTask} from "pdfjs-dist";
 import {chapters,clean,data,importFile,indexPage,loadBook,matched,prose,render,
   type Book,type Chapter,type Hit,type Kind,type Position,type Run} from "./textbooks";
 import "./textbooks.css";
 
-type Actions={close:()=>void;note:(title:string,text:string)=>void;ask:(q:string)=>void};
+type Actions={active:boolean;folded:boolean;showPanel:()=>void;note:(title:string,text:string)=>void;ask:(q:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 const labels:Record<Kind,string>={text:"原文",ocr:"本机识别",scan:"待识别",failed:"处理失败"};
 const bounded=(n:number,max:number)=>Math.max(1,Math.min(max,Math.round(n)||1));
 
 export default function TextbookShelf(props:Actions){
-  const modal=useRef<HTMLDialogElement>(null);
   const [books,setBooks]=useState<Book[]>([]),[ready,setReady]=useState(false);
   const [reading,open]=useState<Book>(),[query,search]=useState(""),[hits,results]=useState<Hit[]>([]);
   const [notice,say]=useState(""),[remove,confirm]=useState<Book>();
@@ -19,10 +18,9 @@ export default function TextbookShelf(props:Actions){
   async function refresh(){
     const list=await data<Book[]>("list");setBooks(list);setReady(true);return list;
   }
-  useLayoutEffect(()=>{
-    const win=modal.current!;win.showModal();
+  useEffect(()=>{
     void refresh().catch(e=>say(message(e)));
-    return ()=>{upload.current?.abort();win.close()};
+    return ()=>{upload.current?.abort()};
   },[]);
   useEffect(()=>{
     results([]);
@@ -44,19 +42,18 @@ export default function TextbookShelf(props:Actions){
     }catch(e){say(task.signal.aborted?"已取消导入。":message(e))}
     finally{upload.current=undefined;progress(undefined)}
   }
-  function back(){open(undefined);say("");void refresh().catch(e=>say(message(e)))}
-  function exit(){if(upload.current){upload.current.abort();return}if(remove)confirm(undefined);else if(reading)back();else props.close()}
+  function back(){open(undefined);props.showPanel();say("");void refresh().catch(e=>say(message(e)))}
   const filtered=books.filter(b=>clean(b.title).includes(clean(query)));
-  return <dialog className="tb" ref={modal} aria-label="学习资料" onCancel={e=>{e.preventDefault();exit()}}>
+  return <div className="tb" role="region" aria-label="学习资料" hidden={!props.active}>
     {reading?<Reader key={reading.id} {...props} book={reading} back={back}/>:<>
-      <header><BookOpen/><strong>学习资料</strong><span className="tb-flex"/><button onClick={exit} aria-label="关闭学习资料"><X/></button></header>
       <section className="tb-shelf">
-        <div className="tb-title"><div><h2>我的书架</h2><p>仅在本机保存 PDF 副本与索引，不随学习备份或同步上传。</p></div>
+        <div className="tb-title"><div><h2>学习资料 <small>{books.length} 本</small></h2><p>PDF 副本和索引仅保存在这台电脑上，不随学习备份或同步上传。</p></div>
           {percent===undefined?<button className="tb-cta" disabled={!!remove} onClick={()=>void add()}><Import/>导入 PDF</button>:
             <button onClick={()=>upload.current?.abort()}>取消导入 · {percent}%</button>}
         </div>
         {notice&&<p role="status">{notice}</p>}
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}
+        {!!books.length&&<h3>{clean(query)?"书名匹配 · "+filtered.length+" 本":"我的书架"}</h3>}
         {remove&&<div className="tb-confirm">移除《{remove.title}》的书架副本、索引与阅读进度？原文件和已保存的笔记会保留。
           <button onClick={()=>confirm(undefined)}>取消</button><button onClick={async()=>{
             try{await data("remove",{id:remove.id});confirm(undefined);await refresh()}catch(e){say(message(e))}
@@ -78,11 +75,11 @@ export default function TextbookShelf(props:Actions){
             <b>{b.title} · 第 {h.n} 页</b>{h.excerpt}</button>})}</>}
       </section>
     </>}
-  </dialog>;
+  </div>;
 }
 
 type Tab="目录"|"查找"|"索引"|"摘录";
-function Reader({book,back,close,note,ask}:Actions&{book:Book;back:()=>void}){
+function Reader({book,back,active,folded,showPanel,note,ask}:Actions&{book:Book;back:()=>void}){
   const {id,pages,pos}=book;
   const [doc,setDoc]=useState<PDFDocumentProxy>(),[outline,toc]=useState<Chapter[]>([]);
   const [numbers,setNumbers]=useState<string[]|null>(null);
@@ -151,7 +148,7 @@ function Reader({book,back,close,note,ask}:Actions&{book:Book;back:()=>void}){
       if(live){paint(page);wait(false)}
     })().catch(e=>{if(live){wait(false);warn("这页未能显示。"+message(e))}});
     return ()=>{live=false;rendering?.cancel()};
-  },[doc,page,zoom,ready,revision]);
+  },[doc,page,zoom,ready,revision,folded]);
   useEffect(()=>{
     if(!doc||!ready)return;
     const ctrl=new AbortController();
@@ -171,14 +168,14 @@ function Reader({book,back,close,note,ask}:Actions&{book:Book;back:()=>void}){
   const occurrences=clean(term)?clean(runs.map(r=>r[0]).join("")).split(clean(term)).length-1:0;
   useLayoutEffect(()=>{
     const el=stage.current!;
-    if(painted!==page||loading)return;
+    if(!active||painted!==page||loading)return;
     if(focusHit.current&&marks.length){restore.current=Math.max(0,marks[0][2]-.07);focusHit.current=false}
     el.scrollTop=restore.current*el.scrollHeight;
-  },[painted,loading,page,runs,term,zoom,revision]);
+  },[painted,loading,page,runs,term,zoom,revision,active,folded]);
   useEffect(()=>{
     const el=stage.current!;let timer:ReturnType<typeof setTimeout>;
     function scroll(){
-      if(!loading&&painted===here.current){
+      if(!loading&&painted===here.current&&el.scrollHeight){
         restore.current=el.scrollTop/el.scrollHeight;last.current.y=restore.current;
         clearTimeout(timer);timer=setTimeout(save,350);
       }
@@ -221,15 +218,15 @@ function Reader({book,back,close,note,ask}:Actions&{book:Book;back:()=>void}){
   }
   const indexed=Object.values(status).filter(k=>k==="text"||k==="ocr").length;
   const source="《"+book.title+"》 · PDF 第 "+page+" 页";
-  const capture=()=>{edit(draftRef.current.get(page)??prose(runs).slice(0,6000));select("摘录")};
+  const capture=()=>{showPanel();edit(draftRef.current.get(page)??prose(runs).slice(0,6000));select("摘录")};
   const busyInfo=busy&&<button onClick={()=>task.current?.abort()}>{busy} · 暂停</button>;
   const chapter=outline.filter(ch=>ch.page<=page).at(-1);
   return <>
     <header><button onClick={back}><ChevronLeft/>书架</button><strong title={book.title}>{book.title}</strong>
       <span className="tb-flex"/>{busyInfo}<button onClick={capture} disabled={!runs.length}>摘录 / 提问</button>
-      <button aria-label="关闭学习资料" onClick={close}><X/></button></header>
-    <div className="tb-body">
-      <aside>
+    </header>
+    <div className="tb-body" data-folded={folded}>
+      <aside hidden={folded} aria-label="教材侧栏">
         <nav>{(["目录","查找","索引","摘录"] as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>t==="摘录"?capture():select(t)}>{t}</button>)}</nav>
         <section>
         {tab==="目录"&&<>
