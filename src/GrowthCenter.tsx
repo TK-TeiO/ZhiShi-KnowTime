@@ -1,5 +1,6 @@
 import {useLayoutEffect,useMemo,useRef,useState} from "react";
-import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,MessagesSquare,X} from "lucide-react";
+import {ArrowLeft,ArrowRight,BookOpen,Check,ChevronRight,FileUp,MessagesSquare,X} from "lucide-react";
+import {acceptedHistory} from "./historyAI";
 import {companionFor,companions,Portrait,timerPose} from "./Companions";
 import {brief,type Data} from "./model";
 import type {Card} from "./recall";
@@ -16,6 +17,7 @@ import "./growth.css";
 export type GrowthEntry={bookId:string;profile?:boolean;card?:Card;noteId?:string;seen?:boolean;review?:()=>void};
 type Edit=(g:BookGrowth)=>BookGrowth;
 type Props={
+  importFiles:(files:File[])=>void;
   entry:GrowthEntry;d:Data;today:string;token:string;close:()=>void;cards:()=>void;
   save:(id:string,apply:Edit)=>Promise<boolean>;review:(card:Card)=>void;
 };
@@ -47,6 +49,7 @@ export function GrowthStrip({d,open}:{d:Data;open:()=>void}){
 export function GrowthCenter(props:Props){
   const {today,entry}=props;
   const box=useRef<HTMLDialogElement>(null);
+  const historyFile=useRef<HTMLInputElement>(null);
   const [sample,example]=useState<Data>();
   const [sampleProfile,showSampleProfile]=useState(false);
   const profile=entry.profile||sampleProfile;
@@ -111,6 +114,15 @@ export function GrowthCenter(props:Props){
       {(sample||active&&!entry.card)&&<button aria-label="返回" onClick={()=>void leave()}><ArrowLeft/></button>}
       <h2>{title}</h2><span>{profile&&!active?"徽章与成就":book?.name}</span>
       {sample&&<b>虚构示例 · 退出即重置</b>}
+      {profile&&!active&&!sample&&<>
+        <button className="profile-import" disabled={busy||pending} onClick={()=>historyFile.current?.click()}
+          title="选择 ChatGPT、Gemini 导出记录或本地文本，用 AI 整理为笔记"><FileUp/>导入数据</button>
+        <input hidden ref={historyFile} type="file" multiple accept={acceptedHistory} onChange={e=>{
+          const files=Array.from(e.target.files??[]);
+          e.target.value="";
+          if(files.length)props.importFiles(files);
+        }}/>
+      </>}
       <button aria-label="关闭" disabled={busy} onClick={()=>void leave(true)}><X/></button>
     </header>
     {message&&<div role="alert" className="growth-warning">{message}</div>}

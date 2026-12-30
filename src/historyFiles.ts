@@ -17,6 +17,9 @@ async function view(file:Blob, from:number, size:number) {
 }
 const unsupported = "请先解压，再选择 conversations*.json 或 Gemini 的 MyActivity.json / .html。";
 export async function* readHistoryFiles(files:File[]) {
+  for await (const entry of readHistoryEntries(files)) yield entry.text;
+}
+export async function* readHistoryEntries(files:File[]) {
   let left=limit, count=0;
   const reserve=(size:number)=>{
     if ((left-=size)<0 || ++count>64) throw Error("单次最多读取 64 MB、64 份记录。请解压后分批导入。");
@@ -24,7 +27,7 @@ export async function* readHistoryFiles(files:File[]) {
   for (const file of files) {
     if (!/\.zip$/i.test(file.name)) {
       reserve(file.size);
-      yield decode(new Uint8Array(await file.arrayBuffer()));
+      yield {name:file.name,text:decode(new Uint8Array(await file.arrayBuffer()))};
       continue;
     }
     const length=Math.min(65557,file.size), tail=await view(file,file.size-length,length);
@@ -63,7 +66,7 @@ export async function* readHistoryFiles(files:File[]) {
         cursor+=value.length;
       }
       if (cursor!==bytes || crc32(result)!==dir.getUint32(at+16,true)) throw Error("历史记录校验失败，请重新导出。");
-      yield decode(result);
+      yield {name,text:decode(result)};
     }
   }
   if (!count) throw Error(unsupported);

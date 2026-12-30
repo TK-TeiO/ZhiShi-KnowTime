@@ -76,6 +76,14 @@
 .zs-inbox [role=alert] { color:var(--ink); background:color-mix(in srgb, #ff7d42 14%,var(--surface)); }
 .zs-inbox footer { margin-top:0; border-top:1px solid var(--edge); }
 .zs-inbox footer .primary { padding:10px 16px; }
+.history-rows {max-height:36vh;overflow:auto;overscroll-behavior:contain}
+.history-rows>div {display:flex;align-items:flex-start;gap:10px;border-bottom:1px solid var(--edge);padding:10px 4px}
+.history-rows input {accent-color:var(--green);margin-top:4px}
+.history-rows>div>details {flex:1;min-width:0;margin:0}
+.history-rows summary {line-height:1.55}
+.history-rows pre {background:var(--soft);padding:10px 12px;border-radius:8px}
+.history-import .zs-model {margin-top:14px}
+.history-import footer {flex-wrap:wrap}
 .qa-bar .zs-collect b {
   font-size:11px; line-height:17px; min-width:17px; padding-inline:4px;
   border-radius:9px; color:var(--surface); background:var(--green);

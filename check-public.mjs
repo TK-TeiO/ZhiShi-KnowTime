@@ -31,6 +31,7 @@ const approved = new Set([
   "test/service-management.mjs",
   "test/library-evidence.mjs",
   "test/note-open.mjs",
+  "test/history-import.mjs",
   "test/verify.mjs",
   "test/flow.mjs",
   "test/desktop.mjs",

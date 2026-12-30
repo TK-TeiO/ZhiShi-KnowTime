@@ -125,6 +125,11 @@
 .profile-open svg {width:22px;height:22px}
 @media(max-width:1175px){.profile-open span{display:none}}
 .profile-dialog {width:min(928px,95vw)}
+.profile-dialog .profile-import {background:var(--mint);color:var(--green);font-size:14px;flex:none;gap:6px;padding:8px 12px}
+@media(max-width:460px){
+  .profile-dialog>header {padding:12px;gap:6px}
+  .profile-dialog>header span {visibility:hidden}
+}
 .profile-layout {display:grid;grid-template-columns:205px minmax(0,1fr);flex:1;min-height:0}
 .profile-books,.profile-main {display:flex;flex-direction:column;min-height:0;min-width:0}
 .profile-books {background:var(--soft);padding:20px 12px 12px;border-right:1px solid var(--edge)}

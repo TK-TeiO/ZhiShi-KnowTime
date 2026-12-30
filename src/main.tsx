@@ -95,6 +95,7 @@ import { usePrivateTraits, TraitsSettings, traitWrites } from "./PrivateTraits";
 import { useChats } from "./useChats";
 import { ChatSpace } from "./ChatSpace";
 import { NoteRoutes } from "./NoteServicePicker";
+import { HistoryImportDialog } from "./HistoryImportDialog";
 import { ServiceCenter } from "./ServiceCenter";
 import { IntakeButton, manageInbox } from "./IntakeButton";
 import { compileNote, DuplicateIntake, type Intake } from "./noteIntake";
@@ -399,6 +400,7 @@ function App({ initial }: { initial: Data }) {
     [choosing, choosePet] = useState<boolean|"default">(false),
     [planLook,setPlanLook] = useState(""),
     [growthEntry,openGrowth] = useState<GrowthEntry>(),
+    [historyFiles,importHistory] = useState<File[]>(),
     [settingsPage, selectSettings] = useState(0),
     [settingsCompact, compactSettings] = useState(false),
     [webMode, setWebMode] = useState(false),
@@ -1215,7 +1217,7 @@ function App({ initial }: { initial: Data }) {
           })}
         </nav>
         <div className="spacer" />
-        <button className="profile-open" aria-label="个人中心" title="个人中心 · 徽章与成就"
+        <button className="profile-open" aria-label="个人中心" title="个人中心 · 徽章、成就与导入数据"
           onClick={()=>openGrowth({bookId:d.book,profile:true})}>
           <CircleUserRound/><span>个人中心</span>
         </button>
@@ -1857,8 +1859,14 @@ function App({ initial }: { initial: Data }) {
         teach={(card,seen,review)=>openGrowth({bookId:partnerBook,card,seen,review})}
         write={writeCards} saveNote={restoreNote} close={()=>openRecall(undefined)}/>}
       {growthEntry&&<GrowthCenter d={d} today={today} token={key} entry={growthEntry}
+        importFiles={importHistory}
         save={saveGrowth} close={()=>openGrowth(undefined)} cards={()=>{openGrowth(undefined);openRecall({noteId:"",create:true})}}
         review={card=>{openGrowth(undefined);if(growthEntry.review)growthEntry.review();else openRecall({noteId:"",create:false,review:card})}}/>}
+      {historyFiles&&<HistoryImportDialog files={historyFiles} token={key} save={saveIntake}
+        close={()=>importHistory(undefined)} view={id=>{
+          importHistory(undefined);openGrowth(undefined);
+          if(!unsavedNote.current)go(notesPage,()=>{setClipVisit(id);basket.show(false)});
+        }}/>}
       {modal === "journal" && note?.document?.version === 1 && (
         <StudyReader
           syncEnabled={github.sync?.enabled}
