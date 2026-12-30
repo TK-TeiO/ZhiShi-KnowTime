@@ -20,7 +20,7 @@ function sample(){
     reviewCards:[{id:"c",kind:"知识点",question:"一半",answer:"1/2",why:"均分",source:{ref,start:0,length:4},
       origin:"手工",initial:"一半",due:day,step:1,attempts:1,last:day,grade:"会了"}],
     reviewScans:[{id:"n",version:"v"}],
-    growth:[{bookId:"base",awards:[{kind:"练习册",key:"k",day,lookId:"a",basis:"学习",rule:1}],lessons:[
+    growth:[{bookId:"base",goal:"复习",stageKind:"最终阶段",completedStages:[{goal:"第一节",day}],awards:[{kind:"练习册",key:"k",day,lookId:"a",basis:"学习",rule:1}],lessons:[
       {id:"r",cardId:"c",revision:"v",task:"t",day,lookId:"a",source:"自己核对",outcome:"待练习",summary:"重练",passage:{...ref},retry:true}]}],
     chat:{folders:[{id:"f",name:"计划"}],selected:"h",threads:[{id:"h",title:"数学",folder:"f",updated:1,
       messages:[{role:"user",text:"一半是多少？",originId:"q",evidence:{refs:[{...ref}],strict:true}}],bookmarks:[0]}]},

@@ -402,10 +402,10 @@ test("末级任务按当前范围汇总，扩容和撤销不撤奖，重复保�
   d.growth=grow.reconcile(d,"2026-09-10");
   d.items[3].done=false;
   d.growth=grow.reconcile(d,"2026-09-11");
-  const g=grow.graduate(d.growth[0],"kimi-q","2026-09-11");
+  const g=grow.completeStage({...d.growth[0],stageKind:"重大阶段"},"kimi-q","2026-09-11");
   assert.equal(g.awards.filter(a=>a.key==="chapter").length,1);
   assert.equal(grow.pinned(g),"学士帽");
-  assert.equal(grow.graduate(g,"qwen-q","2026-09-12"),g);
+  assert.equal(grow.completeStage(g,"qwen-q","2026-09-12"),g);
 });
 
 test("24 款伙伴每个动作都有帽沿和胸针的独立位置",()=>{
@@ -422,7 +422,7 @@ test("24 款伙伴每个动作都有帽沿和胸针的独立位置",()=>{
 test("旧版单件展示延续到穿戴，帽子和胸针独立，只有本书已获纪念可穿戴",()=>{
   const d=teach.demoBook("2026-09-10"),g={...d.growth[0],pin:"start"};
   assert.equal(grow.outfitOf(g).badge,"练习册");
-  const both=grow.graduate(g,"qwen-q","2026-09-10");
+  const both=grow.completeStage({...g,stageKind:"最终阶段"},"qwen-q","2026-09-10");
   assert.equal(grow.outfitOf(both).cap,true);
   assert.equal(grow.outfitOf(both).badge,"练习册");
   const cap=grow.toggleWear(both,"start");
@@ -5333,4 +5333,25 @@ test("页面置换 · 初始为空后面的访问串不能被当成预装页",()
   const invalid=parseBody(pageAnswer(pagingQuestion,pagingBlock({frames:99}))).clips[0].spec;
   assert.deepEqual(invalid.confirm,["frames"]);
   assert.equal(initialView(invalid),undefined);
+});
+
+test("旧目标与普通阶段只记成就，重大和最终阶段按本书目标去重",()=>{
+  const day="2026-09-10",d=teach.demoBook(day),g=d.growth[0];
+  const normal=grow.completeStage(g,"kimi-q",day);
+  assert.deepEqual(normal.awards,g.awards);
+  assert.deepEqual(normal.completedStages,[{goal:g.goal,day}]);
+  assert.equal(grow.outfitOf(normal).cap,false);
+  const edited={...normal,stageKind:"最终阶段"};
+  assert.equal(grow.completeStage(edited,"kimi-q",day),edited);
+  d.growth=[{bookId:d.book,awards:[],lessons:[],completedStages:normal.completedStages}];
+  d.logs=[];
+  assert.deepEqual(grow.reconcile(d,day),d.growth);
+  for(const stageKind of ["重大阶段","最终阶段"]){
+    const qualified={...g,stageKind};
+    assert.equal(grow.outfitOf(qualified).cap,false);
+    const done=grow.completeStage(qualified,"kimi-q",day);
+    assert.equal(grow.outfitOf(done).cap,true);
+    assert.ok(done.awards[0].basis.includes(stageKind));
+    assert.ok(grow.completedGoal({...done,stageKind:undefined}));
+  }
 });

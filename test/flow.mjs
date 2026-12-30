@@ -76,6 +76,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await page.locator(".growth-strip").waitFor();
   }
   const click=name=>button(dialog,name).click();
+  const profile=()=>button(page,"个人中心").click();
   const show=()=>page.locator(".growth-strip").click();
   async function modelResult(){
     await dialog.locator('.teach-feed, .teach-footer [role="alert"]').first().waitFor({timeout:live?99000:9000});
@@ -108,14 +109,31 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await form.locator(".growth-choice select").selectOption("kimi-q");
     await button(form,"保存").click();
     await page.locator(".growth-strip").filter({hasText:"Kimi"}).waitFor();
+    await profile();
+    assert.equal(await dialog.locator(".growth-shelf [data-owned=true]").count(),0);
+    await click("成就");
+    await dialog.getByLabel("阶段目标").fill("完成第一节练习");
+    await click("保存目标");
+    await click("完成阶段");await button(page,"确认完成").click();
+    await button(dialog,"已完成").waitFor();
+    assert.equal(await button(dialog,"颁发学士帽").count(),0);
+    await click("考研复习");
+    assert.equal(await dialog.getByLabel("阶段目标").inputValue(),"完成操作系统第一轮复习");
+    await snap(page,"个人中心 · 各计划书独立统计日常成就与阶段");
+    await click("成为软件工程师");
+    await dialog.getByText("完成第一节练习",{exact:true}).waitFor();
+    assert.equal((await read()).growth.find(g=>g.lookId==="kimi-q").awards.length,0);
+    await click("关闭");
     await page.getByLabel("选择计划书").selectOption("example");
     await show();
     assert.match(await dialog.locator(".growth-counts").innerText(),/48分钟[\s\S]*18分钟[\s\S]*2 \/ 4/);
+    assert.equal(await dialog.locator(".growth-shelf,.growth-goal,.growth-award,.wardrobe").count(),0);
     await snap(page,"本书两天累计 48 分钟，完成 2 项任务");
     assert.equal(mock.requests.length,0);
   });
   await step("试戴帽子与胸针，切换动作和颜色不颁奖",async()=>{
     const before=getBook(await read());
+    await click("关闭");await profile();
     await dialog.locator(".wardrobe summary").click();
     await click("试戴整套");
     await click("酒红");await click("别在帽子上");
@@ -127,6 +145,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await click("结束试戴");
     await dialog.locator(".wardrobe summary").click();
     assert.deepEqual(getBook(await read()),before);
+    await click("关闭");await show();
   });
   await step("示例纠正错误规则，退出不影响原库",async()=>{
     await click(/体验考研示例/);await click("检测学习成果");await click("开始检测");
@@ -136,7 +155,13 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await click("按我的规则演算");
     await dialog.getByText(/分别淘汰 1 和 2/).waitFor();
     await snap(page,"修正命中规则，伙伴按新顺序重算");
-    await click("结束并看小结");await click("只留小结");await click("返回");
+    await click("结束并看小结");await click("只留小结");
+    await click("查看示例个人中心");await click("成就");
+    await dialog.getByLabel("阶段类型").selectOption("最终阶段");
+    await click("保存目标");await click("颁发学士帽");await button(page,"确认并颁发学士帽").click();
+    await button(dialog,"已完成").waitFor();
+    await click("返回");await click("返回");
+    assert.equal(getBook(await read()).awards.length,1);
     assert.equal(getBook(await read()).lessons.length,1);
     assert.equal(mock.requests.length,0);
   });
@@ -182,13 +207,20 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await dialog.getByLabel(/首次独立做对/).check();
     await dialog.getByText(/将记为「独立变式」/).waitFor();
     await click("只留小结");
-    await click(/张卡符合/);
+    await click("关闭");await profile();
+    await button(dialog,"核对并授勋").waitFor();
     assert.equal(getBook(await read()).awards.length,1);
     await snap(page,"核对练习依据，尚未自动授勋");
     await click("核对并授勋");await button(page,"确认授勋").click();
     await until(read,d=>getBook(d).pin==="teach/demo-card","未展示专题徽章");
+    await click("成就");
+    assert.equal(await button(dialog,"颁发学士帽").count(),0);
+    await dialog.getByLabel("阶段类型").selectOption("重大阶段");
+    await click("保存目标");
     await click("颁发学士帽");await button(page,"确认并颁发学士帽").click();
     await until(read,d=>getBook(d).pin?.startsWith("goal/"),"未保存学士帽");
+    await snap(page,"本人确认重大阶段后颁发学士帽");
+    await click("徽章");
     await dialog.locator('.growth-portrait [data-brooch="专题小教员"][data-site="coat"]').waitFor();
     await dialog.locator(".wardrobe summary").click();
     await click("松绿");await click("别在帽子上");
@@ -197,6 +229,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await dialog.locator('.growth-portrait [data-site="coat"]').waitFor();
     await click("戴上帽子");
     await dialog.locator('.growth-portrait [data-cap="forest"] [data-site="cap"]').waitFor();
+    await click("关闭");await show();
     await dialog.locator(".growth-choice select").selectOption("kimi-q");
     const d=await until(read,d=>getBook(d).lookId==="kimi-q","换人未保存");
     assert.equal(getBook(d).awards.length,3);
@@ -206,7 +239,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
   await step("重开保留成果，复习卡独立自评一次并撤回",async()=>{
     await open();
     await page.locator('.petLink .dressed [data-cap="forest"] [data-brooch="专题小教员"]').waitFor();
-    assert.match(await page.locator(".growth-strip").innerText(),/Kimi.*[\s\S]*3 件纪念/);
+    assert.match(await page.locator(".growth-strip").innerText(),/Kimi/);
     assert.equal(await dialog.count(),0);
     assert.equal(mock.requests.length,7);
     await snap(page,"重开后 Kimi 接续本书，保留 3 件纪念");

@@ -14,7 +14,11 @@ export type Award = {
   kind:"练习册"|"常来坐坐"|"章节书签"|"专题小教员"|"学士帽";
   key:string; day:string; lookId:string; basis:string; evidence?:string[]; rule:1;
 };
+export const stageKinds=["普通阶段","重大阶段","最终阶段"] as const;
+export type StageKind=typeof stageKinds[number];
 export type BookGrowth = {
+  stageKind?:StageKind;
+  completedStages?:{goal:string;day:string}[];
   bookId:string; lookId?:string; goal?:string; pin?:string;
   worn?:{cap?:string;badge?:string}; fabric?:Fabric; onCap?:boolean;
   awards:Award[]; lessons:Lesson[];
@@ -171,14 +175,22 @@ export function reconcile(d:Data,day:string) {
     const keep=(l:Lesson)=>l.passage?
       d.notes.some(n=>n.id===l.passage!.noteId&&n.kind==="知识笔记"):cards.has(l.cardId);
     if(g.lessons.some(l=>!keep(l)))g={...g,lessons:g.lessons.filter(keep)};
-    if(g.lookId||g.goal||g.awards.length||g.lessons.length)result.push(g);
+    if(g.lookId||g.goal||g.completedStages?.length||g.awards.length||g.lessons.length)result.push(g);
   }
   return result;
 }
-export function graduate(g:BookGrowth,lookId:string,day:string){
+export function completedGoal(g:BookGrowth,goal=g.goal?.trim()){
+  return !!goal&&(g.completedStages?.some(s=>s.goal===goal)||g.awards.some(a=>a.key==="goal/"+goal));
+}
+export function isMajor(kind?:StageKind){
+  return kind==="重大阶段"||kind==="最终阶段";
+}
+// Completion is explicitly confirmed by the learner. Legacy goals are ordinary by default.
+export function completeStage(g:BookGrowth,lookId:string,day:string){
   const goal=g.goal?.trim();
-  if(!goal)return g;
-  return grant(g,{kind:"学士帽",key:"goal/"+goal,day,lookId,basis:"本人确认完成「"+goal+"」"},true);
+  if(!goal||completedGoal(g,goal))return g;
+  if(!isMajor(g.stageKind))return {...g,completedStages:[{goal,day},...(g.completedStages??[])]};
+  return grant(g,{kind:"学士帽",key:"goal/"+goal,day,lookId,basis:"本人确认完成"+g.stageKind+"「"+goal+"」"},true);
 }
 export function addLesson(g:BookGrowth,l:Lesson,c:Card) {
   if(g.lessons.some(x=>x.id===l.id))return g;

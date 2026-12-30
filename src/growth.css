@@ -58,9 +58,9 @@
 .growth-dialog progress::-webkit-progress-value {background:var(--green)}
 .growth-dialog summary {cursor:pointer;color:var(--green);padding:7px 0}
 .growth-tasks div {padding:3px 12px}
-.growth-shelf {grid-template-columns:repeat(5,minmax(0,1fr));margin-bottom:15px;gap:8px}
+.growth-shelf {grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:15px;gap:8px}
 .growth-shelf>div {display:flex;flex-direction:column;gap:4px;align-items:center;text-align:center;padding:12px 5px;border:1px solid var(--edge);border-radius:13px}
-.growth-shelf small {font-size:12px}
+.growth-shelf small {font-size:12px;text-wrap:balance}
 .growth-shelf>div[data-owned=true] {background:linear-gradient(160deg,#eec46926,#d9952b0c);border-color:#d59a3c65}
 .growth-shelf>div[data-owned=false] .keepsake {filter:grayscale(1);opacity:.6}
 .growth-dialog svg.keepsake {width:46px;height:40px;flex:none}
@@ -111,7 +111,7 @@
   .growth-hero {padding:10px;gap:9px}
   .growth-portrait {width:70px;height:90px}
   .growth-counts strong {font-size:14px}
-  .growth-shelf {grid-template-columns:repeat(3,minmax(0,1fr))}
+  .growth-shelf {grid-template-columns:repeat(2,minmax(0,1fr))}
   .growth-line,.growth-challenge,.growth-goal {flex-wrap:wrap}
   .growth-choice {min-width:215px}
   .growth-challenge>svg {display:none}
@@ -119,4 +119,48 @@
   .growth-dialog>header {gap:5px;padding:10px}
   .growth-dialog>header b {font-size:11px}
   .mr-dialog .teach-trigger svg {display:none}
+}
+
+.topbar .profile-open {flex:none;color:var(--green);white-space:nowrap;padding:7px}
+.profile-open svg {width:22px;height:22px}
+@media(max-width:1175px){.profile-open span{display:none}}
+.profile-dialog {width:min(928px,95vw)}
+.profile-layout {display:grid;grid-template-columns:205px minmax(0,1fr);flex:1;min-height:0}
+.profile-books,.profile-main {display:flex;flex-direction:column;min-height:0;min-width:0}
+.profile-books {background:var(--soft);padding:20px 12px 12px;border-right:1px solid var(--edge)}
+.profile-books h3 {padding:0 10px 12px;font-size:14px;color:var(--muted)}
+.profile-books>div {min-height:0;overflow:auto;flex:1}
+.profile-books button {width:100%;justify-content:flex-start;text-align:left;padding:11px 10px;gap:10px;margin-bottom:4px}
+.profile-books button span {white-space:normal;overflow-wrap:anywhere}
+.profile-books button[aria-pressed=true] {background:var(--mint)}
+.profile-books .profile-demo {font-size:13px;color:var(--green);justify-content:center;border:1px solid var(--edge)}
+.profile-tabs {display:flex;gap:14px;border-bottom:1px solid var(--edge);padding:0 24px}
+.profile-tabs button {padding:13px 16px;border-bottom:3px solid transparent;border-radius:0;color:var(--muted);font-size:15px}
+.profile-tabs button[aria-pressed=true] {border-color:var(--green)}
+.profile-dialog .growth-hero {padding-block:10px}
+.profile-dialog .growth-portrait {width:104px;height:105px}
+.profile-progress {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.profile-progress>div {padding:12px 14px;border:1px solid var(--edge);border-radius:12px;display:grid;grid-template-columns:1fr auto;align-items:center}
+.profile-progress span {display:flex;align-items:center;gap:4px;color:var(--green);font-size:13px}
+.profile-progress :is(small,progress) {grid-column:1/-1}
+.profile-progress small {margin:4px 0 9px}
+.profile-progress progress {height:6px}
+.profile-dialog .growth-goal {gap:8px;margin-top:10px}
+.profile-dialog .growth-goal select {width:120px;flex:none}
+.profile-dialog .growth-goal :is(input,select) {margin:0;padding:9px}
+.profile-dialog .growth-goal input {flex:1;min-width:145px}
+.profile-dialog .growth-goal button {flex:none;padding-block:10px}
+@media(max-width:840px){
+  .profile-layout {display:flex;flex-direction:column}
+  .profile-main {flex:1}
+  .profile-books {padding:6px 12px;flex-direction:row;flex:none;gap:6px;border:0}
+  .profile-books h3 {display:none}
+  .profile-books>div {display:flex;gap:6px;min-width:0}
+  .profile-books button {width:auto;flex:none;margin:0;padding:7px}
+  .profile-books button span {white-space:nowrap;max-width:175px;overflow:hidden;text-overflow:ellipsis}
+  .profile-tabs button {padding:9px 12px}
+}
+@media(max-width:560px){
+  .profile-progress {grid-template-columns:1fr}
+  .profile-dialog .growth-portrait {width:68px;height:80px}
 }

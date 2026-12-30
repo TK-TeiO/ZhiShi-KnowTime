@@ -127,7 +127,7 @@ import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
 import { encodeBackup } from "./libraryBackup";
 import "./style.css";
-import { PanelLeft, Bell } from "lucide-react";
+import { PanelLeft, Bell, CircleUserRound } from "lucide-react";
 import { Week } from "./Week";
 import { PlanBoard } from "./PlanBoard";
 import { upgrade } from "./weekly";
@@ -1200,6 +1200,10 @@ function App({ initial }: { initial: Data }) {
           })}
         </nav>
         <div className="spacer" />
+        <button className="profile-open" aria-label="个人中心" title="个人中心 · 徽章与成就"
+          onClick={()=>openGrowth({bookId:d.book,profile:true})}>
+          <CircleUserRound/><span>个人中心</span>
+        </button>
         <LibraryPanel controls={github} />
         <LiveCompanion
           petOpen={pet}

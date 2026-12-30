@@ -93,6 +93,7 @@ const card=fields({
   last:optional(day),grade:optional(oneOf("忘了","模糊","会了")),
 });
 const growth=fields({
+  stageKind:optional(oneOf("普通阶段","重大阶段","最终阶段")),completedStages:optional(list(fields({goal:str,day}))),
   bookId:id,lookId:text,goal:text,pin:text,worn:optional(fields({cap:text,badge:text})),fabric:text,onCap:flag,
   awards:list(fields({kind:oneOf("练习册","常来坐坐","章节书签","专题小教员","学士帽"),
     key:str,day,lookId:str,basis:str,evidence:optional(strings),rule:(v)=>{check(v===1);return 1;}})),
