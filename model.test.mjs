@@ -529,15 +529,16 @@ test("桌宠缺少部分或全部造型包时，只在可用伙伴中切换", ()
   assert.equal(single.adjacent(undefined, 1), classic);
 });
 
-test("细流图标随七套预设换色，旧记录仍用松青", () => {
+test("未设置主题时默认白天，七套预设和已选松林仍各自生效", () => {
   const themes = ["day", "night", ...themeColors.map(([, hex]) => hex)];
   const palettes = themes.map(iconPalette);
   assert.equal(new Set(palettes.map((p) => p.join())).size, 7);
-  assert.deepEqual(iconPalette(), ["#1BA181", "#1BA181", "#133F40", "#1BA181"]);
-  assert.deepEqual(iconPalette("#226C58"), iconPalette());
+  assert.equal(resolveTheme(blank().theme), "day");
+  assert.deepEqual(iconPalette(), iconPalette("day"));
+  assert.deepEqual(iconPalette("#226C58"), ["#1BA181", "#1BA181", "#133F40", "#1BA181"]);
   assert.equal(iconPalette("night")[3], "#E8A128");
   for (const invalid of [null, false, "unknown", "#abc", "#ffffff00"]) {
-    assert.equal(resolveTheme(invalid), "#226c58");
+    assert.equal(resolveTheme(invalid), "day");
   }
   const base = iconLayers(iconPalette(), 36);
   for (const palette of palettes) {

@@ -8,12 +8,11 @@ const schemes = [
   ["白天", "day", Sun],
   ["黑夜", "night", Moon],
 ] as const;
-export function theme(color?: string) {
-  if (color === "day" || color === "night") {
-    const ink = color === "day" ? "#17181b" : "#f2f3f5";
+export function theme(value: string) {
+  if (value === "day" || value === "night") {
+    const ink = value === "day" ? "#17181b" : "#f2f3f5";
     return { "--accent": ink, "--green": ink } as CSSProperties;
   }
-  const value = resolveTheme(color);
   // Light custom colors still need readable white text on primary buttons.
   const [r, g, b] = value
     .slice(1)

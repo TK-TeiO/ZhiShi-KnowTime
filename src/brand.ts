@@ -12,7 +12,7 @@ export function resolveTheme(value?: string) {
   if (value === "day" || value === "night") return value;
   return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
     ? value.toLowerCase()
-    : themeColors[0][1];
+    : "day";
 }
 
 export function iconPalette(value?: string): Palette {

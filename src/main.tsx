@@ -136,6 +136,7 @@ import { VersionInfo } from "./VersionInfo";
 import { agendaForDay, logsForDay, scheduledMs, slotTime } from "./schedule";
 import { deadline, displayTime, startTimer, finishTimer } from "./model";
 import { Appearance, theme, TimerControls } from "./Controls";
+import { resolveTheme } from "./brand";
 import { BrandIcon } from "./BrandIcon";
 import "./workspace.css";
 import "./companions.css";
@@ -1135,14 +1136,15 @@ function App({ initial }: { initial: Data }) {
       patch:(fields:Partial<ServiceConfig>)=>patch({petService:{...(ref.current.petService??defaultService()),...fields}}),
     },
   };
+  const activeTheme = resolveTheme(d.theme);
   return (
     <NoteRoutes.Provider value={{current:chats.service,settings:{provider:d.provider,model:d.model,endpoint:d.endpoint,aiRoutes:d.aiRoutes},withKey:!!key.trim()}}>
     <div
       className={"shell" + (webMode ? " qa-web" : "") + (webWide ? " qa-wide" : "")}
       data-scheme={
-        d.theme === "day" || d.theme === "night" ? d.theme : undefined
+        activeTheme === "day" || activeTheme === "night" ? activeTheme : undefined
       }
-      style={theme(d.theme)}
+      style={theme(activeTheme)}
     >
       <PromptHost />
       <TagExplorer open={tagsOpen} close={()=>setTagsOpen(undefined)} chat={d.chat} notes={d.notes}
@@ -1177,7 +1179,7 @@ function App({ initial }: { initial: Data }) {
           <PanelLeft />
         </button>
         <div className="brand">
-          <BrandIcon theme={d.theme} />
+          <BrandIcon theme={activeTheme} />
           知时
         </div>
         <nav aria-label="主导航">
@@ -1330,7 +1332,7 @@ function App({ initial }: { initial: Data }) {
             <div className="columns">
               <div className="left">
                 <section className="hero">
-                  <Hills night={d.theme === "night"} />
+                  <Hills night={activeTheme === "night"} />
                   <div className="layer">
                     <TimerControls d={d} patch={patch} />
                     <div className="scene">

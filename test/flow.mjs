@@ -102,6 +102,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
 
   await step("新建计划书选择 Kimi，切回千问并检查学习记录",async()=>{
     await open();
+    assert.equal(await page.locator(".shell").getAttribute("data-scheme"),"day");
     await button(page,"新建").click();
     const form=page.locator(".dialog form");
     await form.locator('[name="name"]').fill("成为软件工程师");
