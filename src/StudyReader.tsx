@@ -86,11 +86,13 @@ type ReaderProps = {
   notes: Entry[];
   unsaved: RefObject<boolean>;
   query?: string;
+  matchedPages?:number[];
   initialPage?: number;
   close: () => void;
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    showTags?:(tag:string)=>void;
     recoveryOf?:string;
     leave: LeaveNote;
     write: WriteNote;
@@ -141,7 +143,7 @@ function sameItems(a: string[] = [], b: string[] = []) {
   return a === b || (a.length === b.length && a.every((v, i) => v === b[i]));
 }
 
-type Visit = { id: string; page?: number; query?: string; top?: number; anchor?:string };
+type Visit = { id: string; page?: number; query?: string; top?: number; anchor?:string; matchedPages?:number[] };
 
 export function StudyReader({ notes, ...props }: ReaderProps) {
   const library = useMemo(() => studyLibrary(notes), [notes]);
@@ -150,7 +152,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
     [notes],
   );
   const [trail, setTrail] = useState<Visit[]>([
-    { id: props.note.id, query: props.query, page:props.initialPage },
+    { id: props.note.id, query: props.query, page:props.initialPage,matchedPages:props.matchedPages },
   ]);
   const visit = trail[trail.length - 1];
   const [draft, choose] = useState<Entry>();
@@ -225,7 +227,9 @@ function ReaderView({
   go: (from: Visit, to?: Visit) => void;
 }) {
   const query = visit.query ?? "";
-  const searchText=useMemo(()=>parseNoteQuery(query).text,[query]);
+  // In the tag browser "#…" is literal body text. Keep its original result
+  // pages instead of parsing it again using the notebook sidebar syntax.
+  const searchText=useMemo(()=>visit.matchedPages?query:parseNoteQuery(query).text,[query,visit.matchedPages]);
   const [panel, setPanel] = useState<
     "links" | "pictures" | "demos" | "repair"
   >();
@@ -278,7 +282,7 @@ function ReaderView({
   const [text, setText] = useState(note.text);
   const [question, setQuestion] = useState(note.question || "");
   // 搜索范围取打开时的快照，避免编辑命中词后定位突然改变。
-  const [hits] = useState(() => [...noteMatches(note, query)]);
+  const [hits] = useState(() => visit.matchedPages??[...noteMatches(note, query)]);
   const [index, select] = useState(visit.page ?? hits[0] ?? -1);
   const position = hits.indexOf(index);
   const recovering=inline?.recoveryOf&&!visit.id;
@@ -290,7 +294,7 @@ function ReaderView({
   const camera = useRef<Camera | undefined>(lastView?.view);
   const sourceTop = useRef(lastView?.scroll??doc.board?.scroll??0);
   const [canvas, setCanvasView] = useState(!!inline && visit.page === undefined &&
-    (!searchText||!!doc.board?.cards.some(c=>c.text.toLowerCase().includes(searchText.toLowerCase()))) &&
+    (!searchText||!!doc.board?.cards.some(c=>c.text.replace(/\s+/g," ").toLowerCase().includes(searchText.toLowerCase()))) &&
     (!note.id && !imported || !!doc.board || !!doc.localOnly) && index < 0);
   const onBoard = canvas && !panel;
   const [editing, edit] = useState(!!inline && !note.id && !imported && !canvas);
@@ -523,6 +527,7 @@ function ReaderView({
       id: note.id,
       page: index,
       query,
+      matchedPages:visit.matchedPages,
       top: panel ? pageTop.current : body.current?.scrollTop,
       anchor,
     };
@@ -607,6 +612,7 @@ function ReaderView({
   const metadata = (
     <div className="kf-row" key={index}>
       <NoteMetadata
+        showTags={note.id?inline?.showTags:undefined}
         doc={doc}
         index={index}
         text={text}

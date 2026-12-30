@@ -95,6 +95,11 @@
 .kf-pills:empty {
   display: none;
 }
+.kf-tag-actions {display:inline-flex; max-width:100%; min-width:0}
+.kf-tag-actions button:first-child:not(:only-child) {border-radius:9px 0 0 9px; overflow-wrap:anywhere; color:var(--green)}
+.kf-tag-actions button:first-child:hover {text-decoration:underline; text-underline-offset:3px}
+.kf-tag-actions button:last-child:not(:only-child) {border-left:0; border-radius:0 9px 9px 0; padding-inline:7px; flex:none}
+.kf-tag-actions button:last-child:hover {color:var(--warn,#a12d2d)}
 .kf-pills button {
   background: var(--surface);
   border: 1px solid var(--edge);

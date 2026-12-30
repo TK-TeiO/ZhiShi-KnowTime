@@ -1,4 +1,4 @@
-import {useLayoutEffect,useMemo,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {
   ArrowLeft, BookOpen, Check, ChevronRight, Hash, Inbox, Layers, List,
   MessageSquare, Network, Pin, Plus, Search, Tags, X,
@@ -7,23 +7,24 @@ import type {ChatBook} from "./conversations";
 import type {Entry} from "./model";
 import {tagKey} from "./answerKnowledge";
 import {
-  countTags,matchingTags,noteDestination,tagIndex,
+  countTags,matchingTags,tagIndex,
   type TagCount,type TagGroup,type TagHit,type TagScope,
 } from "./tagIndex";
+import {tagSources,searchTagSources,scheduleTagSearch,cleanTerm,tagDestination} from "./tagSearch";
 import "./tagExplorer.css";
 
 type Props={
-  open:boolean;
+  open?:{tag?:string};
   close:()=>void;
   chat:ChatBook;
   notes:Entry[];
   pins:string[];
   pin:(key:string)=>void;
-  visit:(item:TagHit,page?:number)=>void;
+  visit:(item:TagHit,page?:number,term?:string,matchedPages?:number[])=>void;
 };
 
 export function TagButton({show}:{show:()=>void}){
-  return <button className="tg-entry" type="button" aria-haspopup="dialog" onClick={show}>
+  return <button className="tg-entry" type="button" aria-haspopup="dialog" onClick={()=>show()}>
     <Tags/>标签视图<ChevronRight/>
   </button>;
 }
@@ -39,11 +40,30 @@ export function TagExplorer({open,close,chat,notes,pins,pin,visit}:Props){
   const [graph,map]=useState(false);
   const [trail,remember]=useState<Selection[]>([]);
   const [search,find]=useState("");
+  const [text,setText]=useState("");
+  const [location,setLocation]=useState("");
+  const term=cleanTerm(text);
   const [limit,more]=useState(80);
   const [offset,pageNeighbours]=useState(0);
   const index=useMemo(()=>open?tagIndex(chat,notes):undefined,[open,chat,notes]);
+  const sources=useMemo(()=>open?tagSources(chat,notes):undefined,[open,chat,notes]);
   const names=index?.names;
-  const scoped=useMemo(()=>index&&matchingTags(index.groups,{scope,keys:[]}),[index,scope]);
+  const request=useMemo(()=>index&&sources&&({index,sources,scope,location,term}),[index,sources,scope,location,term]);
+  const [completed,complete]=useState<{request:typeof request;value:ReturnType<typeof searchTagSources>}>();
+  const delayed=!!request&&!!term&&request.index.groups.length>120;
+  useEffect(()=>{
+    if(!request||!delayed){
+      complete(undefined);
+      return;
+    }
+    return scheduleTagSearch(request.index.groups,request.sources,request.scope,request.location,request.term,
+      value=>complete({request,value}));
+  },[request,delayed]);
+  const instant=useMemo(()=>request&&!delayed?
+    searchTagSources(request.index.groups,request.sources,request.scope,request.location,request.term):undefined,
+    [request,delayed]);
+  const found=instant??(completed&&completed.request===request?completed.value:undefined);
+  const scoped=found?.groups;
   const counts=useMemo(()=>scoped&&names?countTags(scoped,names):[],[scoped,names]);
   const rows=useMemo(()=>scoped?matchingTags(scoped,filter):[],[scoped,filter]);
   const centre=filter.keys[0];
@@ -56,11 +76,21 @@ export function TagExplorer({open,close,chat,notes,pins,pin,visit}:Props){
   useLayoutEffect(()=>{
     const el=box.current;
     if(!open||!el)return;
+    if(open.tag){
+      setFilter({keys:[tagKey(open.tag)]});
+      setScope("all");setLocation("");setText("");find("");
+      more(80);pageNeighbours(0);remember([]);
+    }
     el.showModal();
     return ()=>el.close();
   },[open]);
-  if(!open||!names||!scoped)return null;
-  const name=(key:string)=>names.get(key)??key;
+  if(!open||!names||!sources)return null;
+  const name=(key:string)=>names.get(key)??(open.tag&&tagKey(open.tag)===key?open.tag:key);
+  const locations=sources.choices.filter(c=>scope==="all"||scope===c.kind);
+  function clear(){
+    choose(empty,false);setScope("all");setText("");setLocation("");find("");
+    pageNeighbours(0);remember([]);
+  }
   const query=tagKey(search);
   const pinned=new Set(pins);
   const visible=counts.filter(t=>!query||t.key.includes(query))
@@ -103,7 +133,7 @@ export function TagExplorer({open,close,chat,notes,pins,pin,visit}:Props){
         </label>
         <div className="tg-special">
           <button aria-pressed={!centre&&!filter.untagged} onClick={()=>choose(empty)}>
-            <Layers/>全部材料<small>{scoped.length}</small>
+            <Layers/>全部材料<small>{scoped?.length??"…"}</small>
           </button>
           <button aria-pressed={!!filter.untagged} onClick={()=>choose({keys:[],untagged:true})}>
             <Inbox/>未标记<small>{untagged}</small>
@@ -124,26 +154,40 @@ export function TagExplorer({open,close,chat,notes,pins,pin,visit}:Props){
             </div>;
           })}
           {limit<visible.length&&<button className="tg-more" onClick={()=>more(limit+80)}>更多标签</button>}
-          {!visible.length&&<p>{query?"没找到这个标签":"还没有标签"}</p>}
+          {!visible.length&&found&&<p>{query?"没找到这个标签":"还没有标签"}</p>}
         </div>
       </aside>
       <section className="tg-body">
         <div className="tg-filter">
           <div className="tg-tabs" role="group" aria-label="材料类型">
             {scopes.map(([k,title])=><button key={k} aria-pressed={scope===k}
-              onClick={()=>{setScope(k);pageNeighbours(0)}}>{title}</button>)}
+              onClick={()=>{
+                if(k!=="all"&&sources.locations.get(location)?.kind!==k)setLocation("");
+                setScope(k);pageNeighbours(0);
+              }}>{title}</button>)}
           </div>
+          <select className="tg-location" aria-label="目录范围" value={location}
+            onChange={e=>{setLocation(e.target.value);pageNeighbours(0)}}>
+            <option value="">全部目录</option>
+            {location&&!locations.some(c=>c.id===location)&&<option value={location}>原目录已移除</option>}
+            {locations.map(c=><option value={c.id} key={c.id}>{c.kind==="chat"?"问答":"笔记"} · {c.label}</option>)}
+          </select>
+          <label className="tg-search tg-text"><Search/>
+            <input type="search" placeholder="搜标题、提问或正文" aria-label="搜索材料正文" value={text}
+              maxLength={120} onChange={e=>{setText(e.target.value);pageNeighbours(0)}}/>
+          </label>
+        </div>
+        <div className="tg-chips">
           {filter.keys.length>1&&<select aria-label="标签组合方式" value={filter.any?"any":"all"}
             onChange={e=>choose({...filter,any:e.target.value==="any"})}>
             <option value="all">同时包含</option><option value="any">包含任一</option>
           </select>}
-          {(centre||filter.untagged)&&<button className="tg-clear" onClick={()=>choose(empty)}>清空筛选</button>}
-        </div>
-        <div className="tg-chips">
           {filter.untagged?<strong>未标记</strong>:!centre?<span>选择一个或多个标签，跨目录查找问答和笔记。</span>:
             filter.keys.map(k=><button key={k} title={name(k)} aria-label={"移除"+name(k)} onClick={()=>toggle(k)}>
               <span>{name(k)}</span><X/></button>)}
+          {(centre||filter.untagged||location||text||scope!=="all")&&<button className="tg-clear" onClick={clear}>清空筛选</button>}
         </div>
+        {!found?<div className="tg-empty" role="status">正在查找「{term}」…</div>:
         <div className="tg-content" data-graph={graph}>
           {graph&&<section className="tg-graph" aria-label="标签关联">
             <div className="tg-path">
@@ -169,10 +213,10 @@ export function TagExplorer({open,close,chat,notes,pins,pin,visit}:Props){
               {related.slice(0,5).map(t=><button key={t.key} onClick={()=>toggle(t.key)}>
                 <Plus/>{t.label}</button>)}
             </div>}
-            <Results key={JSON.stringify([filter,scope])} rows={rows} names={names} selected={filter.keys}
-              toggle={toggle} visit={visit} clear={()=>{choose(empty);setScope("all")}}/>
+            <Results key={JSON.stringify([filter,scope,location,term])} rows={rows} names={names} selected={filter.keys}
+              hits={found.hits} term={term} toggle={toggle} visit={visit} clear={clear}/>
           </section>
-        </div>
+        </div>}
       </section>
     </div>
   </dialog>;
@@ -209,8 +253,9 @@ function Graph({centre,count,neighbours,active,select,pair}:{
   </div>;
 }
 
-function Results({rows,names,selected,toggle,visit,clear}:{
+function Results({rows,names,selected,toggle,visit,clear,hits,term}:{
   rows:TagGroup[]; names:Map<string,string>; selected:string[];
+  hits:ReturnType<typeof searchTagSources>["hits"]; term:string;
   toggle:(key:string)=>void; visit:Props["visit"]; clear:()=>void;
 }){
   const [limit,show]=useState(40);
@@ -221,17 +266,20 @@ function Results({rows,names,selected,toggle,visit,clear}:{
       return <article key={group.id}>
         {group.items.map(item=>{
           const isNote=item.kind==="note";
-          const page=isNote?noteDestination(item,selected):undefined;
+          const {page,snippet,titleOnly}=tagDestination(item,selected,hits);
+          const spot=snippet?.toLowerCase().indexOf(term.toLowerCase())??-1;
           const question=isNote?(page!==undefined?item.pages[page].question:""):item.question;
           const label=isNote?"笔记":"问答";
           return <button className="tg-target" key={isNote?item.noteId:"chat"}
-            title={label+" · "+item.path+" / "+item.title} onClick={()=>visit(item,page)}>
+            title={label+" · "+item.path+" / "+item.title} onClick={()=>visit(item,page,titleOnly?"":term,
+              isNote?hits.get(item)?.map(h=>h.page??-1):undefined)}>
             <span className="tg-line" data-note={isNote}>
               {isNote?<BookOpen/>:<MessageSquare/>}{label}
               <small>{item.path} / {item.title}</small>
               {page!==undefined&&item.kind==="note"&&item.pages.length>1&&<em>第 {page+1} 页</em>}
             </span>
             {!(isNote&&original&&question===original.question)&&<strong>{question||item.title}</strong>}
+            {snippet&&<span className="tg-excerpt">{spot<0?snippet:<>{snippet.slice(0,spot)}<mark>{snippet.slice(spot,spot+term.length)}</mark>{snippet.slice(spot+term.length)}</>}</span>}
             <ChevronRight/>
           </button>;
         })}

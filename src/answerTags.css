@@ -25,10 +25,11 @@
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.answer-tag-row > span.answer-tag {
+.answer-tag-row > .answer-tag {
   display: inline-block;
   line-height: 1.6;
 }
+.answer-tag-row > button.answer-tag:hover {text-decoration: underline; text-underline-offset: 3px}
 .answer-tag-row svg,
 .answer-tag-input svg,
 .chat-head .chat-private svg {

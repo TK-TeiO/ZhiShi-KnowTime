@@ -2,14 +2,14 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 import type { Thread } from "./conversations";
 
 type Hit = { message: number; range: Range };
-type Query = { thread: string; term: string };
+type Query = { thread: string; term: string; answer?:number };
 type Result = { query: Query; hits: Hit[]; cursor: number; reveal: boolean };
 
 // Match the rendered text, including words split by inline Markdown. Never
 // join two paragraphs, table cells or messages. Keep offsets in UTF-16, as
 // required by DOM Range, even when letter case changes the string length.
 function scan(root: HTMLElement, term: string) {
-  const pattern = new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&"), "giu");
+  const pattern = new RegExp(term.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&").replace(/\s+/g,"\\s+"), "giu");
   const hits: Hit[] = [];
   for (const body of root.querySelectorAll(".chat-turn > :is(.me, .answer)")) {
     const message = Number(body.parentElement!.id.slice(4));
@@ -84,8 +84,8 @@ export function useChatFind(
   const cursor = matches?.cursor ?? 0;
   const hit = hits?.[cursor];
 
-  function searchFor(term?: string, thread = id) {
-    setQuery(term === undefined ? undefined : { thread, term });
+  function searchFor(term?: string, thread = id, answer?:number) {
+    setQuery(term === undefined ? undefined : { thread, term, answer });
   }
   function startFind() {
     setQuery((q) => (q?.thread === id ? q : { thread: id, term: "" }));
@@ -119,8 +119,10 @@ export function useChatFind(
                 range.startOffset === prior.range.startOffset,
             )
           : -1;
-        const cursor = Math.max(0, kept);
-        return { query, hits, cursor, reveal: prev?.query !== query };
+        const answer=query.answer;
+        const target=answer===undefined?-1:hits.findIndex(h=>h.message===answer||h.message===answer-1);
+        const cursor = kept>=0?kept:Math.max(0,target);
+        return { query, hits, cursor, reveal: prev?.query !== query && (answer===undefined||target>=0) };
       });
     };
     refresh();

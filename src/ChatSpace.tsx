@@ -173,7 +173,7 @@ function CopyMessage({ text }: { text: string }) {
 }
 type Props = {
   chats: Chats;
-  showTags: () => void;
+  showTags: (tag?:string) => void;
   syncCommand: (action: "run"|"status")=>Promise<string>;
   hidden: boolean;
   today: string;
@@ -186,7 +186,7 @@ type Props = {
   screen: () => void;
   excerpt: (messageIndex: number) => void;
   saveNote: (messageIndex: number) => void;
-  origin?: { threadId: string; messageIndex: number };
+  origin?: { threadId: string; messageIndex: number; term?:string };
   importPlan: (text: string, newBook?: boolean) => void;
   collect: () => void;
   example: () => void;
@@ -327,12 +327,21 @@ export function ChatSpace({
     if (!root || !matches?.reveal) return;
     const hit = matches.hits[matches.cursor];
     if (!hit) return;
-    revealMatch(root, hit.range);
-    save();
+    const reveal = () => {
+      revealMatch(root, hit.range);
+      save();
+    };
+    // Position the turn before revealing a keyword deep inside a long answer.
+    if (matches.query.answer !== undefined) {
+      const frame = requestAnimationFrame(reveal);
+      return () => cancelAnimationFrame(frame);
+    }
+    reveal();
   }, [matches]);
 
   useLayoutEffect(() => {
     if (!origin || origin.threadId !== current.id) return;
+    searchFor(origin.term||undefined,current.id,origin.messageIndex);
     const el = document.getElementById("msg-" + origin.messageIndex);
     if (!el) return;
     const frame = requestAnimationFrame(() => {
@@ -556,6 +565,7 @@ export function ChatSpace({
               </div>
               {!mine && m.knowledge && (
                 <AnswerTags
+                  showTags={showTags}
                   knowledge={m.knowledge}
                   onSave={(value) => chats.editKnowledge(i, m, value)}
                 />
@@ -636,6 +646,7 @@ export function ChatSpace({
       current.id,
       current.bookmarks,
       chats.notes,
+      showTags,
       chats.savedImages,
       multiple,
     ],

@@ -169,6 +169,7 @@ export function DuplicateNote({
 }
 
 export function NoteMetadata({
+  showTags,
   doc,
   index,
   text,
@@ -180,6 +181,7 @@ export function NoteMetadata({
   question: string;
   index: number;
   change: (next: StudyDocument) => void;
+  showTags?:(tag:string)=>void;
 }) {
   const core = index === -1;
   const tags =
@@ -250,9 +252,12 @@ export function NoteMetadata({
         )}
         <div className="kf-pills">
           {tags.map((tag) => (
-            <button
-              key={tagKey(tag)}
+            <span className="kf-tag-actions" key={tagKey(tag)}>
+            {showTags&&<button type="button" aria-label={"查看标签 "+tag} aria-haspopup="dialog"
+              title={"查看同标签的问答和笔记 · "+tag} onClick={()=>showTags(tag)}>#{tag}</button>}
+            <button type="button"
               aria-label={"移除标签 " + tag}
+              title={"移除标签 "+tag}
               onClick={() =>
                 change(
                   editNoteTags(
@@ -263,8 +268,9 @@ export function NoteMetadata({
                 )
               }
             >
-              {tag} <X />
+              {!showTags&&tag} <X />
             </button>
+            </span>
           ))}
         </div>
         <small>

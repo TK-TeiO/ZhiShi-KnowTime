@@ -51,8 +51,8 @@ type Props = {
   onMap:(key:string, map:SectionLayout)=>void;
   filingService?: import("./CollectionFiling").FilingService;
   initialId?: string;
-  openedNote?: {entry:Entry;page?:number};
-  showTags: () => void;
+  openedNote?: {entry:Entry;page?:number;term?:string;matchedPages?:number[]};
+  showTags: (tag?:string) => void;
   onReceived: () => void;
   github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
@@ -145,7 +145,7 @@ export function KnowledgeNotes({
 
   // 编辑器只在明确选中、保存或放弃时重置。筛选列表不影响正在编辑的草稿。
   const [reader, setReader] = useState<{
-    entry?:Entry; query:string; revision:number; recoveryOf?:string; page?:number;
+    entry?:Entry; query:string; revision:number; recoveryOf?:string; page?:number;matchedPages?:number[];
   }>(() => ({
     entry: entries.find(n => n.id === initialId) ?? entries[0],
     query: "",
@@ -170,8 +170,8 @@ export function KnowledgeNotes({
     call<number>("note_recovery",{req:{action:"count"}}).then(n=>{if(active)count(n||0)}).catch(()=>{});
     return ()=>{active=false};
   },[recover,reader.revision]);
-  function open(entry?: Entry, query = "",recoveryOf?:string,page?:number) {
-    setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf,page }));
+  function open(entry?: Entry, query = "",recoveryOf?:string,page?:number,matchedPages?:number[]) {
+    setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf,page,matchedPages }));
   }
   const visited=useRef(active);
   useLayoutEffect(()=>{
@@ -213,6 +213,15 @@ export function KnowledgeNotes({
     }
   }, [github.refresh]);
   const leaveCurrent=()=>leave.current?.() ?? confirmDiscardNote();
+  async function browseTags(tag?:string){
+    // A click can precede the next autosave. Do not discard an incomplete
+    // draft or navigate with a stale snapshot of its tags.
+    if(unsaved.current&&leave.current&&!await leave.current("browse")){
+      inform("本次编辑还未保存","请先补全笔记并确认已保存，再按最新标签查找。当前编辑仍保留在这里。");
+      return;
+    }
+    showTags(tag);
+  }
   async function practice(create:boolean){
     if(unsaved.current&&leave.current&&!await leave.current())return;
     recall(active,create);
@@ -263,7 +272,7 @@ export function KnowledgeNotes({
       if(!inSection(sectionPath(entry.document?.section),scope))setScope(null);
       if(needle&&noteMatches(entry,query).next().done)search("");
     }
-    open(entry,"",undefined,page);
+    open(entry,openedNote.term,undefined,page,openedNote.matchedPages);
     onReceived();
   }, [openedNote]);
   async function deleteEntry(n: Entry) {
@@ -308,7 +317,7 @@ export function KnowledgeNotes({
             <BookOpen />
             笔记本
           </h2>
-          <TagButton show={showTags}/>
+          <TagButton show={browseTags}/>
           <NoteDirectory
             tree={tree}
             hidden={false}
@@ -320,7 +329,7 @@ export function KnowledgeNotes({
       )}
       <div className="kn-list">
         <div className="kn-list-head">
-          {hideDirectory&&<TagButton show={showTags}/>}
+          {hideDirectory&&<TagButton show={browseTags}/>}
           <div className="kn-create">
             <button className="primary" onClick={create}>
               <Plus />
@@ -483,8 +492,9 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
+          matchedPages={reader.matchedPages}
           initialPage={reader.page}
-          inline={{ leave,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
+          inline={{ leave,showTags:browseTags,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
             const ok=await writeNote(n,retry);
             if(ok) setReader(old=>!old.entry?.id||old.entry.id===n.id?{...old,entry:n}:old);
             return ok;

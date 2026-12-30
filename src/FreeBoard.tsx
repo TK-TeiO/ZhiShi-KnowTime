@@ -185,7 +185,7 @@ export function FreeBoard(props:Props){
     record({...current,expanded:!expanded});choose("select");
   }
   useLayoutEffect(()=>{
-    const needle=simplify(find.replace(/(^|\s)[#＃]\S+/gu," "));
+    const needle=simplify(find);
     const hit=needle && b.cards.find(c=>simplify(c.text).includes(needle));
     if(!camera.current && hit){
       setSelection(pick(b,new Set(),hit.id,false));look({x:hit.x+hit.w/2,y:hit.y+hit.h/2,zoom:1});

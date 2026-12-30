@@ -6,7 +6,7 @@ import {imeKey} from "./noteKeys";
 import {call,uid,type Entry} from "./model";
 import {checkpoints} from "./noteRecovery";
 
-export type LeaveNote=RefObject<null|(()=>Promise<boolean>)>;
+export type LeaveNote=RefObject<null|((intent?:"browse")=>Promise<boolean>)>;
 export type WriteNote=(entry:Entry,retry:boolean)=>Promise<boolean>;
 export type HistoryActions={epoch:number;canUndo:boolean;canRedo:boolean;step:(forward:boolean)=>void};
 export const EditHistory=createContext<HistoryActions|null>(null);
@@ -84,7 +84,7 @@ export function useNoteSession<T extends object>(options:Options<T>){
     last.current.options.restore(next);
     bump(n=>n+1);
   }
-  async function persist(reason:"idle"|"key"|"leave"):Promise<boolean>{
+  async function persist(reason:"idle"|"key"|"leave"|"browse"):Promise<boolean>{
     if(!mounted.current||composing.current)return false;
     flushText();
     while(flight.current){
@@ -148,7 +148,7 @@ export function useNoteSession<T extends object>(options:Options<T>){
   useLayoutEffect(()=>{
     if(!enabled)return;
     const host=shell.current!;
-    const exit=()=>persist("leave");
+    const exit=(intent?:"browse")=>persist(intent??"leave");
     if(leave)leave.current=exit;
     const begin=()=>{history.boundary();composing.current=true};
     const end=()=>{composing.current=false;update(n=>n+1)};

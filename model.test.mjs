@@ -9,6 +9,77 @@ import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {tagIndex,matchingTags,countTags,noteDestination} from "./src/tagIndex.ts";
+import {tagSources,searchTagSources,tagDestination,scheduleTagSearch} from "./src/tagSearch.ts";
+
+test("相同目录区分来源与同名项，关键词不把第一轮提问扩散到整段，不搜隐藏链接和嵌套程序",()=>{
+  const messages=[{role:"user",text:"发生缺页？"},{role:"assistant",text:"先**进**先出"},
+    {role:"user",text:"队头？"},{role:"assistant",text:"[队列](https://example.invalid/key)\n\n> ~~~zhishi-app\n> <body>hiddenScript</body>\n> ~~~"}];
+  const chat={folders:[{id:"a",name:"408"},{id:"b",name:"408"}],
+    threads:[{id:"x",folder:"a",updated:1,messages},{id:"y",title:"缺页",folder:"b",updated:0,messages:messages.slice(2)}]};
+  const {groups}=tagIndex(chat,[]),sources=tagSources(chat,[]);
+  assert.equal(new Set(sources.choices.map(s=>s.label)).size,2);
+  const find=keyword=>searchTagSources(groups,sources,"all","",keyword);
+  const misses=find("缺页");
+  assert.deepEqual(misses.groups.map(g=>g.items[0].messageIndex),[1,1]);
+  assert.equal(tagDestination(misses.groups[1].items[0],[],misses.hits).titleOnly,true);
+  assert.equal(find("先进先出").groups.length,1);
+  assert.equal(find("example.invalid").groups.length,0);
+  assert.equal(find("hiddenScript").groups.length,0);
+});
+
+test("大库分批搜索和一次性结果一致，取消的旧条件不能覆盖新条件",async()=>{
+  const chat={folders:[],threads:[]};
+  const notes=Array.from({length:301},(_,i)=>({id:"n"+i,day:"2026-05-01",kind:"知识笔记",
+    text:i%2?"页框 **命中**":"#待复习",document:{title:"第"+i+"题",section:"408 / 网络",pages:[]}}));
+  const {groups}=tagIndex(chat,notes),sources=tagSources(chat,notes);
+  let stale=false;
+  scheduleTagSearch(groups,sources,"all","","命中",()=>{stale=true})();
+  const found=await new Promise(resolve=>scheduleTagSearch(groups,sources,"note","note:408","#待复习",resolve));
+  assert.equal(stale,false);
+  assert.equal(found.groups.length,151);
+  assert.deepEqual(found,searchTagSources(groups,sources,"note","note:408","#待复习"));
+});
+
+test("标签视图先按目录与原文筛来源，再计数；同名文件夹、相邻分区和副本间不借用命中",()=>{
+  const chat={folders:[{id:"one",name:"408"}],threads:[{id:"t",title:"出队",folder:"one",updated:1,
+    messages:[{role:"user",text:"队头？"},{role:"assistant",text:"先取队头",originId:"a",
+      knowledge:{tags:["队列"],points:[],source:"ai"}}]}]};
+  const note={id:"n",day:"2026-05-01",kind:"知识笔记",text:"补充 例题",source:{threadId:"t",messageIndex:1},
+    document:{section:"408 / 网络",tags:["网络"],pages:[{question:"队头？",answer:"先取队头",originId:"a"}]}};
+  const notes=[note,{...note,id:"b",source:undefined,document:{...note.document,section:"4080"}},
+    {...note,id:"p",kind:"手记",document:{...note.document,section:"手记目录"}}];
+  const {groups}=tagIndex(chat,notes),sources=tagSources(chat,notes);
+  const search=(path,text="",scope="all")=>searchTagSources(groups,sources,scope,path,text).groups;
+  assert.equal(groups.length,2);
+  assert.equal(sources.locations.has("note:手记目录"),false);
+  assert.deepEqual(search("note:408").flatMap(g=>g.items.map(it=>it.noteId)),["n"]);
+  assert.equal(search("note:408","","chat").length,0);
+  assert.equal(search("chat:one","队头").length,1);
+  assert.equal(search("chat:one","补充").length,0);
+  assert.equal(search("note:已移除").length,0);
+  assert.equal(matchingTags(search("","补充   例题"),{keys:["队列"]}).length,0);
+  assert.equal(matchingTags(search("","出队"),{keys:["网络"]}).length,0);
+});
+
+test("正文匹配排除程序与内嵌图片，在命中页之间优先选相关标签，核心和画布命中不跳错页",()=>{
+  const chat={folders:[],threads:[]};
+  const notes=[{id:"n",day:"2026-05-01",kind:"知识笔记",text:"~~~zhishi-app\nwindow.engine\n~~~\n正文",
+    document:{title:"交换机",points:["要点".repeat(110)+"入口"],board:{cards:[{text:"抓包"}]},
+      tags:["计网","TCP"],pages:[
+        {answer:"~~~zhishi-app\nengine2",tags:["计网","TCP"]},
+        {question:"IP 如何转发？",answer:"<mark>输出</mark>端口 data:image/png;base64,ABCDabcd",tags:["计网"]},
+        {answer:"输出端口拥塞",tags:["计网","TCP"]}]}}];
+  const {groups}=tagIndex(chat,notes),sources=tagSources(chat,notes);
+  const find=word=>searchTagSources(groups,sources,"all","",word);
+  const dest=word=>tagDestination(groups[0].items[0],["计网","tcp"],find(word).hits);
+  assert.equal(find("engine").groups.length,0);
+  assert.equal(find("ABCD").groups.length,0);
+  assert.equal(dest("输出端口").page,2);
+  assert.equal(dest("ip").page,1);
+  assert.equal(dest("正文").page,undefined);
+  assert.match(dest("入口").snippet,/入口/);
+  assert.equal(dest("抓包").snippet,"抓包");
+});
 
 test("同一轮和单轮笔记按来源合并，标签必须在同一份材料上共现",()=>{
   const answer={role:"assistant",text:"虚构答复",originId:"one",knowledge:{tags:["FIFO","队列","fifo"],source:"ai",points:[]}};
@@ -47,6 +118,114 @@ test("标签索引尊重清空、未标记、别名与整篇标签，优先打�
   assert.equal(noteDestination(row,["计算机网络"]),0);
   assert.equal(noteDestination(row,[]),undefined);
   assert.equal(matchingTags(index.groups,{keys:[],untagged:true})[0].items[0].noteId,"b");
+});
+
+test("标签索引优先保留手改拼写，别名和全角同名在列表、组合和连线中只算一次",()=>{
+  const reply=(source,tags)=>({role:"assistant",text:"虚构回答",knowledge:{source,tags,points:[]}});
+  const chat={folders:[],threads:[{id:"x",title:"同名",updated:1,messages:[
+    reply("ai",["fifo","计网","计算机网络","lru"]),
+    reply("manual",["ＦＩＦＯ","FIFO","TCP","传输控制协议"]),
+  ]}]};
+  const note={id:"n",day:"2026-05-01",kind:"知识笔记",text:"",
+    document:{title:"同名",tags:["Fifo","LRU","先进先出"],pages:[]}};
+  const {groups,names}=tagIndex(chat,[note]);
+  assert.equal(names.get("fifo"),"FIFO");
+  assert.equal(names.get("lru"),"LRU");
+  assert.equal(names.size,5);
+  assert.equal(countTags(groups,names).find(t=>t.key==="fifo").count,3);
+  assert.deepEqual(countTags(groups,names,"ＦＩＦＯ"),countTags(groups,names,"fifo"));
+  assert.equal(matchingTags(groups,{keys:["#FIFO","计网","计算机网络"]}).length,1);
+  assert.equal(matchingTags(groups,{keys:["先进先出","FIFO"]}).length,1);
+  assert.equal(matchingTags(groups,{keys:["传输控制协议","ＬＲＵ"],any:true}).length,3);
+  assert.deepEqual(chat.threads[0].messages[0].knowledge.tags,["fifo","计网","计算机网络","lru"]);
+});
+
+test("标签索引仅合并明确的单轮副本，同一题的整段目录、整理摘要与矛盾来源独立计数",()=>{
+  const day="2026-05-01";
+  const thread={id:"t",title:"同名",updated:2,messages:[
+    {role:"user",text:"谁先出队？",originId:"one"},
+    {role:"assistant",text:"先来的元素。",at:1,originId:"one",knowledge:{source:"ai",tags:["队列"],points:[]}},
+    {role:"user",text:"整理成笔记",originId:"two"},
+    {role:"assistant",text:"按先来后到的顺序。",action:"note",at:2,originId:"two"},
+  ]};
+  const chat={folders:[],threads:[thread]};
+  const single={...collectPages(thread,day,1,true),id:"single"};
+  const full={...collectPages(thread,day),id:"full"};
+  const summary={...collectPages(thread,day,3),id:"summary"};
+  assert.equal(full.document.pages.length,1);
+  assert.equal(summary.document.pages.length,1);
+  const {groups,names}=tagIndex(chat,[single,full,summary]);
+  assert.equal(groups.length,4);
+  assert.deepEqual(groups.find(g=>g.items.length===2).items.map(i=>i.noteId),[undefined,"single"]);
+  assert.equal(countTags(groups,names).find(t=>t.key==="队列").count,3);
+  thread.messages[3].text+="\n\n"+stepDiagram("按顺序出队");
+  const demo={...collectPages(thread,day),id:"demo",question:"这道题按什么顺序出队？"};
+  assert.ok(demo.text.includes("按顺序出队"));
+  for(const other of [
+    demo,
+    {...single,source:{...single.source,at:5}},
+    {...single,source:{...single.source,messageIndex:3}},
+    {...single,document:{...single.document,originIds:["two"]}},
+    {...single,document:{...single.document,pages:[{...single.document.pages[0],originId:undefined}]}},
+  ])assert.equal(tagIndex(chat,[other]).groups.length,3);
+});
+
+test("标签索引不凭相同题目、序号或对话更新时间合并，旧回答有原始时间才匹配旧来源",()=>{
+  const day="2026-05-01",q={role:"user",text:"相同问题"};
+  const a={role:"assistant",text:"相同答复",knowledge:{source:"manual",tags:[],points:[]}};
+  const thread={id:"legacy",title:"同名",updated:17,messages:[q,a,q,{...a,at:17}]};
+  const chat={folders:[],threads:[thread]};
+  const untimed={...collectPages(thread,day,1,true),id:"untimed"};
+  const timed={...collectPages(thread,day,3,true),id:"timed"};
+  const {groups}=tagIndex(chat,[untimed,timed]);
+  assert.equal(groups.length,3);
+  assert.deepEqual(groups.find(g=>g.items.length===2).items.map(i=>i.noteId),[undefined,"timed"]);
+  thread.messages[3]={...a,at:18};
+  assert.equal(tagIndex(chat,[untimed,timed]).groups.length,4);
+});
+
+test("标签索引按同一条材料取交集，重复保存、分支与未标记在三种范围的连线数都等于筛选数",()=>{
+  const answer={role:"assistant",text:"虚构答复",originId:"one",knowledge:{tags:["FIFO","队列"],source:"manual",points:[]}};
+  const thread={id:"t",title:"同名",updated:1,messages:[{role:"user",text:"同题"},answer]};
+  const chat={folders:[],threads:[thread,{...thread,id:"branch"}]};
+  const single=collectPages(thread,"2026-05-01",1,true);
+  const copy=(id,tags)=>({...single,id,document:{...single.document,tags}});
+  const {groups,names}=tagIndex(chat,[copy("a",["队列","FIFO"]),copy("b",["FIFO","易混"]),copy("c",[])]);
+  assert.equal(groups.length,2);
+  assert.equal(matchingTags(groups,{keys:["队列","易混"]}).length,0);
+  assert.deepEqual(matchingTags(groups,{keys:[],untagged:true})[0].items.map(i=>i.noteId),["c"]);
+  for(const scope of ["all","chat","note"]){
+    const scoped=matchingTags(groups,{keys:[],scope});
+    for(const {key,count} of countTags(scoped,names)){
+      assert.equal(count,matchingTags(groups,{scope,keys:[key]}).length);
+      const edges=countTags(scoped,names,key);
+      for(const other of names.keys()){
+        if(other===key)continue;
+        assert.equal(edges.find(t=>t.key===other)?.count??0,
+          matchingTags(groups,{scope,keys:[key,other]}).length);
+      }
+    }
+  }
+});
+
+test("标签索引按篇组合跨页条件，定位按不同有效标签计分，不扫描无需查看的页",()=>{
+  const note={id:"n",day:"2026-05-01",kind:"知识笔记",text:"",document:{
+    title:"三页",tags:["计网","TCP","IP","手动新增"],
+    pages:[{tags:["计网","旧标签"]},{tags:["TCP","IP"]},{tags:["传输控制协议","IP"]}],
+  }};
+  const {groups,names}=tagIndex({folders:[],threads:[]},[note]);
+  const keys=["计算机网络","tcp","ip"];
+  const item=matchingTags(groups,{keys})[0].items[0];
+  assert.equal(countTags(groups,names,"ip").find(t=>t.key==="计算机网络").count,1);
+  assert.equal(noteDestination(item,[...keys,"计算机网络","旧标签"]),1);
+  assert.equal(noteDestination(item,["计网","IP"]),0);
+  assert.equal(noteDestination(item,["手动新增"]),undefined);
+  assert.equal(noteDestination(item,["旧标签"]),undefined);
+  const extra={get tags(){assert.fail("已经命中全部有效条件，不应继续扫描页面")}};
+  const long={...item,pages:[...item.pages,extra]};
+  assert.equal(noteDestination(long,[]),undefined);
+  assert.equal(noteDestination(long,["旧标签"]),undefined);
+  assert.equal(noteDestination(long,["tcp","ip","已删除"]),1);
 });
 import {englishQuestion,readCoaching,insertSpeech} from "./src/englishPractice.ts";
 import {PracticeAudio} from "./src/mossAudio.ts";

@@ -7,10 +7,11 @@ const sourceName = { local: "本机建议", ai: "AI 建议", manual: "手动修�
 
 type Props = {
   knowledge: Knowledge;
+  showTags:(tag:string)=>void;
   onSave: (next: Knowledge) => void;
 };
 
-export function AnswerTags({ knowledge, onSave }: Props) {
+export function AnswerTags({ knowledge, onSave, showTags }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [edit, setEdit] = useState(false);
   const { tags, points, source } = knowledge;
@@ -19,9 +20,10 @@ export function AnswerTags({ knowledge, onSave }: Props) {
     <div className="answer-tags" data-search-ignore>
       <div className="answer-tag-row">
         {(expanded ? tags : tags.slice(0, 3)).map((tag) => (
-          <span className="answer-tag" key={tag} title={tag}>
+          <button type="button" className="answer-tag" key={tag} title={"查看同标签的问答和笔记 · "+tag}
+            aria-label={"查看标签 "+tag} aria-haspopup="dialog" onClick={()=>showTags(tag)}>
             #{tag}
-          </span>
+          </button>
         ))}
         {more && (
           <button
@@ -69,7 +71,7 @@ function TagEditor({
   knowledge,
   close,
   onSave,
-}: Props & { close: () => void }) {
+}: Omit<Props, "showTags"> & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [tags, setTags] = useState(knowledge.tags);

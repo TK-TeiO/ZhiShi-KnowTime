@@ -377,7 +377,7 @@ function App({ initial }: { initial: Data }) {
       text: string;
       newBook?: boolean;
     }>(),
-    [origin, locate] = useState<Entry["source"]>(),
+    [origin, locate] = useState<NonNullable<Entry["source"]> & {term?:string}>(),
     [modal, show] = useState(""),
     [editing, edit] = useState<Item>(),
     [parent, under] = useState(""),
@@ -459,16 +459,16 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
-  const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number}>();
-  const [tagsOpen, setTagsOpen] = useState(false);
-  function openTags(){setTagsOpen(true)}
-  async function visitTag(item:TagHit,notePage?:number){
+  const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[]}>();
+  const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
+  const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
+  async function visitTag(item:TagHit,notePage?:number,term?:string,matchedPages?:number[]){
     if(item.kind==="chat"){
       go(1,()=>{
         chats.open(item.threadId);
-        locate({threadId:item.threadId,messageIndex:item.messageIndex});
+        locate({threadId:item.threadId,messageIndex:item.messageIndex,term});
         basket.show(false);
-        setTagsOpen(false);
+        setTagsOpen(undefined);
       });
       return;
     }
@@ -477,8 +477,8 @@ function App({ initial }: { initial: Data }) {
     if(!entry)return inform("笔记已移除","请重新选择材料。");
     go(notesPage,()=>{
       setClipVisit("");
-      setOpenedNote({entry,page:notePage!==undefined&&entry.document?.pages[notePage]?notePage:undefined});
-      setTagsOpen(false);
+      setOpenedNote({entry,term,matchedPages,page:notePage!==undefined&&entry.document?.pages[notePage]?notePage:undefined});
+      setTagsOpen(undefined);
     });
   }
   useOpenNoteFiles(today, async (n) => {
@@ -1138,7 +1138,7 @@ function App({ initial }: { initial: Data }) {
       style={theme(d.theme)}
     >
       <PromptHost />
-      <TagExplorer open={tagsOpen} close={()=>setTagsOpen(false)} chat={d.chat} notes={d.notes}
+      <TagExplorer open={tagsOpen} close={()=>setTagsOpen(undefined)} chat={d.chat} notes={d.notes}
         pins={d.noteShelf?.pinnedTags??[]} visit={visitTag}
         pin={id=>{
           const shelf=ref.current.noteShelf??emptyShelf;
