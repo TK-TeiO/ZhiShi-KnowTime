@@ -1,14 +1,11 @@
 import {customService,isCustom} from "./customServices";
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
-import { localOnly } from "./excerpts";
+import { prepareLibraryQuestion } from "./libraryEvidence";
 import { imageQuestion, pageAnswer, snapshotThread, type PageViews } from "./pageAnswers";
 import { shareCapture } from "./demoProgress";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import {
-  grounding,
-  material,
-  lookup,
-  maxSources,
+  type Scope,
   type Passage,
   type Evidence,
 } from "./knowledgeBase";
@@ -331,7 +328,7 @@ export function useChats(
     () => contextTurns(current.messages),
     [current.messages],
   );
-  function askNotes(rows: Passage[], strict: boolean) {
+  function askNotes(rows: Passage[], strict: boolean, scope:Scope={}):true|string {
     const live = ref.current;
     const now = threadService(
       live,
@@ -344,41 +341,22 @@ export function useChats(
     );
     if (
       live.chat.selected !== current.id ||
+      live.chat.threads.find(t=>t.id===current.id)?.archived ||
       now.provider !== service.provider ||
       now.model !== service.model ||
       now.endpoint !== service.endpoint ||
       active.current.has(current.id) ||
       current.archived
     )
-      return false;
-    if (
-      !draft.q.trim() ||
-      draft.image ||
-      draft.imageRequest ||
-      draft.shareUntil ||
-      !rows.length ||
-      rows.length > maxSources
-    )
-      return false;
-    if (
-      rows.some((p) => {
-        const result = lookup(live.notes, p.ref);
-        return (
-          localOnly(result.note) || !result.passage || !!result.state || result.passage.title !== p.title
-        );
-      })
-    )
-      return false;
-    const plan = buildPrompt(
-      [],
-      draft.q,
-      material(rows),
-      false,
-      undefined,
-      grounding(strict),
-    );
-    if (!plan.prompt) return false;
-    void send(plan, { evidence: { refs: rows.map((p) => p.ref), strict } });
+      return "当前对话或模型已变化，请重新打开查找。";
+    if (draft.image || draft.imageRequest || draft.shareUntil)
+      return "查笔记前请移除截图或其他附带资料。";
+    if (now.provider==="none" || (isCustom(now.provider)&&!customService(now.provider,"chat")) ||
+        (now.provider==="api"&&!customReady(now,token)))
+      return "未连接问答模型，仍可在本机查阅。请在问答顶部选择已配置的模型。";
+    const checked=prepareLibraryQuestion(live.notes,draft.q,rows,strict,scope);
+    if(typeof checked==="string")return checked;
+    void send(checked.plan,{evidence:checked.evidence});
     return true;
   }
   async function send(

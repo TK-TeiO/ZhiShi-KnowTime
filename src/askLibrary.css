@@ -1,0 +1,76 @@
+.zb-dialog .zb-tally,
+.zb-dialog .zb-controls,
+.zb-dialog .zb-actions,
+.zb-dialog .zb-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.zb-dialog .zb-controls,
+.zb-dialog .zb-actions button:nth-last-child(2) {
+  margin-left: auto;
+}
+.zb-dialog .zb-controls button {
+  margin: 0;
+}
+.zb-dialog .zb-controls .zb-review,
+.zb-dialog .zb-actions button:nth-last-child(n+3),
+.zb-dialog .zb-context button {
+  color: var(--green);
+}
+.zb-dialog .zb-controls .zb-review {
+  background: var(--mint);
+  font-weight: 600;
+}
+.zb-dialog .zb-controls .zb-review:disabled {
+  opacity: 0.55;
+}
+.zb-dialog .zb-context {
+  margin: 0 22px 8px;
+  border-radius: 8px;
+  padding: 5px 10px;
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 12px;
+  justify-content: space-between;
+}
+.zb-dialog .zb-context b {
+  color: var(--ink);
+}
+.zb-results .zb-actions {
+  margin: 6px 0 0 16px;
+  gap: 2px;
+}
+.zb-dialog .zb-results article[aria-current="true"] {
+  box-shadow: inset 3px 0 var(--green);
+}
+.zb-results small em {
+  display: inline-block;
+  font-style: normal;
+  color: var(--green);
+  margin-left: 8px;
+}
+@media (max-width: 560px) {
+  .zb-dialog .zb-tally {
+    gap: 4px 8px;
+    padding: 8px 12px;
+  }
+  .zb-dialog .zb-results,
+  .zb-dialog .zb-fields,
+  .zb-dialog > header,
+  .zb-dialog > footer {
+    padding-inline: 12px;
+  }
+  .zb-dialog .zb-scope {
+    flex-wrap: wrap;
+  }
+  .zb-dialog .zb-scope > label {
+    flex-basis: 100%;
+  }
+  .zb-dialog .zb-actions {
+    margin-left: 0;
+  }
+  .zb-dialog .zb-context {
+    margin-inline: 12px;
+  }
+}

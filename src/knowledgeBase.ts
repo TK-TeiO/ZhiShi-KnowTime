@@ -1,11 +1,11 @@
 import { localOnly } from "./excerpts.ts";
 import type { Entry } from "./model";
-import { tagKey } from "./answerKnowledge.ts";
+import { normalizeTags, tagKey } from "./answerKnowledge.ts";
 import { inSection, readableNote, sectionPath } from "./noteTree.ts";
 import { pageCells, parseBody } from "./noteFormat.ts";
 import { richTree, readPhoto } from "./richBlocks.ts";
 import { revisionOf } from "./noteLayout.ts";
-import { noteTags } from "./noteSearch.ts";
+import { mergeLabels } from "./noteOrganize.ts";
 
 export type Locator = {
   noteId: string;
@@ -13,7 +13,11 @@ export type Locator = {
   block: string;
   version: string;
 };
-export type Evidence = { refs: Locator[]; strict: boolean };
+export type Evidence = {
+  refs: Locator[];
+  strict: boolean;
+  excerpts?: ({ start: number; length: number } | null)[];
+};
 export type Passage = {
   ref: Locator;
   title: string;
@@ -21,6 +25,7 @@ export type Passage = {
   part: string;
   text: string;
   tags: string[];
+  clipAt?: number;
 };
 export type Scope = { section?: string; tag?: string; note?: string };
 export const pageName = (p: number) => (p < 0 ? "核心笔记" : "问答 " + (p + 1));
@@ -52,13 +57,23 @@ function readablePart(source: string, interactive: boolean) {
     .trim();
 }
 
+function tagsByPage(d: NonNullable<Entry["document"]>) {
+  // 整段收录会把各页标签汇总到篇上。只在原页使用这些标签，避免把
+  // 另一问的主题带到本页。显式清空篇标签后也不再从旧问答恢复。
+  const pageTags = d.pages.map(p => d.tags?.length === 0 ? [] : normalizeTags(p.tags ?? []));
+  const onPages = new Set(pageTags.flat().map(tagKey));
+  const tags = normalizeTags(d.tags ?? []).filter(tag => !onPages.has(tagKey(tag)));
+  const byPage = pageTags.map(local => [...tags, ...local]);
+  return (page: number) => byPage[page] ?? tags;
+}
+
 export function passages(entry: Entry): Passage[] {
   if (entry.kind !== "知识笔记" || !entry.id) return [];
   const prior = passageCache.get(entry);
   if (prior) return prior;
   const { document: d } = readableNote(entry),
     rows: Passage[] = [],
-    tags = noteTags(entry);
+    tags = tagsByPage(d);
   const add = (page: number, block: string, part: string, text: string) => {
     if (!text.trim()) return;
     rows.push({
@@ -66,7 +81,7 @@ export function passages(entry: Entry): Passage[] {
       section: sectionPath(d.section),
       part,
       text,
-      tags: page < 0 ? tags : [...tags, ...(d.pages[page]?.tags ?? [])],
+      tags: tags(page),
       ref: { noteId: entry.id, page, block, version: revisionOf(text) },
     });
   };
@@ -107,6 +122,9 @@ export function lookup(notes: Entry[], ref: Locator) {
   };
 }
 
+export const scopeLabels = (note: Entry) =>
+  note.document?.tags?.length === 0 ? [] : mergeLabels(note);
+
 export function matchesScope(note: Entry, scope: Scope) {
   if (localOnly(note)) return false;
   if (
@@ -120,10 +138,19 @@ export function matchesScope(note: Entry, scope: Scope) {
     !inSection(sectionPath(note.document?.section), scope.section)
   )
     return false;
-  return (
-    !scope.tag ||
-    noteTags(note).some((tag) => tagKey(tag) === tagKey(scope.tag!))
-  );
+  if (!scope.tag) return true;
+  const key = tagKey(scope.tag);
+  return scopeLabels(note).some(tag => tagKey(tag) === key);
+}
+
+// 发送复核时用当前笔记的页标签，不能信任预览时缓存的标签。
+export function matchesPassageScope(note: Entry, p: Passage, scope: Scope): boolean {
+  if (p.ref.noteId !== note.id || !matchesScope(note, scope)) return false;
+  const page = p.ref.page;
+  if (page !== -1 && !note.document?.pages[page]) return false;
+  if (!scope.tag) return true;
+  const key = tagKey(scope.tag);
+  return !!note.document && tagsByPage(note.document)(page).some(label => tagKey(label) === key);
 }
 
 function terms(query: string) {
@@ -132,9 +159,6 @@ function terms(query: string) {
     if (s) tokens.set(s, Math.max(tokens.get(s) ?? 0, w));
   };
   const q = query
-    .slice(0, 320)
-    .normalize("NFKC")
-    .toLowerCase()
     .replace(
       /(?:不要补充|根据|我的|笔记|知识库|结合|只用|仅用|基于|参考|查找|一下|请问|帮我|告诉我|为什么|是什么|有什么|怎么|怎样|如何|解释|说明|一下|之前|哪[些个]|总结|详细|[的了吗呢与和是在])/g,
       " ",
@@ -154,52 +178,121 @@ function terms(query: string) {
         if (pair !== tagKey(pair)) add(tagKey(pair), 5);
       }
   }
-  if (q.length > 1) add(tagKey(q), 11);
+  if (q.length > 1 && /[\p{L}\p{N}]/u.test(q)) add(tagKey(q), 11);
   return [...tokens.entries()].sort((a, b) => b[1] - a[1]).slice(0, 52);
 }
-const normalize = (s: string) => s.normalize("NFKC").toLowerCase();
-// 单看数字会把「4 个页框」和「第 4 步」混在一起。对带单位的数值和序号
-// 按连续短语加权，兼容数字两侧是否有空格，不把 14 个误当成 4 个。
-const quantityPattern = /第\s*\d{1,10}\s*\p{Script=Han}|(?<![\d.])\d{1,10}(?:\.\d{1,8})?\s*(?:\p{Script=Han}{1,3}|[a-z]{1,8}|%)/gu;
-function quantities(query: string) {
-  const phrases = new Set<string>();
-  for (const m of normalize(query.slice(0, 320)).matchAll(quantityPattern)) {
-    const phrase = m[0].replace(/\s/g, "").replace(/[时的里下有与和]$/u, "");
-    if (/\D$/u.test(phrase)) phrases.add(phrase);
-    if (phrases.size >= 8) break;
-  }
-  return [...phrases];
+// 先识别精确条件，剩下的文字再分词。NFKC 会把 x² 变成 x2，
+// 上标、常见 TeX 写法和全角符号先统一到可对照的表达式，不做数学求值。
+function normalize(text: string) {
+  return text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, power => "^" + power)
+    .normalize("NFKC").toLowerCase()
+    .replace(/\\(?:left|right)\b|\\[,;!]/g, "")
+    .replace(/\\(?:d?frac)\s*\{([a-z0-9.]+)\}\s*\{([a-z0-9.]+)\}/g, "$1/$2")
+    .replace(/\\(?:mathrm|text)\{([a-zμ%]+)\}/g, "$1")
+    .replace(/[×·⋅]|\\(?:times|cdot)\b/g, "*")
+    .replace(/÷|\\div\b/g, "/")
+    .replace(/[−–]/g, "-")
+    .replace(/\\leq?\b|<=/g, "≤")
+    .replace(/\\geq?\b|>=/g, "≥")
+    .replace(/([_^])\{([-+]?\w+)\}/g, "$1$2")
+    .replace(/[ \t]+/g, " ")
+    .replace(/ ?([+\-*/^_=<>≤≥]) ?/g, "$1")
+    .replace(/(\d) (?=[a-zμ%])/g, "$1");
 }
-function quantityHits(text: string, phrases: string[]) {
-  if (!phrases.length || !/\d/.test(text)) return;
-  let first = -1;
-  const found = new Set<string>();
-  for (const m of text.matchAll(quantityPattern)) {
-    const unit = m[0].replace(/\s/g, "");
-    const term = phrases.find(p => unit === p || (/\p{Script=Han}$/u.test(p) && unit.startsWith(p)));
-    if (!term) continue;
-    if (first === -1) first = m.index;
-    found.add(term);
-    if (found.size === phrases.length) break;
-  }
-  if (first >= 0) return { first, count: found.size };
+
+const formulaPattern = /(?<![a-z0-9.])[-+]?(?:[a-z]+(?:\([a-z]\))?|\d+(?:\.\d+)?)(?:[+\-*/^_=<>≤≥][-+]?(?:[a-z]+(?:\([a-z]\))?|\d+(?:\.\d+)?(?:e[+-]?\d+)?(?:[a-zμ]+(?:\/[a-zμ]+)?|%)?))+/gu;
+// 序号和数量分开。只取明确的中文单位，避免把「4 个页框时」里的「时」
+// 或「4 毫秒内」里的「内」算进单位。英文单位取完整词，包括 MB/s。
+const quantityPattern = /(?<![a-z0-9.])(?:第 ?\d+ ?\p{Script=Han}|[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?(?: ?(?:[a-zμ]+(?:\/[a-zμ]+)?|%|(?:个 ?)?(?:页框|物理块|页面|进程|字节|周期|时钟周期)|毫秒|微秒|纳秒|秒|分钟|小时|千米|厘米|毫米|米|次|位|比特|个|步|页|帧|块|字|项|题))?)/gu;
+const compact = (value: string) => value.replace(/ /g, "").replace(/个(?=页框|物理块|页面|进程|字节|周期|时钟周期)/, "");
+function conditions(query: string) {
+  const formulas = new Set<string>(), quantities = new Set<string>();
+  const rest = normalize(query.slice(0, 320))
+    .replace(formulaPattern, expression => {
+      if (!/\d/.test(expression)) return expression;
+      if (formulas.size < 8) formulas.add(expression);
+      return " ";
+    })
+    .replace(quantityPattern, value => {
+      if (quantities.size < 8) quantities.add(compact(value));
+      return " ";
+    });
+  // 拿掉条件后剩下的「时」「内」等单字不能独立命中大量不相关的段落。
+  const words = terms(rest).filter(([word]) =>
+    !(formulas.size || quantities.size) || !/^\p{Script=Han}$/u.test(word));
+  return { formulas, quantities, words };
 }
-function clip(text: string, position: number) {
-  const start = Math.max(0, Math.min(position - 140, text.length - 640));
+
+function matchText(raw: string, query: ReturnType<typeof conditions>, heading = false) {
+  const text = normalize(raw);
+  const hits = new Map<string, number>();
+  let first = -1, exact = -1;
+  for (const [word, weight] of query.words) {
+    const at = text.indexOf(word);
+    if (at < 0) continue;
+    if (first === -1) first = at;
+    hits.set(word, weight);
+  }
+  for (const expression of query.formulas) {
+    let at = text.indexOf(expression);
+    while (at >= 0) {
+      const end = at + expression.length;
+      if (!/[a-z0-9.+-]/.test(text[at - 1] ?? "") &&
+          !/^(?:[a-z0-9μ%]|\.\d|[+\-*/^][a-z0-9])/.test(text.slice(end, end + 2))) {
+        if (exact === -1) exact = at;
+        hits.set(expression, heading ? 18 : 50);
+        break;
+      }
+      at = text.indexOf(expression, at + 1);
+    }
+  }
+  if (query.quantities.size) {
+    for (const match of text.matchAll(quantityPattern)) {
+      const value = compact(match[0]);
+      const number = value.match(/^[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?/)?.[0];
+      const key = query.quantities.has(value) ? value : number;
+      if (!key || !query.quantities.has(key)) continue;
+      if (exact === -1) exact = match.index;
+      hits.set(key, heading ? 12 : 40);
+    }
+  }
+  return { hits, score: [...hits.values()].reduce((sum, weight) => sum + weight, 0),
+    index: exact >= 0 ? exact : Math.max(first, 0), length: text.length };
+}
+
+// 归一化可能增删字符。只在必要时把检索命中的下标换回原文 UTF-16 位置。
+type HitPosition = { index: number; length: number };
+function originalPosition(text: string, hit: HitPosition) {
+  if (hit.index === 0 ||
+      (text.length === hit.length && normalize(text.slice(0, hit.index)).length === hit.index))
+    return hit.index;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (normalize(text.slice(0, mid)).length < hit.index) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+export function clipStart(text: string, position: number): number {
+  const start = Math.max(0, Math.min(Math.trunc(position) - 140, text.length - 640));
+  return start > 0 && /[\uDC00-\uDFFF]/.test(text[start]) ? start - 1 : start;
+}
+export function clip(text: string, position: number) {
   if (text.length <= 640) return text;
-  const i =
-    start > 0 && /[\uDC00-\uDFFF]/.test(text[start]) ? start - 1 : start;
-  const chars = Array.from(text.slice(i, i + 660))
-    .slice(0, 640)
-    .join("");
+  const i = clipStart(text, position);
+  const chars = Array.from(text.slice(i, i + 1280)).slice(0, 640).join("");
   return (i ? "…" : "") + chars + (i + chars.length < text.length ? "…" : "");
 }
-export function retrieve(notes: Entry[], query: string, scope: Scope = {}) {
-  const words = terms(query);
-  const phrases = quantities(query);
-  const list: { passage: Passage; score: number }[] = [];
-  const explicit = !!(scope.note || scope.tag || scope.section !== undefined);
-  if (!words.length && query.trim() && !explicit) return [];
+
+export function retrieve(notes: Entry[], query: string, scope: Scope = {}): Passage[] {
+  const search = conditions(query);
+  const empty = !search.words.length && !search.quantities.size && !search.formulas.size;
+  if (empty && query.trim()) return [];
+  const list: { passage: Passage; score: number; hit?: HitPosition }[] = [];
+  const tag = scope.tag ? tagKey(scope.tag) : "";
   for (const note of notes) {
     if (!matchesScope(note, scope)) continue;
     const rows = passages(note);
@@ -208,60 +301,52 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}) {
     const mirror = note.question && note.question === note.document?.pages[0]?.question
       ? new Set(rows.filter(p => p.ref.page === 0).map(p => p.text)) : undefined;
     const count = list.length;
-    let best = 0;
-    let follow: { page: number; score: number } | undefined;
+    let fallback: { passage: Passage; score: number } | undefined;
+    let page: number | undefined, topic = 0, follow = 0, start = count;
+    const coverage = new Map<string, number>();
+    // 同一题的条件、公式和结果表可以分散在不同块。各词每页只计一次，
+    // 只提升已有候选的顺序，不把整页加入默认选材。
+    function rankPage() {
+      const bonus = 2 * Math.min(120, [...coverage.values()].reduce((a, b) => a + b, 0));
+      for (let i = start; i < list.length; i++) list[i].score += bonus;
+      start = list.length;
+      coverage.clear();
+    }
     for (const p of rows) {
       if (p.ref.page < 0 && mirror?.has(p.text)) continue;
-      const body = normalize(p.text),
-        meta = normalize([p.title, ...p.tags].join(" "));
-      let score = 0,
-        first = -1,
-        topic = 0;
-      for (const [word, w] of words) {
-        const at = body.indexOf(word);
-        if (at >= 0) {
-          score += w;
-          if (first === -1) first = at;
-        }
-        if (meta.includes(word)) topic += w;
+      if (tag && !p.tags.some(label => tagKey(label) === tag)) continue;
+      if (page !== p.ref.page) {
+        rankPage();
+        page = p.ref.page;
+        follow = 0;
+        topic = matchText([p.title, ...p.tags].join("\n"), search).score;
       }
-      const context =
-        follow?.page === p.ref.page && !p.ref.block.startsWith("@")
-          ? follow.score
-          : 0;
-      const exact = quantityHits(body, phrases);
-      if (exact) {
-        // 原题与标题有助于定位，带数值的解答更适合直接作答。
-        const heading = p.ref.block === "@question" || /^#{1,6}\s/.test(p.text);
-        score += (heading ? 12 : 40) * exact.count;
-        first = exact.first;
+      const heading = /^#{1,6}\s/.test(p.text);
+      const anchor = p.ref.block === "@question" || heading;
+      const hit = matchText(p.text, search, anchor);
+      for (const [key, weight] of hit.hits)
+        coverage.set(key, Math.max(weight, coverage.get(key) ?? 0));
+      const context = !anchor && !p.ref.block.startsWith("@") ? follow : 0;
+      follow = anchor ? hit.score * 2 : 0;
+      if (hit.score || context || empty) {
+        list.push({ passage: p, hit: { index: hit.index, length: hit.length },
+          score: Math.max(context, hit.score * 3) + topic });
       }
-      follow =
-        score && (p.ref.block === "@question" || /^#{1,6}\s/.test(p.text))
-          ? { page: p.ref.page, score: score * 2 }
-          : undefined;
-      if (score || context || !words.length) {
-        list.push({
-          passage: { ...p, text: clip(p.text, first) },
-          score: Math.max(context, score * 3) + topic,
-        });
-      }
-      best = Math.max(best, topic);
+      if (topic && (!fallback || topic > fallback.score ||
+          (topic === fallback.score && !heading && /^#{1,6}\s/.test(fallback.passage.text))))
+        fallback = { passage: p, score: topic };
     }
-    if (words.length && best > 0 && rows.length && list.length === count) {
-      const first = rows.find((p) => !/^#{1,6}\s/.test(p.text)) ?? rows[0];
-      list.push({
-        passage: { ...first, text: clip(first.text, 0) },
-        score: best,
-      });
-    }
+    rankPage();
+    if (list.length === count && fallback) list.push(fallback);
   }
   const seen = new Set<string>(),
     result: Passage[] = [];
-  for (const { passage: p } of list.sort((a, b) => b.score - a.score)) {
-    const key = JSON.stringify([p.ref.noteId, p.ref.page, p.text]);
+  for (const { passage: p, hit } of list.sort((a, b) => b.score - a.score)) {
+    const clipAt = hit ? originalPosition(p.text, hit) : 0;
+    const text = clip(p.text, clipAt);
+    const key = JSON.stringify([p.ref.noteId, p.ref.page, text]);
     if (seen.has(key)) continue;
-    result.push(p);
+    result.push({ ...p, text, clipAt });
     seen.add(key);
     if (result.length === 40) break;
   }

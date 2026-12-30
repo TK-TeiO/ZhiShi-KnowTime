@@ -1,0 +1,106 @@
+.zb-sources > button[data-source] > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.zb-source .zb-close,
+.zb-source .zb-place button {
+  flex: none;
+}
+.zb-sources > button[data-source] > small {
+  flex: none;
+  margin-left: auto;
+}
+.zb-sources > button[data-source] > svg {
+  margin-left: 0;
+}
+.zb-sources > button.zb-other-toggle {
+  color: var(--green);
+  margin-top: 3px;
+  font-weight: 500;
+}
+.zb-other-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.zb-sources > button:disabled,
+.zb-source .zb-switch button:disabled,
+.chat-space button.zb-ref:disabled {
+  opacity: 1;
+  color: var(--muted);
+  background: var(--soft);
+  cursor: default;
+}
+.zb-source .zb-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 20px;
+  max-height: 22dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.zb-source .zb-switch button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--edge);
+  font-size: 12px;
+}
+.zb-switch b {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.zb-switch button span {
+  padding-left: 5px;
+  border-left: 1px solid var(--edge);
+}
+.zb-source .zb-switch button[aria-pressed="true"] {
+  background: var(--mint);
+  border-color: var(--green);
+  color: var(--green);
+  font-weight: 600;
+}
+.zb-source .zb-place b {
+  display: inline-block;
+  margin-right: 12px;
+  color: var(--green);
+  font-size: 13px;
+}
+.zb-source .zb-place span {
+  overflow-wrap: anywhere;
+  max-height: 12dvh;
+  overflow: auto;
+}
+.zb-source .zb-sent-preview {
+  padding: 0 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.zb-source .zb-sent-preview summary {
+  cursor: pointer;
+  color: var(--green);
+  padding-block: 7px;
+  font-size: 13px;
+}
+.zb-source .zb-sent-preview > p {
+  max-height: 22dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0 0 10px;
+}
+@media (max-width: 560px) {
+  .zb-source > header,
+  .zb-source .zb-switch,
+  .zb-source .zb-place,
+  .zb-source .zb-sent-preview,
+  .zb-source .zb-original {
+    padding-inline: 12px;
+  }
+  .zb-sources > button[data-source] {
+    flex-wrap: wrap;
+    gap: 4px 7px;
+  }
+  .zb-sources > button[data-source] > span {
+    flex: 1 0 65%;
+  }
+}

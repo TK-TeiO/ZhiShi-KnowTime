@@ -97,11 +97,15 @@ function cleanMessage(m:Message):Message {
   if(knowledge) check(strings(knowledge.tags)&&strings(knowledge.points));
   if(evidence)check(typeof evidence.strict==="boolean" && Array.isArray(evidence.refs)&&
     evidence.refs.every(r=>validId(r.noteId)&&integer(r.page)&&typeof r.block==="string"&&typeof r.version==="string"));
+  const excerpts=evidence?.excerpts;
+  if(excerpts!==undefined)check(Array.isArray(excerpts)&&excerpts.length===evidence?.refs.length&&
+    excerpts.every(v=>v===null||(v&&integer(v.start)&&v.start>=0&&integer(v.length)&&v.length>0&&v.length<=1280)));
   return {role,text,at,imageAttached,originId,action,noteOmitted,viaNotes,
     firstTextMs:typeof m.firstTextMs==="number"&&integer(m.firstTextMs)&&m.firstTextMs<=900000?m.firstTextMs:undefined,
     serviceLabel:typeof m.serviceLabel==="string"&&m.serviceLabel.length<=128?m.serviceLabel:undefined,
     knowledge:knowledge&&{tags:knowledge.tags,points:knowledge.points,source:knowledge.source},
-    evidence:evidence&&{strict:evidence.strict,refs:evidence.refs.map(({noteId,page,block,version})=>({noteId,page,block,version}))}};
+    evidence:evidence&&{strict:evidence.strict,refs:evidence.refs.map(({noteId,page,block,version})=>({noteId,page,block,version})),
+      ...(excerpts?{excerpts:excerpts.map(v=>v&&{start:v.start,length:v.length})}:{})}};
 }
 function safeThread(t:Thread):Thread {
   const {id,title,messages,updated,folder,pinned,archived,bookmarks}=t;

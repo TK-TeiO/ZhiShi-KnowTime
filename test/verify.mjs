@@ -14,6 +14,7 @@ import {checkSlider} from "./demo-slider.mjs";
 import {checkTagView} from "./tag-view.mjs";
 import {checkContinuedNote} from "./continued-note.mjs";
 import {checkManagement} from "./service-management.mjs";
+import {checkLibrary} from "./library-evidence.mjs";
 import {encodeNote,decodeNote} from "../src/noteFormat.ts";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -83,7 +84,7 @@ const node=(...args)=>command(process.execPath,args);
 async function build(){
   platform="构建与业务";
   await step("业务规则、记忆卡和数据隔离",async()=>{
-    const log=await node("--experimental-strip-types","--test","model.test.mjs","noteSync.test.mjs","petMemory.test.mjs","librarySync.test.mjs","demoProgress.test.mjs","nativeDemoState.test.mjs","programReplay.test.mjs");
+    const log=await node("--experimental-strip-types","--test","model.test.mjs","noteSync.test.mjs","petMemory.test.mjs","librarySync.test.mjs","demoProgress.test.mjs","nativeDemoState.test.mjs","programReplay.test.mjs","knowledgeRetrieval.test.mjs","librarySelection.test.mjs","libraryEvidence.test.mjs");
     const passed=log.match(/# pass (\d+)/)?.[1];
     assert.ok(Number(passed)>0);
     return passed+" 项通过，"+(log.match(/# skipped (\d+)/)?.[1]??0)+" 项跳过";
@@ -288,6 +289,7 @@ async function windows(){
   if(!live)await step("问答和笔记的标签列表、筛选和图谱",()=>checkTagView(exe));
   if(!live)await step("整理演示追加、分栏续学和导出重开",()=>checkContinuedNote(exe));
   if(!live)await step("多模型账户、参数生效、隔离与重启",()=>checkManagement(exe));
+  if(!live)await step("查笔记、同页补选、节选和原文核对",()=>checkLibrary(exe));
   if(live)await desktop(exe,fixture(),(start,read)=>run(start,read,null,true));
 }
 let ok=false;

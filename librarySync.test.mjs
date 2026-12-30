@@ -178,7 +178,7 @@ test("旧版摘录、批注和题图进入密文，原有 AI 检索和明文同�
   d.endpoint=hidden;d.petService={endpoint:hidden};d.token=hidden;d.github={repo:hidden};d.storage=hidden;
   d.logs.push({...timer("l1"),token:hidden});d.localExclusions=["n3"];
   d.chat.threads.push({id:"question",updated:1,title:"关联",messages:[{role:"user",text:"引用",
-    evidence:{strict:true,refs:[{noteId:"n2",page:0,block:"b",version:"v1"}]}}]});
+    evidence:{strict:true,refs:[{noteId:"n2",page:0,block:"b",version:"v1"}],excerpts:[{start:7,length:47,other:hidden}]}}]});
   assert.ok(!JSON.stringify(project(a.local).rows).includes(hidden));
   await sync(a,api);
   assert.ok(!api.raw.includes("保存的官网回答"));
@@ -196,6 +196,7 @@ test("旧版摘录、批注和题图进入密文，原有 AI 检索和明文同�
   assert.throws(()=>encodeSync(saved.id,saved));
   assert.equal(b.local.data.notes.length,2);
   assert.equal(b.local.data.chat.threads[0].messages[0].evidence.refs[0].noteId,"n2");
+  assert.deepEqual(b.local.data.chat.threads[0].messages[0].evidence.excerpts,[{start:7,length:47}]);
   assert.equal((await sync(b,api)).uploaded,0);
   b.local.data.notes=b.local.data.notes.filter(n=>n.id!==note.id);
   await sync(b,api);await sync(a,api);
