@@ -73,6 +73,7 @@ export function decodeSync(id: string, raw: string, local?: Entry, scope?: "encr
   if (local?.document) {
     const prior = local.document;
     if(prior.bookRef)doc.bookRef=prior.bookRef;
+    if(prior.bookRefs)doc.bookRefs=prior.bookRefs;
     doc.originIds = prior.originIds;
     doc.summaryOmitted = prior.summaryOmitted;
     doc.pages.forEach((page, i) => {

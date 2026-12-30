@@ -25,6 +25,7 @@ export type StudyPage = {
 };
 export type StudyDocument = {
   bookRef?: import("./bookRef").BookRef;
+  bookRefs?: import("./bookRef").BookRef[];
   demoProgress?: DemoProgress;
   board?: import('./noteBoard').Board;
   localOnly?: true;

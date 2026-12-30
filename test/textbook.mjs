@@ -5,6 +5,7 @@ import {resolve,join} from "node:path";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
 import assert from "node:assert/strict";
 import {crc32,deflateRawSync} from "node:zlib";
+import {createHash} from "node:crypto";
 const out=resolve("测试输出/学习资料/独立工作区");
 const path=resolve("测试输出/学习资料/408 页面置换 · 书架体验.pdf");
 // A clean checkout can build its own document. The optional local illustrated
@@ -125,7 +126,11 @@ async function samples(page){
   return {md:Buffer.from("# 队列笔记 · 知时自编示例\n\n先来的先走，这条规则叫 **先进先出**。\n\n## 记住两端\n\n- 从队尾加入\n- 从队首取出\n\n# 小练习\n\n依次入队 A、B、C。先让 A 出队，再加入 D。\n\n此刻的队首是 B。"),docx:word,epub};
 }
 await mkdir(out,{recursive:true});
-await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),fixture(),async(start,read,library)=>{
+const clips=process.argv.includes("--clips"),state=fixture();
+const extra=Buffer.from("# 页面置换\n\nLRU 在命中时更新最近访问顺序，FIFO 仍按装入顺序置换。");
+if(clips)state.notes.push({id:"previous",day:state.notes[0].day,kind:"知识笔记",text:"旧摘录",document:{
+  title:"旧版单出处",section:"教材摘录",version:1,pages:[],bookRef:{id:createHash("sha256").update(extra).digest("hex"),page:1,term:"FIFO",y:0}}});
+await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),state,async(start,read,library)=>{
  let page;
  const btn=name=>page.getByRole("button",{name,exact:typeof name==="string"}).first();
  const click=name=>btn(name).click();
@@ -142,6 +147,47 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
  };
  try{
    await open();
+   if(clips){
+     const title="LRU 命中后，谁先被换出？";
+     await writeFile(join(library,"408 体验课件.pptx"),await makeDeck(page));
+     await click("导入资料");
+     await page.getByLabel("PPTX 第 1 页",{exact:true}).waitFor();
+     await click("下一页");await click("下一页");await btn("识别本页").waitFor();
+     await click("框选摘录");
+     const box=await page.locator(".tb-select").boundingBox();
+     await page.mouse.move(box.x+box.width*.04,box.y+box.height*.305);
+     await page.mouse.down();await page.mouse.move(box.x+box.width*.96,box.y+box.height*.936,{steps:6});await page.mouse.up();
+     await page.getByAltText("框选原图").waitFor();
+     assert.equal(await page.getByLabel("教材摘录").inputValue(),"");
+     await page.getByLabel("摘录标题").fill(title);await page.getByLabel("导图分区").fill("408/页面置换");
+     await page.getByLabel("我的理解",{exact:true}).fill("错因：命中后忘了更新访问顺序。");
+     await shot("11 框选题图");await click("创建笔记草稿");await click("保存笔记");
+     await btn(/回到资料原文/).waitFor();
+     const find=()=>read().notes.find(n=>n.document?.title===title);
+     for(let i=0;i<40&&!find();i++)await page.waitForTimeout(100);
+     const first=find();assert.ok(first?.document?.bookRefs?.[0]?.area);
+     assert.equal(first.document.section,"408/页面置换");assert.match(first.text,/错因/);
+     assert.ok(Object.values(first.document.assets)[0].startsWith("data:image/png;"));
+     await click(/回到资料原文/);await page.locator(".tb-region").waitFor();
+     await click("书架");await writeFile(join(library,"示例.md"),extra);await click("导入资料");
+     await page.getByLabel("MD 阅读页 1",{exact:true}).waitFor();
+     await click("引用");await page.locator(".tb-link").filter({hasText:"旧版单出处"}).getByRole("button",{name:"打开笔记"}).click();
+     await click(/回到资料原文/);await page.locator(".tb-page mark").first().waitFor();
+     await click("摘录 / 提问");await page.getByLabel("保存到").selectOption(first.id);await click("确认追加到笔记");
+     await page.locator(".ks-latest").filter({hasText:"MD 阅读页"}).waitFor();
+     assert.equal(find().document.bookRefs.length,2);assert.equal(find().id,first.id);
+     await shot("12 多处原文");
+     await open();await click("知识笔记");await page.locator(".sm-toggle").click();
+     const node=page.locator(".sm-note").filter({hasText:title}).first();
+     await node.getByRole("button",{name:"2 处原文"}).click();await node.locator(".sm-book-link").first().waitFor();
+     await shot("13 导图原文");await node.locator(".sm-book-link").filter({hasText:"PPTX"}).click();
+     await page.getByLabel("PPTX 第 3 页",{exact:true}).waitFor();
+     const rect=page.locator(".tb-region");await rect.waitFor();
+     assert.ok(await rect.evaluate(el=>Math.abs(parseFloat(el.style.top)-30.5)<1));
+     await shot("14 书页反查");await click("打开笔记");await page.getByText(title,{exact:true}).first().waitFor();
+     await page.locator(".kn-reader .ks-latest").filter({hasText:"PPTX"}).waitFor();
+     console.log("框选图片页、原生笔记、跨文档追加、旧引用、重启导图定位与书页反查通过");return;
+   }
    const session=await page.context().newCDPSession(page);
    const clipped=[];
    for(const width of [890,921,990,1031,1061,1070,1151,1180,1201,1366,1371,1421,1520,1661]){
@@ -211,18 +257,17 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await page.locator(".tb-hit").filter({hasText:"第 2 页"}).first().click();
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
    await page.locator(".tb-page mark").first().waitFor();
-   await click("摘录 / 提问");await click("创建笔记草稿");
+   await click("摘录 / 提问");await page.getByLabel("摘录标题").fill("置换策略摘录");await click("创建笔记草稿");
    await click("保存笔记");
-   for(let i=0;i<40&&!read().notes.some(n=>n.text.includes("PDF 第 2 页"));i++)await page.waitForTimeout(100);
-   assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
-   assert.ok(read().notes.some(n=>n.document?.bookRef?.page===2));
+   for(let i=0;i<40&&!read().notes.some(n=>n.document?.bookRefs?.[0].page===2);i++)await page.waitForTimeout(100);
+   assert.ok(read().notes.some(n=>n.document?.bookRefs?.[0].label.includes("PDF 第 2 页")));
    await click(/回到资料原文/);
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
    await click("书架");await page.getByLabel("搜索书架").fill("");
    await click(/移除 408/);await click("确认移除");await page.locator(".tb-empty").waitFor();
    assert.deepEqual(await readFile(join(library,"408 体验样书.pdf")),pdf);
    assert.deepEqual(clipped,[],"主导航在这些宽度溢出 "+JSON.stringify(clipped));
-   assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
+   assert.ok(read().notes.some(n=>n.document?.bookRefs?.[0].page===2));
    console.log("PDF 目录、文字查找、OCR、跨重启恢复、去重、问答草稿、搜索、笔记及移除通过");
    const deck=await makeDeck(page),file=join(library,"408 体验课件.pptx");
    await writeFile(file,zip({"ppt/presentation.xml":"<broken/>"}));
@@ -259,7 +304,7 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    assert.deepEqual(await readFile(file),deck);
    console.log("PPTX 放映顺序、图文、短文字、无文字页、搜索定位、去重、重启、问答和移除通过");
    await click("知识笔记");
-   await page.locator(".kn-list b").filter({hasText:"PDF 第 2 页"}).first().click();
+   await page.locator(".kn-list b").filter({hasText:"置换策略摘录"}).first().click();
    await click(/回到资料原文/);await page.getByText(/原文件不在当前书架/).waitFor();
    const files=await samples(page);
    for(const [ext,bytes] of Object.entries(files)){
@@ -283,7 +328,7 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
        await click("摘录 / 提问");await click("创建笔记草稿");await click("保存笔记");
        await btn(/回到资料原文/).waitFor();await shot("08 引用回跳");
        await click("学习资料");await click("上一页");await view(1).waitFor();
-       await click("知识笔记");await page.locator(".kn-list b").filter({hasText:"DOCX 阅读页 2"}).first().click();
+       await click("知识笔记");await page.locator(".kn-list b").filter({hasText:"换成栈"}).first().click();
        await click(/回到资料原文/);await view(2).waitFor();await page.locator(".tb-page mark").first().waitFor();
      }
      if(ext==="epub"){

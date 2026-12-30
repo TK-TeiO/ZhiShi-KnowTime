@@ -102,7 +102,7 @@ export const supplementHeading = "## 补充整理";
 
 // 旧版同源更新只拼接了正文。必须逐字核对完整旧布局和固定追加标记，
 // 才能把补充内容接在最后一栏。旧块、栏宽和原文不变，不用于导入纠错。
-export function supplementLayout(text: string, layout?: Layout) {
+export function supplementLayout(text: string, layout?: Layout,heading=supplementHeading) {
   if (!layout || !Array.isArray(layout.items) || layout.items.length > text.length + 1) return layout;
   let end = 0;
   for (const item of layout.items) {
@@ -110,7 +110,7 @@ export function supplementLayout(text: string, layout?: Layout) {
     end += (end ? 2 : 0) + item.length;
     if (end >= text.length) return layout;
   }
-  const marker = (end ? "\n\n" : "") + supplementHeading + "\n\n";
+  const marker = (end ? "\n\n" : "") + heading + "\n\n";
   if (!text.startsWith(marker, end) || !unpackLayout(text.slice(0, end), layout)) return layout;
   const extra = text.slice(end + marker.length);
   if (!extra.trim()) return layout;
@@ -119,7 +119,7 @@ export function supplementLayout(text: string, layout?: Layout) {
   const add = parts.join("\n\n") === extra ? parts : [extra];
   return {
     ...layout, revision: revisionOf(text),
-    items: [...layout.items, ...[supplementHeading, ...add].map(s => ({id: crypto.randomUUID(), lane, length: s.length}))],
+    items: [...layout.items, ...[heading, ...add].map(s => ({id: crypto.randomUUID(), lane, length: s.length}))],
   };
 }
 

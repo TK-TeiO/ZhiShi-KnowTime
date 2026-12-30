@@ -492,7 +492,7 @@ export function KnowledgeNotes({
           </button>
         )}
       </div>
-      {mapping ? <SectionMap token={filingService?.token??""} key={key} scope={scope} entries={inScope} saved={maps?.[key]}
+      {mapping ? <SectionMap openBook={openBook} token={filingService?.token??""} key={key} scope={scope} entries={inScope} saved={maps?.[key]}
         camera={views.current.get(key)} remember={v=>views.current.set(key,v)}
         change={value=>onMap(key,value)} open={n=>{search("");showMap(false);open(n)}}/> : current ? (
         <StudyReader

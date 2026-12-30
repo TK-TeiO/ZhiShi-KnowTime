@@ -34,6 +34,7 @@ import {
 import { native, uid, type Entry } from "./model";
 import { DemoDeck, NoteEditor } from "./NoteBlocks";
 import { emptyGrid, gridSource, pasteGrid, usedAssets, type Assets } from "./richBlocks";
+import {sources} from "./bookRef";
 import { demoIndex, recoverableDemos, checkedProgress, parseBody } from "./noteFormat";
 import { DemoNotebook } from "./DemoSession";
 import { demoSource, rememberDemo, type DemoPoint } from "./demoProgress";
@@ -1064,9 +1065,9 @@ function ReaderView({
                 />
               )}
               {metadata}
-              {inline?.openBook&&doc.bookRef&&<button type="button" className="ks-latest" onClick={()=>inline.openBook?.(doc.bookRef!)}>
-                <b>回到资料原文</b><span>第 {doc.bookRef.page} 页</span><ChevronRight/>
-              </button>}
+              {inline?.openBook&&sources(doc).map((ref,i)=><button key={i} type="button" className="ks-latest" onClick={()=>inline.openBook?.(ref)}>
+                <b>回到资料原文</b><span>{ref.label||"第 "+ref.page+" 页"}{ref.area?" · 框选 "+(i+1):""}</span><ChevronRight/>
+              </button>)}
               {followups && !outlineOnly && (
                 <button type="button" className="ks-latest" onClick={() => jump(doc.pages.length - 1)}>
                   <MessageCircle/><b>最新追问</b><span>{doc.pages.at(-1)!.question}</span><ChevronRight/>

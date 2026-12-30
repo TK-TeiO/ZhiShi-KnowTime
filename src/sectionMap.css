@@ -50,6 +50,8 @@
 .sm-node.sm-expanded {padding:0;border-top-width:1px}
 .sm-head {border-bottom:1px solid var(--edge);padding:11px 17px}
 .sm-head strong {margin-right:auto}
+.sm-root .sm-book-link {display:block;text-align:left;padding:8px 16px;color:var(--green);background:var(--mint);width:100%;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+.sm-root .sm-bottom button:first-child {margin-right:auto}
 .sm-detail.fb-source {cursor:auto;overflow:visible;min-height:64px;user-select:text}
 .sm-detail .sm-sticky {padding:14px 18px;border-radius:10px;background:color-mix(in srgb,var(--tone) 9%,var(--surface));white-space:pre-wrap;margin-top:12px;overflow-wrap:anywhere}
 .sm-sticky img {max-width:100%}

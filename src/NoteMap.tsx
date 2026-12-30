@@ -1,4 +1,5 @@
 import {imeKey} from "./noteKeys";
+import {sources,type BookRef} from "./bookRef";
 import { MapAnalysis } from "./MapAnalysis";
 import { Sparkles,ArrowDown,ArrowRight } from "lucide-react";
 import {rotateMap} from "./sectionMap";
@@ -12,6 +13,7 @@ import { labelPositions, arrangeMap, mapLinks, pairKey, sectionGraph, toggleLink
 import "./sectionMap.css";
 
 type Props={
+  openBook?:(ref:BookRef)=>void;
   token:string;scope:string|null; entries:Entry[]; saved?:SectionLayout; camera?:Camera;
   remember:(v:Camera)=>void; change:(value:SectionLayout)=>void; open:(n:Entry)=>void;
 };
@@ -58,7 +60,7 @@ function curve(a:MapNode,b:MapNode,kind:Link["kind"],down?:boolean){
 }
 type Action={type:"move"|"pan"|"connect";pointer:number;start:XY;camera:Camera;id:string;box?:MapNode};
 
-export function SectionMap({token,entries,scope,saved=empty,change,open,remember,camera}:Props){
+export function SectionMap({token,entries,scope,saved=empty,change,open,remember,camera,openBook}:Props){
   const g=useMemo(()=>sectionGraph(entries,scope),[entries,scope]);
   const [heights,measure]=useState<Record<string,number>>({});
   const positions=useMemo(()=>arrangeMap(g,saved,heights),[g,saved,heights]);
@@ -293,6 +295,7 @@ export function SectionMap({token,entries,scope,saved=empty,change,open,remember
         })}
         {nodes.map(n=>{
           const item=n.note,isOpen=item&&expanded.has(n.id);
+          const refs=sources(item?.document);
           const port=<button className="sm-port" title="拖到另一张卡片创建关联" aria-label={"从「"+n.title+"」连线"}
             onClick={e=>{if(e.detail===0){if(start)pair(start,n.id);else{connect(true);source(n.id)}}}}/>;
           return <div key={n.id} data-node={n.id} data-picked={[start,hover,selected].includes(n.id)}
@@ -305,12 +308,15 @@ export function SectionMap({token,entries,scope,saved=empty,change,open,remember
                 <div className="sm-head"><strong title={n.title}>{n.title}</strong>
                   <button onClick={()=>open(item)}><BookOpen/>原笔记</button>
                   <button onClick={()=>toggle(n.id)}><ChevronsDownUp/>收起</button></div>
+                {openBook&&refs.map((ref,i)=><button className="sm-book-link" key={i} onClick={()=>openBook(ref)}>
+                  回到原文 {i+1} · {ref.label||"第 "+ref.page+" 页"}</button>)}
                 <Detail entry={item}/>
               </Measured>:<>
                 <strong title={n.title}>{n.title}</strong>
                 <div className="sm-preview">{notePreview(item).excerpt||item.document?.pages[0]?.question||"打开查看笔记"}</div>
                 <div className="sm-bottom">
-                  <small title={n.tags.join(" · ")}>{n.tags.length?"#"+n.tags[0]:item.day}</small>
+                  {openBook&&refs.length?<button title={refs.length===1?refs[0].label:"展开全部资料出处"} onClick={()=>refs.length===1?openBook(refs[0]):toggle(n.id)}>
+                    {refs.length===1?"原文":refs.length+" 处原文"}</button>:<small title={n.tags.join(" · ")}>{n.tags.length?"#"+n.tags[0]:item.day}</small>}
                   <button onClick={()=>open(item)} title="打开原笔记"><BookOpen/>原笔记</button>
                   <button onClick={()=>toggle(n.id)}><ChevronsUpDown/>展开</button>
                 </div>

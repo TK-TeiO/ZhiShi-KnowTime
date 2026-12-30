@@ -76,5 +76,20 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb .tb-swatch[aria-pressed=true] i {outline:2px solid var(--ink);outline-offset:2px}
 .tb .tb-page .tb-ink {position:absolute;inset:0;width:100%;height:100%;z-index:1;user-select:none}
 .tb .tb-page mark {z-index:0}
+.tb header button {flex:none}
+.tb .tb-select {position:absolute;inset:0;z-index:4;cursor:crosshair;touch-action:none;user-select:none;overflow:hidden}
+.tb .tb-box {position:absolute;pointer-events:none;box-sizing:border-box;outline:2px solid #008978;background:#08a68d18;box-shadow:0 0 0 9999px #0a26342e}
+.tb .tb-region {box-shadow:none;z-index:2;outline-offset:1px}
+.tb .tb-editor {display:grid;gap:11px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.tb .tb-editor img {width:100%;max-height:175px;object-fit:contain;background:white;border:1px solid var(--edge);border-radius:8px}
+.tb .tb-editor label {display:grid;gap:5px;min-width:0;font-size:13px;color:var(--muted)}
+.tb .tb-editor :is(input,select,textarea) {font:inherit;color:var(--ink);width:100%;min-width:0;border:1px solid var(--edge);border-radius:8px;background:var(--surface);padding:8px}
+.tb .tb-editor textarea {min-height:70px;height:85px;resize:vertical}
+.tb .tb-editor small {overflow-wrap:anywhere;margin:0}
+.tb .tb-row {display:flex;gap:4px;justify-content:space-between}
+.tb .tb-row button,.tb .tb-foot button {font-size:13px;color:var(--green);background:var(--mint);padding:4px 8px}
+.tb .tb-link {display:grid;gap:10px;padding:12px;margin:8px 0;border:1px solid var(--edge);border-radius:10px;overflow-wrap:anywhere}
+.tb aside nav {padding:8px 4px;gap:0}
+.tb aside nav button {padding:5px 2px;white-space:nowrap}
 .tb .tb-page .tb-ink {mix-blend-mode:multiply}
 @media(max-width:1130px){.tb .tb-ink-bar button span {display:none}}

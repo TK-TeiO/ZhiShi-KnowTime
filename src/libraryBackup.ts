@@ -61,6 +61,7 @@ const page = fields({question:str,answer:str,originId:text,missing:flag,tags:opt
   picture:image,layout,excerpt:optional(readExcerpt)});
 const documentFields = fields({
   bookRef:optional(v=>{const ref=readBookRef(v);check(ref);return ref;}),
+  bookRefs:optional(list(v=>{const ref=readBookRef(v);check(ref);return ref;})),
   version:(v):1=>{check(v===1);return 1;},title:str,section:str,layout,
   board:optional(v=>readBoard(v,image)),localOnly:optional((v):true=>{check(v===true);return true;}),
   tags:optional(strings),points:optional(strings),originIds:optional(strings),summaryOmitted:optional(count),

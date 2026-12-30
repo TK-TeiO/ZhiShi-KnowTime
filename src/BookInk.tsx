@@ -21,11 +21,12 @@ function near([x,y]:Point,stroke:Stroke,ratio:number){
     return Math.hypot(px-fraction*dx,py-fraction*dy)<(stroke.marker?20:10);
   });
 }
-export function useInk(id:string,n:number){
+export function useInk(id:string,n:number,clipping=false,exitClip?:()=>void){
   const [bar,setBar]=useState<HTMLDivElement|null>(null);
   const [tool,select]=useState<Tool>("读"),[pen,setPen]=useState(0),[marker,setMarker]=useState(0);
   const highlight=tool==="标";
-  return {bar:<div className="tb-ink-bar" ref={setBar}/>,layer:<InkPage key={id+n} {...{id,n,bar,tool,select}}
+  return {read:()=>select("读"),bar:<div className="tb-ink-bar" ref={setBar}/>,layer:<InkPage key={id+n} {...{id,n,bar}} tool={clipping?"读":tool}
+    select={t=>{exitClip?.();select(t)}}
     color={(highlight?markers:colors)[highlight?marker:pen]} choose={highlight?setMarker:setPen}/>};
 }
 function InkPage({id,n,bar,tool,select,color,choose}:{

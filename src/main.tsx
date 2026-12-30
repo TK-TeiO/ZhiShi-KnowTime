@@ -40,7 +40,7 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
-import { newKnowledgeNote } from "./noteTree";
+import { makeExcerpt } from "./bookExcerpt";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
 import {RecallDialog} from "./RecallDialog";
@@ -1739,14 +1739,21 @@ function App({ initial }: { initial: Data }) {
             <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
               jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
               ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
-              note={(title,text,source)=>go(notesPage,()=>{
-                const entry=newKnowledgeNote(today,"教材摘录");
-                entry.document.bookRef=source;
-                entry.document.title=title.slice(0,60);
-                entry.text=text;
-                setClipVisit("");
-                setOpenedNote({entry});
-              })}/>
+              notes={d.notes}
+              visit={id=>{
+                const entry=ref.current.notes.find(n=>n.kind==="知识笔记"&&n.id===id);
+                if(!entry)return inform("找不到笔记","这条引用的笔记已移除。");
+                go(notesPage,()=>{setClipVisit("");setOpenedNote({entry})});
+              }}
+              note={async(clip,target)=>{
+                const parent=target?ref.current.notes.find(n=>n.id===target&&n.kind==="知识笔记"):undefined;
+                if(target&&!parent)throw Error("目标笔记已移除，请重新选择。");
+                const entry=makeExcerpt(today,clip,parent);
+                if(parent&&!(await writeNote(entry,false))){
+                  inform("尚未写入磁盘","追加内容已保留在当前笔记中，请在主窗口重试保存。");
+                }
+                go(notesPage,()=>{setClipVisit("");setOpenedNote({entry})});
+              }}/>
           </React.Suspense>}
         </main>
       </div>
