@@ -713,6 +713,9 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
       await continuous.selectOption("local");
       await asr.selectOption("local");
       await button(page,"我的服务").click();
+      await button(page,"添加服务").waitFor();
+      assert.equal(await button(page,"本机 · fixture-clip").count(),0);
+      await button(page.locator(".sc-center nav"),"本地模型").click();
       await button(page,"本机 · fixture-clip").waitFor();
       await button(page,"功能分配").click();
       assert.equal(await asr.inputValue(),"local");
@@ -790,7 +793,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     if(native) {
       await button(page,"设置").click();
       await button(page,"AI 服务中心").click();
-      await button(page,"我的服务").click();
+      await button(page.locator(".sc-center nav"),"本地模型").click();
       await account(page,"本机 · fixture-clip",true);
       await button(page,"移除服务").click();
       await button(page.getByRole("alertdialog"),"移除").click();
@@ -960,9 +963,25 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await field("英语朗读").scrollIntoViewIfNeeded();
     await snap(page,"语音分配 · 语音输入与英语朗读分开设置");
     await button(center,"我的服务").click();
-    await button(center,"自定义 API").waitFor();
-    await snap(page,"我的服务 · 只列已配置账户");
+    await button(center,"添加服务").waitFor();
+    assert.equal(await button(center,"自定义 API").count(),0);
+    if(await page.evaluate(()=>window.isTauri===true)){
+      await button(center,"添加服务").click();
+      await button(center,"自定义 API").click();
+      const api=center.locator(".sc-editor");
+      await api.getByLabel("完整接口地址").fill("https://chat.example.org/v1/chat/completions");
+      await api.getByLabel("模型名称").fill("demo-cloud");
+      await api.getByLabel("API 密钥").fill("fixture-is-not-a-real-credential");
+      await button(api,"保存接口").click();
+      await button(center,"demo-cloud").waitFor();
+      await center.getByText("未测试",{exact:true}).waitFor();
+      assert.equal(await center.locator(".sc-editor").count(),0);
+    }
+    await snap(page,"我的服务 · 云端配置与本机接口分开");
     await button(center,"本地模型").click();
+    await button(center,"自定义 API").waitFor();
+    assert.equal(await button(center,"demo-cloud").count(),0);
+    await button(center,"添加本机接口").click();
     assert.deepEqual(await center.locator(".sc-account b").allTextContents(),["本机问答","本机转写","本机语音合成"]);
     const pack=center.getByRole("group",{name:"千问本机朗读"});
     await button(pack,"一键下载安装").waitFor();
@@ -981,6 +1000,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     const center=page.locator(".sc-center");
     const field=name=>center.getByRole("combobox",{name,exact:true});
     await button(center.locator("nav"),"本地模型").click();
+    await button(center,"添加本机接口").click();
     await button(center,"本机语音合成").click();
     const editor=center.locator(".sc-editor");
     await editor.getByLabel("模型名称").fill("test-speech");
@@ -992,20 +1012,32 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(editor,"保存接口").click();
     await button(center,"设为默认").click();
     assert.deepEqual(mock.readings,[]);
-    await button(editor,"试听").click();
+    const speechRow=center.locator(".svc-line").filter({hasText:"test-speech"});
+    await button(speechRow,"试听").click();
+    await button(page.getByRole("alertdialog"),"发送并试听").click();
     await until(async()=>mock.readings,m=>m.length===1,"语音合成请求未抵达");
     await delay(350);
-    assert.equal(await editor.getByRole("alert").count(),0);
-    await button(center,"返回列表").click();
+    await speechRow.getByText("试听通过").waitFor();
     for(const model of ["local-math:small","local-math:large"]){
+      await button(center,"添加本机接口").click();
       await button(center,"本机问答").click();
       await editor.getByLabel("完整接口地址").fill(mock.endpoint+"/named");
       await editor.getByLabel("模型名称").fill(model);
       await button(editor,"保存接口").click();
-      await button(center,"移除服务").waitFor();
-      await button(center,"返回列表").click();
+      await button(center,"本机 · "+model).waitFor();
     }
-    await snap(page,"本地服务 · 多个模型和可选听写包");
+    assert.deepEqual(mock.probes,[]);
+    for(const [model,state] of [["local-math:small","测试通过"],["local-math:large","未通过"]]){
+      const row=center.locator(".svc-line").filter({hasText:model});
+      await button(row,"测试连接").click();
+      await button(page.getByRole("alertdialog"),"发送测试").click();
+      await row.getByText(state,{exact:true}).waitFor();
+    }
+    assert.deepEqual(mock.probes,["local-math:small","local-math:large"]);
+    await snap(page,"本地服务 · 测试状态、手动启动与内置模型");
+    await button(center,"我的服务").click();
+    await button(center,"demo-cloud").waitFor();
+    assert.equal(await button(center,"本机 · local-math:small").count(),0);
     await button(center,"功能分配").click();
     const selector=field("默认 AI 模型");
     const id=await selector.locator("option").filter({hasText:"local-math:small"}).getAttribute("value");

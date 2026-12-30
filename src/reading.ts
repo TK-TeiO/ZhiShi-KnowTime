@@ -49,7 +49,7 @@ export function stopReading(owner?: string) {
   refresh();
 }
 
-export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false, preview?:CustomId|"qwen") {
+export async function readAloud(owner: string, phrase: string, speed = 1, automatic = false, preview?:CustomId|"qwen", onTest?:(error?:string)=>void) {
   if (automatic && (!native || !settings.enabled || listening() ||
       document.visibilityState !== "visible" || !document.hasFocus())) return;
   stopReading();
@@ -58,7 +58,7 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
   const done = (error?: string) => {
     if (playback !== ticket) return;
     stopReading();
-    if (error) { playback = { owner, phrase, error }; refresh(); }
+    if (error) { onTest?.(error); playback = { owner, phrase, error }; refresh(); }
   };
   const fail = "未能播放音频，请检查输出设备后再试。";
   try {
@@ -75,6 +75,10 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
     try { checkSecrets(phrase); }
     catch { return done("可能含有密钥或密码，已暂停朗读。"); }
     let speech:ReturnType<typeof localSpeech>|undefined;
+    // A service test must exercise the saved endpoint, even if this sentence is cached.
+    const fetchClip=()=>call<ArrayBuffer>(isCustom(id)?"synthesize_custom":"read_english", {
+      ...(isCustom(id)?{id}:{}),text:phrase,rev:profile.rev,automatic
+    });
     const wav = local ? await localClips.get(local.rev,phrase,()=>{
       speech=localSpeech(phrase,local.rev,speed===1,stage=>{
         if(interrupted())return;
@@ -86,10 +90,7 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
         speech?.stop();
       };
       return speech.wav;
-    }) : await recordings.get(id+":"+profile.rev,phrase,() =>
-      call<ArrayBuffer>(isCustom(id)?"synthesize_custom":"read_english", {
-        ...(isCustom(id)?{id}:{}),text:phrase,rev:profile.rev,automatic
-      }));
+    }) : onTest ? await fetchClip() : await recordings.get(id+":"+profile.rev,phrase,fetchClip);
     if (interrupted()) return done();
     if(speech?.started())return;
     speech?.stop();
@@ -99,6 +100,7 @@ export async function readAloud(owner: string, phrase: string, speed = 1, automa
     player.playbackRate = speed;
     player.onplaying = () => {
       if (playback !== ticket) return;
+      onTest?.();
       ticket = playback = { owner, phrase, preparing: false };
       refresh();
     };

@@ -65,7 +65,7 @@ export function CustomServiceForm({kind,existing,localOnly,locked,done,removed}:
     finally{wait(false);}
   }
   return <form className="sc-editor" autoComplete="off" onSubmit={e=>{e.preventDefault();void submit();}}>
-    <p>{info.hint}</p>
+    <p>{info.hint}{localOnly?" 先在对应软件里启动模型，再填入它提供的本机地址。":""}</p>
     <label>完整接口地址
       <input readOnly={!!existing} disabled={blocked} required value={endpoint} placeholder={example}
         onChange={e=>{address(e.target.value.trim());enter("");}}/>
@@ -83,7 +83,7 @@ export function CustomServiceForm({kind,existing,localOnly,locked,done,removed}:
     {kind==="tts"&&<label className="frame-setting"><input type="checkbox" checked={auto} disabled={blocked} onChange={e=>toggle(e.target.checked)}/>
       <span>自动朗读改写句<small>启用后，英语练习会把改写后的英文自动发给此服务。</small></span></label>}
     <small>{existing?"更换地址或模型请另加服务，旧对话仍使用原配置。":native?"配置仅保存在本机。保存后，在「功能分配」选择用途。":"网页预览只在本次页面中保留免密钥的本机问答。"}
-      {local?" 请先启动本机模型服务。":" 使用远程接口可能产生费用。"}</small>
+      {local&&!localOnly?" 当前是本机地址，保存后会归入「本地模型」。":!local&&!localOnly?" 使用远程接口可能产生费用。":""}</small>
     <div className="sc-actions">
       <button className="primary" disabled={blocked}>保存接口</button>
       {existing&&kind==="tts"&&<button type="button" disabled={blocked||existing.voice!==voice.trim()||!!secret}

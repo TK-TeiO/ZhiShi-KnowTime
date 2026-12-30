@@ -112,3 +112,81 @@
 .sc-qwen .qwen-prefs label {display:flex;gap:10px;align-items:center;flex:auto;max-width:360px}
 .sc-qwen .qwen-prefs label b {flex-shrink:0}
 .sc-qwen progress {display:block;width:100%;height:9px;accent-color:var(--green)}
+/* Lists and installer panels share one layout. Names, assignments and real
+   runtime/test state stay in the same columns even for long model IDs. */
+.sc-center .svc-directory {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.svc-directory .sc-title h2 svg {color:var(--green)}
+.sc-center .svc-sub {margin:-3px 0 0}
+.sc-center .svc-group h3 {margin:9px 0 7px;line-height:1.6}
+.svc-directory .svc-blank {border:1px dashed var(--edge);border-radius:13px;padding:21px 14px;text-align:center;display:grid;justify-items:center;gap:5px}
+.svc-blank b {font-size:14px;color:var(--ink);font-weight:600}
+.svc-blank button {display:inline-flex;align-items:center;gap:3px;color:var(--green);font-size:14px}
+.svc-line {border-top:1px solid var(--edge);min-width:0}
+.svc-new .svc-symbol {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--green) 22%,transparent)}
+.sc-center .svc-service,.sc-center .svc-receipt {word-break:break-word}
+.sc-center .svc-main {
+  display:grid;grid-template-columns:minmax(215px,1.4fr) minmax(128px,1fr) minmax(139px,.72fr) minmax(178px,auto);
+  align-items:center;gap:14px;min-height:78px;padding:13px 0
+}
+.sc-center .svc-service {
+  min-width:0;display:flex;align-items:center;justify-content:flex-start;gap:11px;text-align:left;
+  padding:0 2px 0 0;color:var(--ink);border-radius:9px;white-space:normal
+}
+.sc-center button.svc-service:hover .svc-titles strong {color:var(--green);text-decoration:underline;text-underline-offset:3px}
+.sc-center button.svc-service:hover {background:transparent}
+.svc-service .svc-titles {min-width:0}
+.svc-service strong {display:block;font-size:15px;font-weight:630;line-height:1.45;overflow-wrap:anywhere}
+.sc-center .svc-service small {display:block;margin-top:3px;line-height:1.5;overflow-wrap:anywhere}
+.sc-center .svc-symbol {display:grid;place-items:center;flex:0 0 38px;height:38px;background:var(--mint);color:var(--green);border-radius:12px}
+.sc-center .svc-asr {color:var(--blue,#416aa7);background:color-mix(in srgb,currentColor 10%,var(--surface))}
+.sc-center .svc-tts {color:light-dark(#865c2e,#f8c67f);background:color-mix(in srgb,currentColor 10%,var(--surface))}
+.svc-uses {font-size:13px;color:var(--muted);line-height:1.65;overflow-wrap:anywhere}
+.svc-resource {display:grid;gap:3px;justify-items:start}
+.svc-resource small {font-variant-numeric:tabular-nums}
+.svc-state {display:inline-flex;gap:6px;align-items:center;font-size:13px;line-height:1.4;color:var(--muted)}
+.svc-state i {width:7px;height:7px;flex:none;background:currentColor;opacity:.56;border-radius:50%}
+.svc-state.svc-ok {color:var(--green)}
+.svc-state.svc-busy {color:var(--blue,#416aa7)}
+.svc-state.svc-bad {color:var(--red,#b64930)}
+.svc-state:not(.svc-idle) i {opacity:1}
+.sc-center .svc-actions,.svc-receipt,.svc-receipt>span {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sc-center .svc-actions {justify-content:flex-end}
+.sc-center .svc-actions button,.sc-center .svc-trial .voice-trigger {
+  display:inline-flex;gap:6px;align-items:center;border:1px solid var(--edge);padding:7px 10px;
+  background:var(--surface);line-height:1.35;font-size:13px;color:var(--ink);border-radius:9px
+}
+.sc-center .svc-actions .svc-gear {border-color:transparent;background:transparent;color:var(--muted)}
+.sc-center .svc-actions button:hover,.sc-center .svc-actions button[aria-expanded=true],.sc-center .svc-trial .voice-trigger:hover {background:var(--mint);color:var(--green)}
+.sc-center .svc-actions .svc-install {background:var(--mint);color:var(--green);border-color:transparent}
+.svc-receipt {background:var(--mint);padding:10px 13px;font-size:14px;color:var(--green);border-radius:12px;justify-content:space-between}
+.svc-receipt>span {flex:1;min-width:min(215px,100%);overflow-wrap:anywhere}
+.svc-receipt svg {flex:none}
+.svc-receipt .svc-actions button {color:var(--green);font-weight:600}
+.sc-center .svc-error,.sc-center .svc-download {display:block;margin:0 0 11px 49px}
+.sc-center .svc-download progress {display:block;width:100%;accent-color:var(--green);height:9px}
+.sc-center .svc-trial {margin:0 0 13px;padding:15px 16px;display:grid;gap:11px;border:1px solid var(--edge);border-radius:13px}
+.sc-center .svc-trial .voice-trigger {width:fit-content;height:auto}
+.sc-center .svc-trial textarea {width:100%;min-height:58px;resize:vertical;font-size:14px}
+.sc-center .svc-builtins {gap:0}
+.svc-builtins>.sc-title {margin-bottom:13px}
+.svc-new .svc-titles strong {color:var(--green)}
+.svc-builtins .svc-actions {max-width:202px;justify-self:end}
+.svc-builtins .svc-actions button {padding-inline:8px}
+.svc-pick {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:3px 0}
+.sc-center .svc-pick .sc-account {border:1px solid var(--edge);border-radius:13px;padding:14px;align-items:center}
+.sc-center .svc-pick .sc-account:hover {border-color:var(--green)}
+.sc-center .svc-pick .svc-symbol {flex:0 0 38px}
+@container(max-width:790px) {
+  .sc-center .svc-main {grid-template-columns:minmax(0,1fr) auto;gap:7px 12px;padding:15px 0}
+  .svc-uses {grid-column:1;grid-row:2;margin-left:49px}
+  .svc-main>.svc-state,.svc-main>.svc-resource {grid-column:2;grid-row:1;justify-self:end;justify-items:end}
+  .svc-actions {grid-column:2;grid-row:2}
+  .svc-pick {grid-template-columns:1fr}
+  .sc-center .svc-pick .sc-account {padding:10px 13px}
+}
+@container(max-width:480px) {
+  .sc-center .svc-main {grid-template-columns:minmax(0,1fr);gap:7px}
+  .svc-main>.svc-state,.svc-main>.svc-resource,.svc-main>.svc-actions {grid-column:1;grid-row:auto;justify-self:start;justify-items:start;margin-left:49px}
+  .svc-main>.svc-actions {justify-content:flex-start}
+  .sc-center .svc-trial {padding:11px}
+}

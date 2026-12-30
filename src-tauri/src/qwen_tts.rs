@@ -29,6 +29,7 @@ pub async fn tts_pack(window: tauri::WebviewWindow, action: String) -> R<Value> 
         let mut value = setup::status();
         value["loaded"] = json!(session::loaded());
         value["loading"] = json!(session::loading());
+        value["reservedMiB"] = json!(session::reserved_mib());
         Ok(value)
     }
     #[cfg(not(windows))]
@@ -137,6 +138,20 @@ mod session {
     static SESSION: Mutex<Option<Worker>> = Mutex::const_new(None);
     static LOADING: AtomicBool = AtomicBool::new(false);
     static LOADED: AtomicBool = AtomicBool::new(false);
+    static RESERVED_MIB: AtomicU64 = AtomicU64::new(0);
+    pub fn reserved_mib() -> u64 {
+        RESERVED_MIB.load(SeqCst)
+    }
+    // The ready and end-of-utterance frames carry one extra u32. Never
+    // attribute other applications' GPU usage to our worker.
+    async fn read_reservation(pipe: &mut ChildStdout) -> R<()> {
+        let memory = timeout(Duration::from_secs(5), pipe.read_u32_le())
+            .await
+            .map_err(|_| LOST)?
+            .map_err(|_| LOST)?;
+        RESERVED_MIB.store(u64::from(memory), SeqCst);
+        Ok(())
+    }
     static GENERATION: AtomicU64 = AtomicU64::new(0);
     struct Worker {
         child: Child,
@@ -148,6 +163,7 @@ mod session {
     impl Drop for Worker {
         fn drop(&mut self) {
             let _ = self.child.start_kill();
+            RESERVED_MIB.store(0, SeqCst);
             LOADED.store(false, SeqCst);
         }
     }
@@ -262,6 +278,7 @@ mod session {
             if ready != 1 {
                 return Err(problem(ready));
             }
+            read_reservation(&mut output).await?;
             Ok(Self {
                 child,
                 input,
@@ -279,6 +296,7 @@ mod session {
                     .map_err(|_| LOST)?
                     .map_err(|_| LOST)?;
                 if size == 0 {
+                    read_reservation(&mut self.output).await?;
                     if ACTIVE.load(SeqCst) != id {
                         return Err(STOP.into());
                     }

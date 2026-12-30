@@ -105,7 +105,13 @@ pub fn status() -> Value {
     let root = models();
     json!({
         "asr":root.as_ref().is_ok_and(|r| install::available(r)),
-        "install":install::progress()
+        "install":install::progress(),
+        "asrState":match RECOGNIZER.0.try_lock(){
+            Ok(guard) if guard.is_some()=>"loaded",
+            Ok(_)=>"idle",
+            Err(std::sync::TryLockError::WouldBlock)=>"busy",
+            Err(_)=>"error",
+        }
     })
 }
 

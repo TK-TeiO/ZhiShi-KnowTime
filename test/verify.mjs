@@ -114,7 +114,7 @@ async function rust(){
 
 // The endpoint only accepts the invented model name and never uses a real credential.
 async function modelServer(){
-  const state={requests:[],mode:"ok",attachments:0,clips:0,readings:[],named:[]};
+  const state={requests:[],mode:"ok",attachments:0,clips:0,readings:[],named:[],probes:[]};
   const server=createServer(async(req,res)=>{
     const headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"POST, OPTIONS"};
     if(req.method==="OPTIONS"){res.writeHead(204,headers);res.end();return}
@@ -138,6 +138,13 @@ async function modelServer(){
         let body="";
         for await(const chunk of req)body+=chunk;
         const sample=JSON.parse(body);
+        if(sample.stream===false){
+          assert.deepEqual(sample.messages,[{role:"user",content:"请只回答 OK"}]);
+          state.probes.push(sample.model);
+          if(sample.model==="local-math:large"){res.writeHead(404);res.end();return;}
+          res.writeHead(200,{"Content-Type":"application/json"});
+          res.end(JSON.stringify({choices:[{message:{content:"OK"}}]}));return;
+        }
         assert.equal(sample.model,"local-math:small");
         state.named.push(sample.model);
         res.writeHead(200,{"Content-Type":"text/event-stream"});
@@ -247,6 +254,7 @@ async function web(){
       await blank.getByRole("alert").filter({hasText:"内容还没有发送"}).waitFor();
       await click("配置问答服务");
       await click("本地模型");
+      await click("添加本机接口");
       await click("本机问答");
       await blank.getByLabel("完整接口地址").fill(mock.endpoint);
       await blank.getByLabel("模型名称",{exact:true}).fill("fixture");

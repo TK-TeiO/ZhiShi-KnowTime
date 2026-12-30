@@ -1,4 +1,5 @@
-import {customLabel,customService,isCustom,type CustomKind,type CustomService} from "./customServices";
+import {customLabel,customService,isCustom,localAddress,type CustomKind,type CustomService} from "./customServices";
+import {NamedService,ServiceChoices,type CheckResult} from "./ServiceDirectory";
 import {CustomServiceForm,kindInfo,type ProfileEdit} from "./CustomServiceForm";
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronRight, CirclePlus, Cpu, Headphones, KeyRound, Mic, Monitor, SlidersHorizontal, Sparkles } from "lucide-react";
@@ -6,7 +7,7 @@ import { call, native } from "./model";
 import { AccountEditor, labels, options, PetCodexOptions, useConnections, type AccountProps } from "./Services";
 import {
   assignedPet, textOnly, credentialTab, defaultAI, newChatService,
-  petFrames, serviceName, type Assignments, type ModelId, type PetModel, type ServiceConfig,
+  petFrames, serviceArgs, serviceName, type Assignments, type ModelId, type PetModel, type ServiceConfig,
 } from "./serviceConfig";
 import { getSpeech, type SpeechProfile } from "./Dictation";
 import { getMoss, clearReadings } from "./reading";
@@ -58,7 +59,9 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const routes=d.aiRoutes??{};
   const catalog=useConnections(d,chat.token);
   const {ready,checked}=catalog;
-  const [tab,page]=useState<Tab>(fromChat?"accounts":"assign");
+  const [tab,page]=useState<Tab>(()=>!fromChat?"assign":customService(current.provider,"chat")?.local
+    ||(current.provider==="api"&&localAddress(current.endpoint))?"local":"accounts");
+  const [checks,setChecks]=useState<Record<string,CheckResult>>({});
   const [account,show]=useState<Account>();
   const [edit,open]=useState<ProfileEdit|undefined>(()=>{
     if(!fromChat)return;
@@ -97,6 +100,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     return ()=>{closed=true;};
   },[tab]);
   function navigate(target:Tab,id?:Account){
+    if(account)setChecks(current=>{const next={...current};delete next[account];return next;});
     page(target);show(id);open(undefined);add(false);prompt(undefined);report("");
     if(target!=="local")void catalog.refresh();
     record(voiceRoutes());
@@ -171,7 +175,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   }
   function assignments(){
     const canShare=isReady(live.provider)&&live.provider!=="codex"&&!textOnly(live.provider);
-    const petIssue=petSelection?"直接使用「我的服务」中的问答模型。":"请选择已配置的问答模型。";
+    const petIssue=petSelection?"使用已添加的问答模型。":"请选择已配置的问答模型。";
     return <>
       <section className="sc-defaults" aria-label="默认模型">
         <div className="sc-title"><h2>默认模型</h2>
@@ -237,7 +241,6 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
       </section>
     </>;
   }
-  const scopes={chat:"问答与学习",asr:"语音转写",tts:"语音合成"};
   function usage(id:string){
     const tasks:string[]=[];
     if(credentialTab(global.provider)===id)tasks.push("默认 AI");
@@ -248,24 +251,90 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
       const provider=target==="follow"?current.provider:target==="default"?global.provider:target;
       if(credentialTab(provider)===id)tasks.push(title);
     }
-    if((id==="speech"?"api":id)===resolved.input&&id!=="api")tasks.push("语音输入");
-    if(id===audio.live)tasks.push("实时陪伴听写");
+    const asrId=id==="speech"?"api":id;
+    if(id!=="api"&&asrId===resolved.asr)tasks.push("默认识别");
+    if(id!=="api"&&asrId===resolved.input)tasks.push("语音输入");
+    if(id===(audio.live??"local"))tasks.push("实时陪伴听写");
+    if(id===resolved.tts)tasks.push("默认朗读");
     if(id===resolved.english)tasks.push("英语朗读");
-    return tasks.length?tasks.join("、"):"可在功能分配中选择";
-  }
-  function row(key:string,title:string,hint:string,click:()=>void,status?:string){
-    return <button key={key} className="sc-account" aria-label={title} onClick={click}>
-      <span><b>{title}</b><small>{hint}</small></span>
-      {status&&<em><Check size={14}/>{status}</em>}<ChevronRight size={16}/>
-    </button>;
+    return tasks.length?tasks.join("、"):"尚未分配";
   }
   function namedRow(p:CustomService){
-    return row(p.id,customLabel(p),scopes[p.kind]+" · "+usage(p.id),()=>open({kind:p.kind,id:p.id}),"已配置");
+    return <NamedService key={p.id+p.rev} item={p} usage={usage(p.id)}
+      manage={()=>{open({kind:p.kind,id:p.id});report("");prompt(undefined);}} added={offer===p.id}
+      check={checks[p.rev]} mark={value=>setChecks(previous=>({...previous,[p.rev]:value}))}/>;
   }
-  function entry(kind:CustomKind,localOnly=false){
-    const info=kindInfo[kind];
-    const summary={chat:"问答、桌宠、笔记整理和制卡",asr:"把录音转成文字",tts:"把英语句子和单词读出来"};
-    return row(kind,localOnly?info.local:info.title,summary[kind],()=>{open({kind});report("");});
+  function oldLocal(id:Account){
+    return id==="api"?localAddress(d.endpoint):id==="speech"&&!!speech&&localAddress(speech.endpoint);
+  }
+  function legacyRow(id:Account){
+    const kind=id==="speech"?"asr":id==="moss"?"tts":"chat";
+    const info=id==="api"?d.model:id==="speech"?speech?.model:id==="moss"?"英文示范与点词":
+      id==="codex"?"共用本机的 Codex 登录":label(id);
+    const disabled=id==="api"&&!isReady(id);
+    const status=id==="codex"?"已登录":disabled?"需补充密钥":"未测试";
+    return <NamedService key={id} item={{
+      id,kind,label:accountNames[id],detail:info||"已保存的接口",status,disabled,
+      model:id==="speech"?speech?.model??"":id==="api"?d.model:"",
+      endpoint:id==="api"?d.endpoint:id==="speech"?speech?.endpoint??"":"",
+      local:oldLocal(id),chatArgs:()=>serviceArgs("chat",{...d,provider:id},chat.token),
+    }} usage={usage(id)} manage={()=>navigate(oldLocal(id)?"local":"accounts",id)}
+      check={checks[id]} mark={value=>setChecks(previous=>({...previous,[id]:value}))}/>;
+  }
+  function confirmation(){
+    const saved=profiles.find(p=>p.id===offer);
+    return notice&&<div className="svc-receipt" role="status">
+      <span><Check size={16}/>{notice}</span>
+      {saved&&<div className="svc-actions">
+        {(saved.kind==="chat"?routes.ai:saved.kind==="asr"?resolved.asr:resolved.tts)!==saved.id&&
+          <button disabled={saved.kind==="chat"&&pet.busy&&routes.pet==="default"}
+            onClick={()=>applyDefault(saved.id)}>设为默认</button>}
+        <button onClick={()=>navigate("assign")}>去分配<ChevronRight size={14}/></button>
+      </div>}
+    </div>;
+  }
+  function catalogPage(isLocal:boolean){
+    const saved=profiles.filter(p=>p.local===isLocal).sort((a,b)=>Number(b.id===offer)-Number(a.id===offer));
+    const accounts=linked.filter(id=>oldLocal(id)===isLocal);
+    const empty=!saved.length&&!accounts.length;
+    const heading=isLocal?"本地模型":"我的服务";
+    const title=isLocal?"添加本机接口":"添加服务";
+    const SectionIcon=isLocal?Cpu:KeyRound;
+    const group=(speechGroup:boolean)=>{
+      const old=accounts.filter(id=>(id==="speech"||id==="moss")===speechGroup);
+      const items=saved.filter(p=>(p.kind!=="chat")===speechGroup);
+      if(!old.length&&!items.length)return null;
+      return <div className="svc-group">
+        <h3>{speechGroup?"语音":"问答与学习"}</h3>
+        {old.map(legacyRow)}{items.map(namedRow)}
+      </div>;
+    };
+    return <>
+      <section className="svc-directory" aria-label={isLocal?"本地服务":"服务列表"}>
+        <div className="sc-title">
+          <h2><SectionIcon size={18}/>{heading}</h2>
+          <button className={adding?"":"primary"} aria-expanded={adding} onClick={()=>{add(!adding);prompt(undefined);report("");}}>
+            {!adding&&<CirclePlus size={16}/>}{adding?"取消添加":title}
+          </button>
+        </div>
+        <p className="svc-sub">{isLocal?"接入 Ollama 等软件提供的接口。使用前，请先在对应软件里启动模型。":
+          "管理云端 API 和登录账户。电脑上运行的模型在「本地模型」里。"}</p>
+        {adding&&<ServiceChoices local={isLocal} choose={kind=>open({kind})}/>}
+        {confirmation()}
+        {waiting&&!error?<small>正在读取服务…</small>:empty?!adding&&
+          <div className="svc-blank">
+            <b>{isLocal?"还没有接入其他软件":"还没有添加云端服务"}</b>
+            <small>{isLocal?"只用下面的内置模型，可以跳过这一步。":"有 API 密钥时点「添加服务」，保存后就能分配给问答、桌宠或语音。"}</small>
+            {!isLocal&&<button onClick={()=>navigate("local")}>查看本地模型<ChevronRight size={14}/></button>}
+          </div>:<>{group(false)}{group(true)}</>}
+      </section>
+      {isLocal&&<section className="svc-directory svc-builtins" aria-label="内置模型">
+        <div className="sc-title"><h2><Monitor size={18}/>知时内置</h2><small>使用时自动启动</small></div>
+        <QwenSettings pack={qwen} usage={usage("qwen")} selected={resolved.english==="qwen"} choose={()=>voice({english:"qwen"})}/>
+        <VoiceSettings usage={usage("local")} onInstalled={setLocal}
+          selectInput={resolved.input==="local"?undefined:()=>voice({input:"local"})}/>
+      </section>}
+    </>;
   }
   function offerDefault(id:NonNullable<typeof offer>,kind:CustomKind){
     return <div className="sc-offer">
@@ -289,7 +358,9 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
       {locked&&<small>请先停止实时陪伴，再修改正在使用的服务。</small>}
       {id&&!p?<p>服务已移除。</p>:<CustomServiceForm key={id??kind} kind={kind} existing={p}
         localOnly={tab==="local"} locked={locked} done={next=>{
-          open({id:next,kind});report("服务已保存，保存操作不会调用接口。");chat.clearError();
+          const saved=customService(next,kind);
+          navigate(saved?.local?"local":"accounts");prompt(next);
+          report("已保存「"+(saved?.label??"服务")+"」，没有发送请求。");chat.clearError();
         }} removed={()=>{navigate(tab);report("已移除服务，原有分配不会自动换成其他服务。");}}/>}
       {notice&&<p role="status">{notice}</p>}
       {p&&current!==p.id&&offerDefault(p.id,kind)}
@@ -300,30 +371,11 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     </section>;
   }
   function accounts(){
-    if(!account)return <section aria-label="服务列表">
-      <div className="sc-title"><h2>{adding?"添加服务":"我的服务"}</h2>
-        <button className={adding?"":"primary"} onClick={()=>{add(!adding);report("");}}>
-          {!adding&&<CirclePlus size={16}/>}{adding?"返回我的服务":"添加服务"}
-        </button>
-      </div>
-      {notice&&<p role="status">{notice}</p>}
-      {adding?<>
-        <p>填写接口和模型名称，保存后到「功能分配」选择用途。</p>
-        <h3>问答与学习</h3>{entry("chat")}
-        <h3>语音</h3>{entry("asr")}{entry("tts")}
-      </>:waiting&&!error?<small>正在检查本机配置…</small>:<>
-        {linked.length+profiles.length===0?<p className="sc-empty">还没有服务。可以添加 API，或前往「本地模型」配置本机接口。</p>:<>
-          <p>在这里配置一次，各个功能都能选用。查看服务不会切换模型。</p>
-          {linked.map(id=>row(id,accountNames[id],(id==="api"?d.model+" · ":"")+usage(id),
-            ()=>navigate("accounts",id),id==="codex"?"已登录":id==="api"&&!isReady(id)?"待连接":"已配置"))}
-          {profiles.map(namedRow)}
-        </>}
-      </>}
-    </section>;
+    if(!account)return catalogPage(tab==="local");
     const locked=pet.busy&&credentialTab(live.provider)===account;
     return <section className="ai-service" aria-label="服务详情" key={account}>
       <div className="sc-title"><h2>{accountNames[account]}</h2>
-        <button onClick={()=>navigate("accounts")}>返回列表</button>
+        <button onClick={()=>navigate(tab)}>返回列表</button>
       </div>
       {locked&&<p>请先停止实时陪伴，再修改正在使用的服务。</p>}
       {account==="speech"?<SpeechSettings onChange={(p,added)=>{
@@ -337,28 +389,12 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
         offerDefault(account,account==="speech"?"asr":account==="moss"?"tts":"chat")}
     </section>;
   }
-  function localModels(){
-    const installed=profiles.filter(p=>p.local);
-    return <section aria-label="本地服务">
-      <div className="sc-title"><h2><Cpu size={18}/> 本地模型</h2></div>
-      <p>内置模型由知时自动启动。已在电脑上运行的其他模型，也能通过下方接口添加。</p>
-      <QwenSettings pack={qwen} selected={resolved.english==="qwen"} choose={()=>voice({english:"qwen"})}/>
-      <details className="sc-pack"><summary>内置千问听写包{local?"（已安装）":""}</summary>
-        <VoiceSettings/>
-      </details>
-      {notice&&<small role="status">{notice}</small>}
-      {installed.length>0&&<><h3>已配置</h3>{installed.map(namedRow)}</>}
-      <h3>添加本机接口</h3>
-      {entry("chat",true)}{entry("asr",true)}{entry("tts",true)}
-
-    </section>;
-  }
   return <div className="sc-center">
     <nav aria-label="AI 服务中心">
       {tabs.map(([key,text,Icon])=><button key={key} aria-pressed={tab===key}
         onClick={()=>navigate(key)}><Icon size={16}/>{text}</button>)}
     </nav>
     {error&&<small role="alert">{error}</small>}
-    {edit?editor(edit):tab==="assign"?assignments():tab==="accounts"?accounts():localModels()}
+    {edit?editor(edit):tab==="assign"?assignments():accounts()}
   </div>;
 }

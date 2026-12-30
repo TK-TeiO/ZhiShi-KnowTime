@@ -12,7 +12,7 @@ export type SpeechProfile = {endpoint:string; model:string; id?:string; rev?:str
 export const getSpeech = () => call<SpeechProfile|null>("speech_profile", {action:"get"});
 type Target = RefObject<HTMLTextAreaElement | null>;
 type Recording = {area:HTMLTextAreaElement; original:string; start:number; end:number};
-type Props = {target:Target; disabled?:boolean; placeholderText?:string; change?:(value:string)=>void};
+type Props = {target:Target; trial?:SpeechProfile|"local"; disabled?:boolean; placeholderText?:string; change?:(value:string)=>void};
 
 export function Dictation(props: Props) {
   const [opened, open] = useState<Recording>();
@@ -34,7 +34,7 @@ function clock(seconds:number) {
   return Math.floor(seconds/60)+":"+String(Math.floor(seconds%60)).padStart(2,"0");
 }
 
-function RecordingBar({recording,change,target,close}:Props & {recording:Recording;close:()=>void}){
+function RecordingBar({recording,change,target,close,trial}:Props & {recording:Recording;close:()=>void}){
   const bar = useRef<HTMLDivElement>(null);
   const job = useRef<ClipRecorder | undefined>(undefined);
   const alive = useRef(false);
@@ -140,11 +140,11 @@ function RecordingBar({recording,change,target,close}:Props & {recording:Recordi
       if(!native) return fail("请在知时 Windows 版使用语音输入。这里也可以用 Win + H。");
       try{
         const config=voiceRoutes();
-        const choice=config.input&&config.input!=="default"?config.input:config.asr;
-        const named=isCustom(choice)?customService(choice,"asr"):undefined;
+        const choice=trial==="local"?"local":config.input&&config.input!=="default"?config.input:config.asr;
+        const named=trial&&trial!=="local"?trial:isCustom(choice)?customService(choice,"asr"):undefined;
         const p:SpeechProfile|null=named?{id:named.id,rev:named.rev,endpoint:named.endpoint,model:named.model}
           :choice==="local"||isCustom(choice)?null:await getSpeech();
-        if(!p && resolveVoice(config,false,false).input!=="local"){
+        if(!p && !trial && resolveVoice(config,false,false).input!=="local"){
           if(!cancelled)fail("所选转写 API 尚未配置。请在「AI 服务中心」重新选择听写服务。");
           return;
         }

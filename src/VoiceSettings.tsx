@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import { Download, Mic } from "lucide-react";
+import {ServiceRow,RowState,TrialInput} from "./ServiceDirectory";
 import { call, native } from "./model";
 
 type Pack = {
   asr: boolean;
+  asrState?: "loaded"|"busy"|"idle"|"error";
   install?: null | { active: false; error: string } |
     { active: true; stage: string; percent: number; bytes: number; total: number };
 };
 
-export function VoiceSettings({ compact = false }: { compact?: boolean }) {
+export function VoiceSettings({ compact = false, usage, selectInput, onInstalled }: {
+  compact?: boolean;usage?:string;selectInput?:()=>void;onInstalled?:(ok:boolean)=>void;
+}) {
+  const [trial,show]=useState(false);
   const [pack, setPack] = useState<Pack>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -22,14 +27,15 @@ export function VoiceSettings({ compact = false }: { compact?: boolean }) {
         const next = await call<Pack>("voice_status");
         if (stopped) return;
         setPack(next);
-        if (next.install?.active) timer = window.setTimeout(refresh, 500);
+        if (next.install?.active || usage) timer = window.setTimeout(refresh, next.install?.active?500:2500);
       } catch {
         if (!stopped) setError("无法检查语音包，请重新打开设置。");
       }
     }
     void refresh();
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [busy, active]);
+  }, [busy, active, !!usage]);
+  useEffect(()=>{if(pack)onInstalled?.(pack.asr);},[pack?.asr,onInstalled]);
 
   async function change(cancel: boolean) {
     setBusy(true);
@@ -65,6 +71,23 @@ export function VoiceSettings({ compact = false }: { compact?: boolean }) {
       </button>}
     </div>
   );
+  if(usage){
+    const state=pack?.asrState;
+    const status=!native?"仅桌面版":active?"安装中":!pack?"检查中":!pack.asr?"未安装":
+      state==="busy"?"使用中":state==="loaded"?"已加载":state==="error"?"需要重启":"已安装 · 按需启动";
+    return <ServiceRow kind="asr" name="千问听写" description="Qwen3-ASR · CPU" usage={pack?.asr?usage:"把录音转成文字"}
+      status={<RowState tone={state==="busy"||active?"busy":state==="loaded"?"ok":state==="error"?"bad":"idle"}>{status}</RowState>}
+      actions={pack?.asr?<><button aria-expanded={trial} onClick={()=>show(!trial)}><Mic size={15}/>{trial?"收起":"试转写"}</button>
+        {selectInput&&<button onClick={selectInput}>用于语音输入</button>}</>:native&&pack?
+        <button className="svc-install" disabled={busy} onClick={()=>void change(active)}>
+          {!active&&<Download size={15}/>}{active?"取消安装":"一键下载安装"}</button>:null}>
+      {trial&&pack?.asr&&<TrialInput source="local" close={()=>show(false)}/>}
+      {progress?.active?<div className="svc-download" role="status"><small>{progress.stage} · {progress.percent}%</small>
+        <progress value={progress.percent} max={100} aria-label="听写安装进度"/></div>:
+        !pack?.asr&&native&&<small className="svc-download">下载约 887 MB，安装时请预留 2.2 GB。安装不会开启麦克风。</small>}
+      {message&&<small className="svc-error" role="alert">{message}</small>}
+    </ServiceRow>;
+  }
   if (compact) return controls;
   return (
     <section className="ai-service" aria-label="本机听写">

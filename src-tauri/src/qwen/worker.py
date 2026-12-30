@@ -97,12 +97,13 @@ def main():
             raise
         return
     torch, tokenizer, codec, model = loaded
-    send(READY)
+    # Report the allocator reservation for this worker only, in MiB.
+    send(READY, struct.pack("<I", torch.cuda.memory_reserved() // (1024 * 1024)))
     for line in source:
         try:
             with torch.inference_mode():
                 stream(*loaded, json.loads(line))
-            send(0)
+            send(0, struct.pack("<I", torch.cuda.memory_reserved() // (1024 * 1024)))
         except Exception as error:
             msg = str(error).lower()
             send(MEMORY if "out of memory" in msg else LONG if "within limit" in msg else FAILED)

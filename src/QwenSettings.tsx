@@ -1,11 +1,12 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {Check,Download,Headphones,Square,Volume2} from "lucide-react";
+import {ServiceRow,RowState} from "./ServiceDirectory";
 import {native,call} from "./model";
 import {clearReadings,readAloud,stopReading,usePlayback} from "./reading";
 import {qwenProfile,saveSpeaker,speakers,type Speaker} from "./qwenAudio";
 
 type Pack={
-  installed:boolean; loaded:boolean; loading:boolean;
+  installed:boolean; loaded:boolean; loading:boolean; reservedMiB?:number;
   install:null|{active:boolean;stage?:string;percent?:number;error?:string};
 };
 export function useQwenPack(visible:boolean){
@@ -37,12 +38,13 @@ const samples=[
   ["中英混读","今天就练这一句。Take your time. 慢慢来，别着急。"],
 ] as const;
 const owner="qwen-settings";
-export function QwenSettings({pack,selected,choose}:{
-  pack:ReturnType<typeof useQwenPack>;selected:boolean;choose:()=>void;
+export function QwenSettings({pack,selected,choose,usage}:{
+  pack:ReturnType<typeof useQwenPack>;selected:boolean;choose:()=>void;usage:string;
 }){
   const {state,error,action}=pack;
   const [profile,update]=useState(qwenProfile);
   const [sample,pick]=useState(0);
+  const [details,expand]=useState(false);
   const [issue,warn]=useState("");
   const reading=usePlayback();
   const current=reading?.owner===owner?reading:undefined;
@@ -57,15 +59,24 @@ export function QwenSettings({pack,selected,choose}:{
       update({rev,auto});warn("");
     }catch{warn("本机无法保存朗读偏好，请检查存储空间。");}
   }
-  return <div className="sc-qwen sc-pack" role="group" aria-label="千问本机朗读">
-    <div className="sc-title">
-      <h2><Headphones size={18}/>千问朗读 <small>Qwen3-TTS 0.6B · 原权重加速版</small></h2>
-      {state?.installed?<small className="qwen-state">{state.loading?"启动中":state.loaded?"已加载":"已安装 · 按需启动"}</small>
-        :install?.active?<button onClick={()=>void action("cancel")}>取消安装</button>
-        :<button className="primary" disabled={!native||!state} onClick={()=>void action("start")}>
-          <Download size={15}/>一键下载安装</button>}
-    </div>
-    {state?.installed?<><p>首次朗读会自动加载模型，之后可连续点词。空闲 5 分钟后自动释放显存。</p>
+  const installed=state?.installed;
+  const loaded=state?.loaded;
+  const stateLabel=install?.active?"安装中":!native?"仅桌面版":!state?"检查中":!installed?"未安装":
+    state.loading?"启动中":loaded?"已加载":"已安装 · 按需启动";
+  return <div role="group" aria-label="千问本机朗读">
+    <ServiceRow kind="tts" icon={Headphones} name="千问朗读" description="Qwen3-TTS 0.6B · 原权重加速版"
+      usage={installed?usage:"把文字读出来"}
+      status={<div className="svc-resource"><RowState tone={loaded?"ok":state?.loading||install?.active?"busy":"idle"}>{stateLabel}</RowState>
+        {loaded&&!!state?.reservedMiB&&<small title="千问进程最近一次加载或合成后，PyTorch 预留的显存">预留显存 {(state.reservedMiB/1024).toFixed(2)} GiB</small>}
+      </div>}
+      actions={installed?<><button aria-expanded={details} onClick={()=>{stopReading(owner);expand(!details);}}>
+          <Volume2 size={15}/>{details?"收起":"音色与试听"}</button>
+          {loaded&&<button disabled={!!playing} onClick={()=>void action("unload")}>释放显存</button>}</>:
+        install?.active?<button onClick={()=>void action("cancel")}>取消安装</button>:
+        <button className="svc-install" disabled={!native||!state} onClick={()=>void action("start")}><Download size={15}/>一键下载安装</button>}>
+    {installed&&state?.loading&&<small className="svc-download" role="status">正在加载千问。首次启动可能超过一分钟，等待时可以继续使用知时。</small>}
+    {installed&&details&&<div className="sc-qwen svc-trial">
+      <small>第一次朗读需要加载模型，之后可连续点词。空闲 5 分钟后自动释放显存。</small>
       <div className="sc-title qwen-prefs">
         <label className="sc-field"><b>朗读音色</b>
           <select value={profile.rev} aria-label="朗读音色" onChange={e=>change(e.currentTarget.value as Speaker,profile.auto)}>
@@ -88,14 +99,14 @@ export function QwenSettings({pack,selected,choose}:{
       <div className="sc-title">
         <label className="qwen-auto"><input type="checkbox" checked={profile.auto}
           onChange={e=>change(profile.rev,e.currentTarget.checked)}/>用千问时自动朗读改写句</label>
-        {state.loaded&&<button disabled={!!playing} onClick={()=>void action("unload")}>释放显存</button>}
       </div>
-    </>:<>
-      <p>在电脑上读英文、中文和中英混合句。安装后点朗读就能用，无需配置接口。</p>
+    </div>}
+    {!installed&&<div className="svc-download">
       {install?.active?<div role="status"><small>{install.stage} · {install.percent}%</small>
         <progress max={100} value={install.percent} aria-label="千问朗读安装进度"/></div>:
         <small>{!native?"请在 Windows 桌面版安装。":"下载约 5.47 GB，安装时请预留 17 GB。需要兼容的 NVIDIA 显卡和至少 4 GB 显存。"}</small>}
-    </>}
-    {problem&&<small role="alert">{problem}</small>}
+    </div>}
+    {problem&&<small className="svc-error" role="alert">{problem}</small>}
+    </ServiceRow>
   </div>;
 }

@@ -66,10 +66,12 @@ async function center(p){
  await b(p,"设置").click();await b(p,"AI 服务中心").click();
  await b(p.locator(".sc-center nav"),"本地模型").click();
  const ui=p.getByRole("group",{name:"千问本机朗读"});
+ await b(ui,"音色与试听").click({timeout:7000});
  await b(ui,"试听").waitFor({timeout:7000});
  return ui;
 }
 async function waitUnloaded(ui){
+ await ui.getByText(/预留显存 [0-9.]+ GiB/).waitFor({timeout:6000});
  await b(ui,"释放显存").click({timeout:6000});
  await ui.getByText("已安装 · 按需启动").waitFor({timeout:5000});
 }
