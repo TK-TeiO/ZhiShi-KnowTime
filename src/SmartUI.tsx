@@ -36,6 +36,7 @@ import type { Sequence } from "./studyPages";
 import "./smartUI.css";
 import { ProgramCard } from "./ProgramCard";
 import { PageReplacement } from "./PageLab";
+import { QuizView, FunctionView, SortingView } from "./TeachingDemos.tsx";
 import { useDemoState } from "./DemoSession";
 import type { ProgramSnapshot } from "./programReplay";
 import { maxQuantity, playbackSpeeds, readNativeSnapshot, type NativeSnapshot } from "./nativeDemoState";
@@ -51,7 +52,7 @@ function axis(v: number, max: number) {
   return { "--fill": (100 * v) / max + "%" } as CSSProperties;
 }
 
-function Frame({
+export function Frame({
   title,
   summary,
   extra,
@@ -178,7 +179,7 @@ function Frame({
   );
 }
 
-function useNativeControls<T extends NativeSnapshot>(
+export function useNativeControls<T extends NativeSnapshot>(
   spec: Diagram,
   defaults: T,
   pause?: () => void,
@@ -836,6 +837,9 @@ function ProgramView({ spec }: { spec: Extract<Diagram, { kind: "program" }> }) 
 }
 
 export function SmartUI({ spec }: { spec: Diagram }) {
+  if (spec.kind === "quiz") return <QuizView spec={spec} Frame={Frame} useControls={useNativeControls} />;
+  if (spec.kind === "function-plot") return <FunctionView spec={spec} Frame={Frame} useControls={useNativeControls} />;
+  if (spec.kind === "sorting") return <SortingView spec={spec} Frame={Frame} useControls={useNativeControls} />;
   if (spec.kind === "page-replacement") return <PageReplacement spec={spec} Frame={Frame} />;
   if (spec.kind === "program") return <ProgramView spec={spec} />;
   if (spec.kind === "steps" || spec.kind === "tcp")

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  clip, clipStart, lookup, matchesPassageScope, matchesScope, material,
+  clip, clipStart, defaultSources, lookup, matchesPassageScope, matchesScope, material,
   maxSources, passages, retrieve, scopeLabels,
 } from "./src/knowledgeBase.ts";
 
@@ -140,4 +140,90 @@ test("单轮镜像不重复，含摘录和旧版私有稿整篇隔离，候选�
   const many = book(Array.from({ length: 55 }, (_, i) => "色散 " + i).join("\n\n"));
   assert.equal(texts(many, "色散").length, 40);
   assert.equal(maxSources, 8);
+});
+
+const hybrid = (notes, q, scope = {}) => retrieve(notes, q, scope, "hybrid");
+const evidence = (notes, q) => retrieve(notes, q, {}, "hybrid", { currentId: "sample" });
+
+test("选句查证先排除当前篇、摘录和弱关联，再按篇取首个实证，最多三篇", () => {
+  const many = Array.from({ length: 52 }, (_, i) => "LRU 第" + i + "题").join("\n\n");
+  const note = book(many);
+  const other = book(many, [], [], "other");
+  const hidden = book("LRU", [{ question: "", answer: "", excerpt: {} }], [], "hidden");
+  const title = book("无关段落", [], ["LRU"], "meta");
+  title.document.title = "LRU";
+  const synonym = book("最近最少使用。", [], [], "synonym");
+  const related = book("换出最久未访问的页。", [], [], "related");
+  const notes = [note, hidden, title, other, synonym, related];
+  const rows = evidence(notes, "LRU");
+  assert.deepEqual(new Set(rows.map(p => p.ref.noteId)), new Set(["other", "synonym", "related"]));
+  assert.equal(rows.find(p => p.ref.noteId === "synonym").reason, "同一主题 · LRU");
+  assert.equal(evidence([...notes, book("LRU", [], [], "more")], "LRU").length, 3);
+  assert.deepEqual(evidence([note, book("石桥下的流水声。", [], [], "weak")], "青石桥边晚风"), []);
+  assert.deepEqual(evidence([note, title, hidden], "LRU"), []);
+  assert.deepEqual(evidence([hidden, other], "LRU"), []);
+  assert.deepEqual(evidence([{...hidden, id: "sample"}, other], "LRU"), []);
+  assert.deepEqual(evidence([note, other], ""), []);
+});
+
+test("选句可用当前篇释义定位外篇末尾原文和独立问答页，保留公式条件", () => {
+  const source = book("星帆又称霜舟。");
+  const long = "甲".repeat(950) + "霜舟入港。";
+  const target = book("", [{ question: "航行", answer: long }], [], "target");
+  const [p] = evidence([source, target], "星帆");
+  assert.equal(p.ref.page, 0);
+  assert.match(p.reason, /库内别名/);
+  assert.equal(p.clipAt, 950);
+  assert.ok(p.text.endsWith("霜舟入港。"));
+  assert.equal(lookup([target], p.ref).passage.text, long);
+  const exact = book("x²+14\n\nx²+4\n\n后续无关内容", [], [], "exact");
+  assert.deepEqual(evidence([source, exact], "x^2+4").map(p => p.text), ["x²+4"]);
+});
+test("本地概念向量覆盖候选截断前的全部段落，具体策略和泛问分开，关联不默认勾选", () => {
+  const noise = Array.from({ length: 60 }, (_, i) => book("足球淘汰赛 " + i, [], [], "sport" + i));
+  const strategy = ["LRU", "最近最少使用", "换出最久未访问的页", "FIFO 先进先出", "LFU 访问次数最少"];
+  const notes = [...noise, ...strategy.map((s, i) => book(s, [], [], "algo" + i))];
+  const general = hybrid(notes, "哪一页会先被淘汰");
+  assert.deepEqual(new Set(general.map(p => p.text)), new Set(strategy));
+  assert.ok(general.every(p => p.match === "related" && p.reason.includes("页面置换")));
+  assert.deepEqual(defaultSources(general), []);
+  for (const query of strategy.slice(0, 3)) {
+    const rows = hybrid(notes, query);
+    assert.equal(rows[0].text, query);
+    assert.deepEqual(new Set(rows.map(p => p.text)), new Set(strategy.slice(0, 3)));
+    assert.deepEqual(defaultSources(rows).map(p => p.text), [query]);
+    assert.ok(rows.slice(1).every(p => p.reason.includes("LRU")));
+    assert.doesNotMatch(material(rows), /reason|related|keyword|关联命中/);
+  }
+  assert.deepEqual(retrieve(notes, "LRU").map(p => p.text), ["LRU"]);
+});
+
+test("虚构库内释义只在当前范围扩展一跳，隔离摘录、标签与旧定义", () => {
+  const target = book("霜舟靠岸。", [], ["北岸"], "target");
+  const source = book("", [
+    { question: "简介", answer: "星帆又称霜舟。", tags: ["南岸"] },
+    { question: "旁注", answer: "其他内容", tags: ["北岸"] },
+  ], ["南岸", "北岸"], "source");
+  const [result] = hybrid([source, target], "星帆").filter(p => p.ref.noteId === "target");
+  assert.equal(result.match, "related");
+  assert.match(result.reason, /库内别名.*星帆.*霜舟/);
+  for (const scope of [{ tag: "北岸" }, { note: "target" }])
+    assert.deepEqual(hybrid([source, target], "星帆", scope), []);
+  const privateNote = { ...source, document: { ...source.document, localOnly: true } };
+  assert.deepEqual(hybrid([privateNote, target], "星帆"), []);
+  assert.deepEqual(hybrid([target], "星帆"), []);
+});
+
+test("高数、408 等词形扩展定位原文，混有数值和公式保留精确模式", () => {
+  for (const [q, term] of [["切线斜率", "导数"], ["层序遍历", "ＢＦＳ"], ["主动回忆", "提取练习"]]) {
+    const note = book("甲".repeat(800) + term);
+    const [p] = hybrid([note], q);
+    assert.equal(p.match, "related");
+    assert.ok(p.text.includes(term));
+    assert.equal(p.clipAt, 800);
+    assert.equal(lookup([note], p.ref).state, "");
+  }
+  const notes = [book("最近最少使用 14页框 x²+14")];
+  for (const q of ["LRU 4页框", "LRU x²+4"])
+    assert.deepEqual(hybrid(notes, q), retrieve(notes, q));
 });

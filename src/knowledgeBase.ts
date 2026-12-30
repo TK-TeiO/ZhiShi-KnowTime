@@ -6,6 +6,7 @@ import { pageCells, parseBody } from "./noteFormat.ts";
 import { richTree, readPhoto } from "./richBlocks.ts";
 import { revisionOf } from "./noteLayout.ts";
 import { mergeLabels } from "./noteOrganize.ts";
+import { semanticMatches } from "./librarySemantic.ts";
 
 export type Locator = {
   noteId: string;
@@ -26,6 +27,8 @@ export type Passage = {
   text: string;
   tags: string[];
   clipAt?: number;
+  match?: "keyword" | "related";
+  reason?: string;
 };
 export type Scope = { section?: string; tag?: string; note?: string };
 export const pageName = (p: number) => (p < 0 ? "核心笔记" : "问答 " + (p + 1));
@@ -221,7 +224,7 @@ function conditions(query: string) {
   // 拿掉条件后剩下的「时」「内」等单字不能独立命中大量不相关的段落。
   const words = terms(rest).filter(([word]) =>
     !(formulas.size || quantities.size) || !/^\p{Script=Han}$/u.test(word));
-  return { formulas, quantities, words };
+  return { formulas, quantities, words, rest };
 }
 
 function matchText(raw: string, query: ReturnType<typeof conditions>, heading = false) {
@@ -258,7 +261,7 @@ function matchText(raw: string, query: ReturnType<typeof conditions>, heading = 
     }
   }
   return { hits, score: [...hits.values()].reduce((sum, weight) => sum + weight, 0),
-    index: exact >= 0 ? exact : Math.max(first, 0), length: text.length };
+    index: exact >= 0 ? exact : Math.max(first, 0), length: text.length, text };
 }
 
 // 归一化可能增删字符。只在必要时把检索命中的下标换回原文 UTF-16 位置。
@@ -287,11 +290,31 @@ export function clip(text: string, position: number) {
   return (i ? "…" : "") + chars + (i + chars.length < text.length ? "…" : "");
 }
 
-export function retrieve(notes: Entry[], query: string, scope: Scope = {}): Passage[] {
+type Candidate = {
+  passage: Passage;
+  score: number;
+  hit?: HitPosition;
+  reason?: string;
+  weak?: boolean;
+  anchor?: Passage;
+  related?: boolean;
+  generic?: boolean;
+};
+
+const genericPolicyWord = /^(?:[先会被]*淘汰|先被|被淘|访问|最少|使用|换出|最近|最久|未访|久未|次数|频率|最早)$/;
+const genericHits = (hits: Map<string, number>) =>
+  hits.size > 0 && [...hits.keys()].every(word => genericPolicyWord.test(word));
+
+export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode: "keyword" | "hybrid" = "keyword",
+  evidence?: { currentId: string }): Passage[] {
   const search = conditions(query);
   const empty = !search.words.length && !search.quantities.size && !search.formulas.size;
   if (empty && query.trim()) return [];
-  const list: { passage: Passage; score: number; hit?: HitPosition }[] = [];
+  if (evidence && (empty || !notes.some(n => n.id === evidence.currentId && matchesScope(n, scope)))) return [];
+  let list: Candidate[] = [];
+  // 数值和公式继续走原有的精确条件和同题排序，不能靠相似度补进不相符的值。
+  const corpus = mode === "hybrid" && !empty && !search.formulas.size && !search.quantities.size
+    ? new Map<Passage, string>() : undefined;
   const tag = scope.tag ? tagKey(scope.tag) : "";
   for (const note of notes) {
     if (!matchesScope(note, scope)) continue;
@@ -301,7 +324,10 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}): Pass
     const mirror = note.question && note.question === note.document?.pages[0]?.question
       ? new Set(rows.filter(p => p.ref.page === 0).map(p => p.text)) : undefined;
     const count = list.length;
-    let fallback: { passage: Passage; score: number } | undefined;
+    let fallback: Candidate | undefined;
+    let topicReason = "", followReason = "";
+    let genericTopic = false, genericFollow = false;
+    let priorAnchor: Passage | undefined;
     let page: number | undefined, topic = 0, follow = 0, start = count;
     const coverage = new Map<string, number>();
     // 同一题的条件、公式和结果表可以分散在不同块。各词每页只计一次，
@@ -319,39 +345,82 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}): Pass
         rankPage();
         page = p.ref.page;
         follow = 0;
-        topic = matchText([p.title, ...p.tags].join("\n"), search).score;
+        const meta = matchText([p.title, ...p.tags].join("\n"), search);
+        topic = meta.score;
+        genericTopic = genericHits(meta.hits);
+        topicReason = "标题或标签 · " + [...meta.hits.keys()].slice(0, 2).join("、");
       }
       const heading = /^#{1,6}\s/.test(p.text);
       const anchor = p.ref.block === "@question" || heading;
       const hit = matchText(p.text, search, anchor);
+      corpus?.set(p, hit.text);
       for (const [key, weight] of hit.hits)
         coverage.set(key, Math.max(weight, coverage.get(key) ?? 0));
       const context = !anchor && !p.ref.block.startsWith("@") ? follow : 0;
       follow = anchor ? hit.score * 2 : 0;
-      if (hit.score || context || empty) {
+      const words = [...hit.hits.keys()].slice(0, 2).join("、");
+      // 查证只接受本块直接命中的完整词、条件或概念。弱命中不参与
+      // 关键词候选，仍保留在完整语料里，以便识别本篇定义的别名。
+      const direct = [...hit.hits.values()].some(weight => weight >= 9);
+      if (evidence ? direct : hit.score || context || empty) {
         list.push({ passage: p, hit: { index: hit.index, length: hit.length },
+          reason: empty ? undefined : words || followReason,
+          generic: hit.score ? genericHits(hit.hits) : genericFollow,
+          weak: !context && !topic && hit.score <= 2,
+          anchor: context ? priorAnchor : undefined,
           score: Math.max(context, hit.score * 3) + topic });
       }
+      followReason = "紧邻原题或标题 · " + words;
+      genericFollow = genericHits(hit.hits);
+      priorAnchor = anchor ? p : undefined;
       if (topic && (!fallback || topic > fallback.score ||
           (topic === fallback.score && !heading && /^#{1,6}\s/.test(fallback.passage.text))))
-        fallback = { passage: p, score: topic };
+        fallback = { passage: p, score: topic, reason: topicReason, generic: genericTopic };
     }
     rankPage();
-    if (list.length === count && fallback) list.push(fallback);
+    if (!evidence && list.length === count && fallback) list.push(fallback);
+  }
+  if (corpus) {
+    const keywords = new Map(list.map(row => [row.passage, row]));
+    const { result: semantic, pageQuery } = semanticMatches(corpus, search.rest);
+    // “淘汰”也见于体育，“访问”“最少”也见于其他策略。孤立碎词不能
+    // 把无关材料或紧跟其后的正文带进默认选材。关键词模式仍可查看。
+    if (pageQuery) list = list.filter(row =>
+      semantic.has(row.passage) || (row.anchor && semantic.has(row.anchor)) ||
+      !row.generic);
+    for (const [passage, match] of semantic) {
+      const row = keywords.get(passage);
+      const bonus = 45 * match.similarity;
+      if (row && !row.weak) {
+        row.score += bonus;
+        row.reason += " · " + match.reason;
+      } else {
+        const candidate = row ?? { passage, score: 0 };
+        if (!row) list.push(candidate);
+        candidate.score += bonus;
+        candidate.related = true;
+        candidate.reason = match.reason;
+        candidate.hit = { index: match.index, length: corpus.get(passage)!.length };
+      }
+    }
   }
   const seen = new Set<string>(),
     result: Passage[] = [];
-  for (const { passage: p, hit } of list.sort((a, b) => b.score - a.score)) {
+  for (const { passage: p, hit, reason, related } of list.sort((a, b) => b.score - a.score)) {
+    if (evidence && (p.ref.noteId === evidence.currentId || seen.has(p.ref.noteId))) continue;
     const clipAt = hit ? originalPosition(p.text, hit) : 0;
     const text = clip(p.text, clipAt);
-    const key = JSON.stringify([p.ref.noteId, p.ref.page, text]);
+    const key = evidence ? p.ref.noteId : JSON.stringify([p.ref.noteId, p.ref.page, text]);
     if (seen.has(key)) continue;
-    result.push({ ...p, text, clipAt });
+    result.push({ ...p, text, clipAt, ...(reason ? { match: related ? "related" as const : "keyword" as const, reason } : {}) });
     seen.add(key);
-    if (result.length === 40) break;
+    if (result.length === (evidence ? 3 : 40)) break;
   }
   return result;
 }
+
+export const defaultSources = (matches: Passage[]) =>
+  matches.filter(p => p.match !== "related").slice(0, 5);
 
 export const maxSources = 8;
 export function material(rows: Passage[]) {

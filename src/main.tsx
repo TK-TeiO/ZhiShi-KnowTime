@@ -43,7 +43,7 @@ import { KnowledgeNotes } from "./KnowledgeNotes";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
 import {RecallDialog} from "./RecallDialog";
-import {anchorLogs,changeLook,growthOf,lookOf,outfitOf,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
+import {anchorLogs,changeLook,currentLesson,growthOf,lookOf,outfitOf,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
 import {GrowthCenter,PartnerChoice,type GrowthEntry} from "./GrowthCenter";
 import type {Outfit} from "./petOutfit";
 import {RecallExamples} from "./CardExamplesView";
@@ -125,6 +125,7 @@ import { petProvider } from "./liveProvider";
 import { LearningSettings } from "./SpeechSettings";
 import { SettingsNavigation } from "./SettingsNavigation";
 import { StorageSettings } from "./SettingsPanels";
+import { encodeBackup } from "./libraryBackup";
 import "./style.css";
 import { PanelLeft, Bell } from "lucide-react";
 import { Week } from "./Week";
@@ -240,10 +241,13 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download({ github: _connection, librarySync: _library, noteShelf:_shelf, reviewCards:_cards, reviewScans:_scans, growth:_growth, ...data }: Data) {
+function download(data: Data) {
+  let backup: string;
+  try { backup = encodeBackup(data); }
+  catch (e) { inform("未能导出学习备份", String(e)); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
-    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+    new Blob([backup], { type: "application/json" }),
   );
   a.download = "知时-" + date() + ".json";
   a.click();
@@ -276,7 +280,7 @@ function App({ initial }: { initial: Data }) {
   useEffect(()=>{if(d!==initial)persist(ref.current)},[]);
   function patch(update: Partial<Data>) {
     const next = { ...ref.current, ...update };
-    if(update.items||update.logs||update.reviewCards||update.growth){
+    if(update.items||update.logs||update.reviewCards||update.growth||update.notes&&next.growth?.some(g=>g.lessons.some(l=>l.passage))){
       if(update.items && !update.logs && update.items.length<ref.current.items.length)
         next.logs=anchorLogs(ref.current.items,ref.current.logs);
       next.growth=reconcile(next,date());
@@ -587,11 +591,14 @@ function App({ initial }: { initial: Data }) {
     patch({ notes: [n, ...ref.current.notes.filter((y) => y.id !== n.id)] });
   }
   async function saveGrowth(bookId:string,apply:(g:BookGrowth)=>BookGrowth) {
+    while(saves.pending)await saves.pending;
     const current=ref.current;
     if(!current.items.some(i=>i.id===bookId&&!i.parent))return false;
     const before=growthOf(current,bookId);
     const after=apply(before);
-    if(after===before)return false;
+    if(after===before||after.bookId!==bookId)return false;
+    const existing=new Set(before.lessons);
+    if(after.lessons.some(l=>!existing.has(l)&&!currentLesson(current,l)))return false;
     patch({growth:replaceGrowth(current,after)});
     if(saves.blocked)saves.retry(ref.current);
     while(saves.pending)await saves.pending;
@@ -1559,6 +1566,7 @@ function App({ initial }: { initial: Data }) {
             <KnowledgeNotes
               showTags={openTags}
               due={due} recall={(noteId,create)=>openRecall({noteId,create})}
+              teach={noteId=>openGrowth({bookId:partnerBook,noteId})}
               shelf={d.noteShelf??emptyShelf}
               changeShelf={(action,id)=>{
                 const old=ref.current.noteShelf??emptyShelf;

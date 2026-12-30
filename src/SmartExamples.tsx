@@ -4,6 +4,7 @@ import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
 import { bubbleExample } from "./programSample";
+import { teachingExamples } from "./teachingDemos.ts";
 import { timingExample } from "./timingSample";
 import { PageSession } from "./PageLab";
 import { DemoLesson } from "./DemoSession";
@@ -152,6 +153,7 @@ const samples = [
     question: "TCP 为什么会触发快速重传？",
     spec: null,
   },
+  ...teachingExamples.map(sample => ({...sample, program: undefined})),
 ];
 export function Examples({
   close,

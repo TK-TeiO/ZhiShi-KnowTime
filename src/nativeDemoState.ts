@@ -1,8 +1,12 @@
 import type { Diagram } from "./diagramSpec.ts";
+import { coefficient, sortingSteps, validIndices, validValues, type Coefficients, type QuizState, type Sorting } from "./teachingDemos.ts";
 
 // Only the controls needed to reconstruct a view belong here. Content always
 // comes from the original diagram. Playback is deliberately never resumed.
 export type NativeSnapshot =
+  | QuizState
+  | ({kind: "function-plot"} & Coefficients)
+  | (Omit<Sorting, "title"> & {index: number})
   | { kind: "steps"; index: number; speed: number; expanded: boolean }
   | { kind: "tcp"; index: number; speed: number; client: number; server: number; loss: boolean }
   | { kind: "scale"; qty: number }
@@ -22,6 +26,34 @@ export function readNativeSnapshot(raw: unknown, spec: Diagram): NativeSnapshot 
   if (spec.kind !== data.kind) return;
   // Rebuild the object rather than retaining arbitrary fields from an import.
   switch (spec.kind) {
+    case "quiz": {
+      const {submitted, responses} = data;
+      if (typeof submitted !== "boolean" || !Array.isArray(responses) || responses.length !== spec.items.length) return;
+      const safe: QuizState["responses"] = [];
+      for (const [i, item] of spec.items.entries()) {
+        const value = responses[i];
+        if (item.type === "blank") {
+          if (submitted ? typeof value !== "boolean" : value !== null) return;
+          safe.push(value);
+        } else {
+          if (!validIndices(value, item.options.length, item.type === "single", submitted)) return;
+          safe.push([...value]);
+        }
+      }
+      return {kind: "quiz", submitted, responses: safe};
+    }
+    case "function-plot": {
+      const {a,b,c,x} = data;
+      if (coefficient(a) && coefficient(b) && coefficient(c) && coefficient(x)) return {kind: "function-plot", a,b,c,x};
+      return;
+    }
+    case "sorting": {
+      const {algorithm, values, index} = data;
+      if ((algorithm === "bubble" || algorithm === "insertion") && validValues(values) &&
+        integer(index, 0, sortingSteps(algorithm, values).length - 1))
+        return {kind: "sorting", algorithm, values: [...values], index};
+      return;
+    }
     case "steps":
     case "tcp": {
       const { index, speed, expanded, client, server, loss } = data;

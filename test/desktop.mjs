@@ -28,14 +28,23 @@ export async function desktop(exe, data, run, { offlineCatalog } = {}) {
     child=null;
   };
   let profile;
-  const start=async(file,keepProfile=false)=>{
+  const start=async(file,keepProfile=false,restored=false)=>{
     await close();
     // A restart within one test may retain the disposable WebView's local settings.
     if(!keepProfile||!profile)profile=await mkdtemp(join(root,"profile-"));
     else await delay(1000);
     const portFile=join(profile,"EBWebView","DevToolsActivePort");
     const previous=await readFile(portFile,"utf8").catch(()=>"");
-    child=spawn(copy,["--test-window",...(file ? [file] : [])],{
+    let program=copy;
+    if(restored){
+      // The hidden-window guard requires the test basename and an explicit
+      // local path. Keep the recovered SQLite file exactly as created.
+      const recovered=join(root,"知时恢复副本");
+      program=join(recovered,"zhishi-ui-test.exe");
+      await copyFile(join(recovered,"知时.exe"),program);
+      await writeFile(join(recovered,"知时数据","storage.path"),".",{flag:"wx"});
+    }
+    child=spawn(program,["--test-window",...(file ? [file] : [])],{
       cwd:root,windowsHide:true,stdio:"ignore",
       env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"}

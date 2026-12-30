@@ -3968,6 +3968,52 @@ test("思考强度受限，关闭只影响当前提问，旧数据默认低强�
   assert.equal(chatEffort("high").deepseekEffort,"high");
 });
 
+test("明确自测才先出题卡，两种演示模式都不提前讲解或提炼答案",()=>{
+  const ask=(q,mode="auto",ref="")=>buildPrompt([],q,ref,true,undefined,undefined,{mode});
+  for(const mode of ["auto","demo"]){
+    for(const question of ["给我出三道页面置换 FIFO 练习题","用冒泡排序考考我","我想自测一下二次函数","Quiz me on calculus."]){
+      const plan=ask(question,mode);
+      assert.match(plan.prompt,/"kind":"quiz"/);
+      assert.match(plan.prompt,/从0开始/);
+      assert.match(plan.prompt,/区分大小写/);
+      assert.doesNotMatch(plan.prompt,/先讲清结论|先给可独立阅读|ZHISHI_KNOWLEDGE_|zhishi-app/);
+      assert.equal(plan.knowledgeMarker,undefined);
+    }
+  }
+  for(const q of ["讲解这道选择题","请算出一道题的答案","不要给我出题，只讲原理","分析这道自测题","把自测题整理成笔记"]){
+    assert.doesNotMatch(ask(q).prompt,/"kind":"quiz"/);
+  }
+  assert.doesNotMatch(ask("出题考我","text").prompt,/zhishi-ui/);
+  const tight=ask("给我出题","demo","a".repeat(149000));
+  assert(!tight.tooLarge);
+  assert(Buffer.byteLength(tight.prompt)<=150000);
+  assert.doesNotMatch(tight.prompt,/ZHISHI_KNOWLEDGE_|先讲清结论/);
+});
+
+test("冒泡、直接插入和一二次函数绘图采用短提示，其他题按原格式",()=>{
+  for(const [q,kind] of [["演示冒泡排序","sorting"],["直接插入排序怎么做","sorting"],
+    ["画出 y=2x+1 的图像","function-plot"],["演示二次函数的切线","function-plot"],["Plot a quadratic.","function-plot"]]){
+    const plan=buildPrompt([],q,"");
+    assert(plan.prompt.includes('"kind":"'+kind+'"'));
+    assert.match(plan.prompt,/~~~zhishi-ui/);
+    assert.doesNotMatch(plan.prompt,/zhishi-app/);
+    assert.ok(plan.knowledgeMarker);
+    assert.doesNotMatch(buildPrompt([],q,"",true,undefined,undefined,{mode:"text"}).prompt,/zhishi-ui/);
+  }
+  for(const q of ["快速排序演示","解二次函数零点","将插入排序整理成笔记"])
+    assert.doesNotMatch(buildPrompt([],q,"").prompt,/"kind":"(?:sorting|function-plot)"/);
+});
+
+test("交互题卡、函数图和排序只在问答结束后挂载，流式阶段只显示前文",()=>{
+  for(const kind of ["quiz","function-plot","sorting"]){
+    for(const lang of ["zhishi-ui","json",""]){
+      const block="说明\n~~~"+lang+'\n{"zhishi":1,"kind" : "'+kind+'","title":"示例"}\n~~~';
+      for(const tail of ["","\n追加正文"])
+        assert.deepEqual(previewText(block+tail),{text:"说明",diagram:true});
+    }
+  }
+});
+
 test("只讲解省去演示指令，强制演示与原有整理和计划提示互不干扰",()=>{
   const mode=(q,mode)=>buildPrompt([],q,"",true,undefined,undefined,{mode}).prompt;
   assert.doesNotMatch(mode("解释","text"),/~~~zhishi/);

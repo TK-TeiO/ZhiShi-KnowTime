@@ -324,7 +324,7 @@ function body(a: unknown) {
   );
   return text;
 }
-function image(s: unknown) {
+export function image(s: unknown) {
   if (s === undefined) return;
   check(
     typeof s === "string" &&

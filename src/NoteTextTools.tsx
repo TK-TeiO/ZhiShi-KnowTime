@@ -9,6 +9,7 @@ import "./noteTextTools.css";
 import {imeKey} from "./noteKeys";
 
 type Props = {
+  checkSelection?:(quote:string)=>void;
   shell:RefObject<HTMLDivElement|null>;
   text:string; layout?:Layout; pages:StudyPage[]; put:DirectEdit["put"];
 };
@@ -102,7 +103,7 @@ function between(a:Range,b:Range){
   return range;
 }
 
-export function NoteTextTools({shell,text,layout,pages,put}:Props){
+export function NoteTextTools({shell,text,layout,pages,put,checkSelection}:Props){
   const [selection,select]=useState<SelectionInfo>();
   const [url,link]=useState<string>();
   const [error,warn]=useState("");
@@ -314,6 +315,11 @@ export function NoteTextTools({shell,text,layout,pages,put}:Props){
         <button title={picks.length===1?"编辑链接 Ctrl+K":"请选中一段连续文字"} aria-label="编辑链接" disabled={picks.length!==1} aria-pressed={!!address} onClick={editLink}><Link2/></button>
         <button title="项目列表" aria-label="项目列表" disabled={!listable} aria-pressed={all("ul")} onClick={()=>format("bullets")}><List/></button>
         <button title="编号列表" aria-label="编号列表" disabled={!listable} aria-pressed={all("ol")} onClick={()=>format("numbers")}><ListOrdered/></button>
+        {checkSelection && selected.trim() && <button type="button" onClick={()=>{
+          closeBar();
+          window.getSelection()?.removeAllRanges();
+          checkSelection(selected.trim());
+        }}>查其他笔记</button>}
       </>:<form onSubmit={e=>{
         e.preventDefault();
         const target=webAddress(url);

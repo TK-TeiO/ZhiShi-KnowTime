@@ -29,8 +29,8 @@ export function previewText(text: string, marker?: string) {
     );
     const after = text.slice(start.index + start[0].length);
     const end = closing.exec(after);
-    // Show interactive page conditions only after the final reply has been checked against the question.
-    if (!end || after.slice(0, end.index).includes('"page-replacement"')) {
+    // Mount stateful exercises only once, after the final answer is validated.
+    if (!end || /"kind"\s*:\s*"(?:page-replacement|quiz|sorting|function-plot)"/.test(after.slice(0, end.index))) {
       return { text: text.slice(0, start.index).trimEnd(), diagram: true };
     }
     // A completed closing fence is not the start of a new partial marker.

@@ -88,6 +88,9 @@
 .teach-preview {display:flex;flex-direction:column;gap:13px}
 .teach-card {background:var(--soft)}
 .teach-card p {font-size:15px;margin:6px 0}
+.teach-card details {margin:8px 0}
+.teach-card details p {max-height:26vh;overflow:auto}
+.teach-preview select {width:100%;min-width:0}
 .teach-pair {grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
 .teach-head {padding:12px 24px;background:var(--soft);max-height:25%;overflow:auto;flex:none}
 .teach-head p {font-weight:600}

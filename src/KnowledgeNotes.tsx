@@ -44,6 +44,7 @@ const PreviewTags=memo(ListPreview);
 type Props = {
   due:number;
   recall:(id:string,create:boolean)=>void;
+  teach:(id:string)=>void;
   shelf:Shelf;
   changeShelf:(action:ShelfAction,id:string)=>void;
   organizeNotes:(changes:NoteChange[])=>Promise<boolean>;
@@ -72,7 +73,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
-  due,recall,
+  due,recall,teach,
   shelf,changeShelf,organizeNotes,
   maps, onMap,
   filingService,
@@ -225,6 +226,13 @@ export function KnowledgeNotes({
   async function practice(create:boolean){
     if(unsaved.current&&leave.current&&!await leave.current())return;
     recall(active,create);
+  }
+  async function teachNote(){
+    if(unsaved.current&&(!leave.current||!await leave.current("browse"))){
+      inform("本次编辑还未保存","请先补全并保存笔记，再选择要讲的段落。");
+      return;
+    }
+    if(active&&!mapping)teach(active);
   }
   async function switchTo(entry: Entry) {
     if (!mapping && entry.id === active && reader.query === needle) {
@@ -462,6 +470,9 @@ export function KnowledgeNotes({
             </div>
           )}
         </div>
+        {active&&!mapping&&<button className="nb-start" aria-label="讲给伙伴" onClick={()=>void teachNote()}>
+          <NotebookPen/>讲给伙伴<span>选本篇一段</span>
+        </button>}
         <div className="mr-launch">
           <button onClick={()=>void practice(true)} title="扫描以前的笔记，提取知识点和错题"><Sparkles/>AI 制卡</button>
           <button aria-label="记忆卡复习" title="到期复习与全部卡片" onClick={()=>void practice(false)}>

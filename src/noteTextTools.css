@@ -84,3 +84,17 @@
 ::highlight(np-selection) {background-color: #78b1ed70}
 ::highlight(np-hit) {background-color: #facc677a}
 ::highlight(np-current) {background-color: #ffb44a; color: #231708}
+.np-evidence blockquote {
+  margin: 14px 20px 6px;
+  padding: 10px 14px;
+  background: var(--soft);
+  border-left: 3px solid var(--green);
+  max-height: 20vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.np-evidence .zb-results { overflow-wrap: anywhere; }
+.np-evidence .zb-results > small { margin-bottom: 12px; }
+.np-evidence .zb-results p { margin-left: 0; }
+.np-evidence .zb-reason, .np-evidence .zb-results article button { color: var(--green); }

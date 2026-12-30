@@ -41,6 +41,8 @@ import { roundPreview, roundOutline } from "./chatReading";
 import { exportNotebookFile } from "./NoteFiles";
 import { LiveText, QuestionText, NoteEditing, type DirectEdit } from "./LiveText";
 import { NoteTextTools } from "./NoteTextTools";
+import { matchesScope, retrieve, lookup, pageName, type Locator } from "./knowledgeBase";
+import { SourcePage, useDialog } from "./KnowledgeBaseView";
 import { cleanPaste } from "./replaceRun";
 import { NoteFlow, QuestionPair } from "./NoteFlow";
 import { packLayout, type Layout } from "./noteLayout";
@@ -297,6 +299,9 @@ function ReaderView({
     (!searchText||!!doc.board?.cards.some(c=>c.text.replace(/\s+/g," ").toLowerCase().includes(searchText.toLowerCase()))) &&
     (!note.id && !imported || !!doc.board || !!doc.localOnly) && index < 0);
   const onBoard = canvas && !panel;
+  const [quote, checkSelection] = useState("");
+  const canCheck = !!visit.id && library.books.has(note.id) && matchesScope(note, {}) &&
+    !doc.localOnly && !doc.pages.some(p => p.excerpt);
   const [editing, edit] = useState(!!inline && !note.id && !imported && !canvas);
   const { demos, marked, extra: pageDemos } = useMemo(
     () => demoIndex(text, doc.pages, doc.demoProgress),
@@ -712,6 +717,7 @@ function ReaderView({
         {!auto && changed && <small>未保存</small>}
         <span className="spacer" />
         {inline&&!editing&&!panel&&<NoteTextTools key={String(onBoard)+index}
+          checkSelection={canCheck ? checkSelection : undefined}
           shell={shell} text={text} layout={doc.layout} pages={doc.pages} put={direct.put}/>}
         {inline && <button className="fb-toggle" aria-label={onBoard?"切换到文档":"切换到画布"}
           title={onBoard?"阅读和编辑原文":"在画布上移动原文、书写便签和连线"}
@@ -1238,7 +1244,11 @@ function ReaderView({
       </div>
     </div></DemoNotebook.Provider></NoteEditing.Provider></EditHistory.Provider>
   );
-  if (inline) return <div className="ks-reader kn-reader">{content}</div>;
+  if (inline) return <>
+    <div className="ks-reader kn-reader">{content}</div>
+    {canCheck && quote && <CrossNoteEvidence quote={quote} currentId={note.id}
+      library={library} close={() => checkSelection("")} />}
+  </>;
   return (
     <dialog
       className="ks-reader"
@@ -1255,4 +1265,39 @@ function ReaderView({
       {content}
     </dialog>
   );
+}
+
+function CrossNoteEvidence({ quote, currentId, library, close }: {
+  quote: string; currentId: string; library: StudyLibrary; close: () => void;
+}) {
+  const dialog = useDialog();
+  const [source, open] = useState<Locator>();
+  const notes = useMemo(() => [...library.books.values()], [library]);
+  const rows = useMemo(() => retrieve(notes, quote, {}, "hybrid", { currentId }), [notes, quote, currentId]);
+  const active = source && rows.some(p => p.ref === source) && lookup(notes, source);
+  return <>
+    <dialog ref={dialog} className="zb-dialog np-evidence" aria-label="查其他笔记"
+      data-search-ignore onCancel={e => { e.preventDefault(); close(); }}>
+      <header>
+        <BookOpen/><strong>查其他笔记</strong>
+        <button className="zb-close" onClick={close}><ArrowLeft/>返回阅读</button>
+      </header>
+      <blockquote>{quote}</blockquote>
+      <div className="zb-results">
+        <small>仅在本机查找，排除当前篇和摘录笔记。{quote.length > 320 && "按所选内容的前 320 个字符检索。"}</small>
+        {!rows.length && <div className="zb-blank" role="status">
+          <strong>其他笔记中未找到直接依据</strong>
+          <span>试试选中一个完整术语或公式。</span>
+        </div>}
+        {rows.map(p => <article key={p.ref.noteId}>
+          <strong>{p.title}</strong>
+          <small>{pageName(p.ref.page)} · {p.part}</small>
+          <small className="zb-reason">{p.match === "related" ? "关联命中" : "关键词命中"} · {p.reason}</small>
+          <p>{p.text}</p>
+          <div><button onClick={() => open(p.ref)}>查看原文</button></div>
+        </article>)}
+      </div>
+    </dialog>
+    {active && <SourcePage result={active} close={() => open(undefined)} back="返回查证"/>}
+  </>;
 }

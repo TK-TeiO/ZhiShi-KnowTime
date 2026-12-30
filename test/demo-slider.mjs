@@ -102,7 +102,12 @@ async function moveSlider(session,iframe,part,drag){
   const from=drag?current:part;
   await send("mouseMoved",from,0);
   await send("mousePressed",from,1);
-  if(drag)for(let i=1;i<=5;i++)await send("mouseMoved",from+(part-from)*i/5,1);
+  // Give WebView2 a frame per pointer sample. Back-to-back CDP moves can
+  // be coalesced before the range receives its final drag position.
+  if(drag)for(let i=1;i<=5;i++){
+    await send("mouseMoved",from+(part-from)*i/5,1);
+    await delay(17);
+  }
   await send("mouseReleased",part,0);
 }
 
@@ -176,7 +181,10 @@ export async function checkSlider(exe){
         await move(.23,true);await at(5);
         if(mode==="78%")await shot("拖到约23%");
         await move(.5,true);
-        await frame.locator("#progress").filter({hasText:/^1[01] \/ 21 次比较$/}).waitFor();
+        await frame.locator("#progress").filter({hasText:/^1[01] \/ 21 次比较$/}).waitFor().catch(async err=>{
+          console.error("中点拖动后",section,mode,await seek.inputValue(),await frame.locator("#progress").textContent());
+          throw err;
+        });
         await at(Number(await seek.inputValue()));
         await move(1,true);await at(21);
         if(mode==="78%")await shot("终点");

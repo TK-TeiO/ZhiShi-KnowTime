@@ -1,5 +1,6 @@
 import { readProgram, type Program } from "./programFormat.ts";
 import { readPages, type PageSpec } from "./pageReplacement.ts";
+import { readTeaching, type Teaching } from "./teachingDemos.ts";
 
 type Step = {
   label: string;
@@ -93,6 +94,7 @@ export type Handshake = {
   server: number;
 };
 export type Diagram =
+  | Teaching
   | PageSpec
   | Program
   | { kind: "steps"; sequence: Sequence; title: string }
@@ -125,6 +127,10 @@ export function readDiagram(lang: string, raw: string): Diagram | undefined {
     if (data?.zhishi !== 1 || !label(data.title, 120)) return;
     const { kind, title, unit } = data;
     switch (kind) {
+      case "quiz":
+      case "sorting":
+      case "function-plot":
+        return readTeaching(data, title);
       case "steps":
         return steps(sequenceFrom(raw));
       case "tcp": {

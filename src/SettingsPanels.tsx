@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { checkBackupSize, previewBackup, restoreCopy } from "./libraryBackup";
 import {
   Database,
   Download,
@@ -194,6 +195,8 @@ export function StorageSettings({
   ready: () => Promise<number>;
 }) {
   const [path, setPath] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<(ReturnType<typeof previewBackup> & {name:string; size:number})>();
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -209,6 +212,46 @@ export function StorageSettings({
       setError("");
     } catch (e) {
       setError(String(e));
+    }
+  }
+  async function inspect(file?: File) {
+    if (!file || loading) return;
+    setLoading(true);
+    setPreview(undefined);
+    setNotice("");
+    setError("");
+    try {
+      checkBackupSize(file.size);
+      const raw = new TextDecoder("utf-8", {fatal:true}).decode(await file.arrayBuffer());
+      setPreview({...previewBackup(raw), name:file.name, size:file.size});
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function restore() {
+    if (!preview || loading) return;
+    setLoading(true);
+    setError("");
+    setNotice("");
+    try {
+      const program = await restoreCopy(preview.body,
+        () => call<string | null>("choose_storage"),
+        directory => ask({
+          title:"创建独立恢复副本？", subject:preview.name, icon:FolderInput, action:"创建副本",
+          detail:directory + "\\知时恢复副本",
+          message:"将在这里新建文件夹，写入学习库和知时程序。已有同名文件夹时会停止。不会切换或覆盖当前库。请只恢复自己信任的备份。",
+        }),
+        (directory,body) => call<string>("restore_library_backup",{directory,body}));
+      if (program) {
+        setPreview(undefined);
+        setNotice("副本已校验，当前库未切换。请单独打开 " + program);
+      }
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
     }
   }
   async function move() {
@@ -257,7 +300,7 @@ export function StorageSettings({
         </button>
       </header>
       <small>
-        备份包含问答原文、笔记、标签和题图，可能有个人信息，请妥善保管。独立保存的 AI 记忆不会随备份导出。
+        明文备份包含当前学习记录、问答原文、笔记和题图，请妥善保管。不会导出服务配置、独立记忆、个人特征和同步授权。正在计时的任务不会续跑。
       </small>
       {native ? (
         <>
@@ -283,6 +326,23 @@ export function StorageSettings({
               {loading ? "处理中…" : "更改位置"}
             </button>
           </div>
+          <input hidden type="file" aria-label="选择 JSON 备份" accept=".json,application/json" ref={fileInput}
+            onChange={e=>{void inspect(e.currentTarget.files?.[0]);e.currentTarget.value="";}} />
+          <div className="row">
+            <button className="secondary" disabled={loading} onClick={()=>fileInput.current?.click()}>
+              <FolderOpen />选择 JSON 备份
+            </button>
+            <small>支持 v1，最大 128 MiB。只创建独立副本。</small>
+          </div>
+          {preview && <div className="storagePath" data-backup-preview>
+            <code>{preview.name} · v1 · {preview.size.toLocaleString()} 字节 · {new Date(preview.createdAt).toLocaleString()}</code>
+            <p>{preview.summary}</p>
+            <small>选择存放副本的本地文件夹，确认后创建“知时恢复副本”。</small>
+            <div className="row">
+              <button className="primary" disabled={loading} onClick={restore}>恢复为独立副本</button>
+              <button className="secondary" disabled={loading} onClick={()=>{setPreview(undefined);setError("");}}>取消</button>
+            </div>
+          </div>}
           <Feedback notice={notice} error={error} />
           <small>
             更改位置会复制计划、计时、手记和问答，不会覆盖同名库。密钥和程序缓存仍留在原目录。

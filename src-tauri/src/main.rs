@@ -673,6 +673,7 @@ fn main() {
             storage::storage_info,
             storage::open_storage,
             storage::choose_storage,
+            storage::restore_library_backup,
             storage::change_storage
         ])
         .setup(move |app| {

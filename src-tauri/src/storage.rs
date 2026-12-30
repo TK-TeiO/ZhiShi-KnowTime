@@ -290,11 +290,150 @@ pub fn change_storage(directory: String, revision: i64) -> R<String> {
     migrate(&data_dir().map_err(err)?, &directory, revision)
 }
 
+const COPY_DIR: &str = "知时恢复副本";
+const MAX_BACKUP: usize = 128 * 1024 * 1024;
+
+// The webview projects every nested field. Independently restrict routing/configuration
+// at the IPC boundary, including per-thread settings, before creating anything.
+fn validate_backup(body: &str) -> R<()> {
+    use serde_json::Value;
+    fn no_settings(value: &Value, dictionary: bool) -> bool {
+        match value {
+            Value::Array(items) => items.iter().all(|v| no_settings(v, false)),
+            Value::Object(map) => map.iter().all(|(k, v)| {
+                // Section names and asset IDs are arbitrary user content.
+                if dictionary { return no_settings(v, false); }
+                !matches!(k.as_str(),
+                    "provider" | "model" | "apiModel" | "endpoint" | "apiKey" | "token" |
+                    "chatCodex" | "petService" | "petCodex" | "aiRoutes" | "liveChoices" |
+                    "librarySync" | "github" | "traits" | "memory" | "serviceLabel"
+                ) && no_settings(v, matches!(k.as_str(), "sectionMaps" | "assets" | "moved" | "otherMoved"))
+            }),
+            _ => true,
+        }
+    }
+    let invalid = || "学习备份格式无效或包含配置。".to_owned();
+    if body.len() > MAX_BACKUP {
+        return Err("备份超过 128 MiB。".into());
+    }
+    let data: Value = serde_json::from_str(body).map_err(|_| invalid())?;
+    let root = data.as_object().ok_or_else(invalid)?;
+    for (k, v) in root {
+        let allowed = match k.as_str() {
+            "book" | "task" => v.is_string(),
+            "active" => v.is_null(),
+            "sectionMaps" | "noteShelf" | "chat" => v.is_object(),
+            "items" | "logs" | "notes" | "schedule" | "weekTemplates" | "filingRules"
+            | "reviewCards" | "reviewScans" | "growth" => v.is_array(),
+            _ => false,
+        };
+        if !allowed { return Err(invalid()); }
+    }
+    let chat = data["chat"].as_object().ok_or_else(invalid)?;
+    if !no_settings(&data, false)
+        || !["items","logs","notes","book","task","active"].iter().all(|k| root.contains_key(*k))
+        || !data["items"].as_array().is_some_and(|a| a.iter().any(|v| v["id"] == "base" && v["parent"] == ""))
+        || !chat.keys().all(|k| matches!(k.as_str(), "threads" | "folders" | "selected"))
+        || !data["chat"]["folders"].is_array() || !data["chat"]["selected"].is_string()
+    {
+        return Err(invalid());
+    }
+    for thread in data["chat"]["threads"].as_array().ok_or_else(invalid)? {
+        if !thread.as_object().ok_or_else(invalid)?.keys().all(|k| matches!(
+            k.as_str(), "id" | "title" | "updated" | "messages" | "folder" | "pinned" | "archived" | "bookmarks"
+        )) || !thread["messages"].is_array() { return Err(invalid()); }
+    }
+    Ok(())
+}
+
+fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
+    validate_backup(body)?;
+    if !parent.is_absolute() || !parent.is_dir() {
+        return Err("请选择已有的本地文件夹。".into());
+    }
+    let root = parent.join(COPY_DIR);
+    // Reserve the entire namespace, including storage.path, logs and WebView.
+    fs::create_dir(&root).map_err(|e| match e.kind() {
+        ErrorKind::AlreadyExists => "已有“知时恢复副本”，请另选文件夹。".to_owned(),
+        _ => err(e),
+    })?;
+    let dir = root.join("知时数据");
+    fs::create_dir(&dir).map_err(err)?;
+    check_unused(&dir, DB)?;
+    let tmp = NamedTempFile::new_in(&dir).map_err(err)?.into_temp_path();
+    let db = existing(&tmp)?;
+    db.execute_batch("CREATE TABLE journal(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,body TEXT NOT NULL); PRAGMA user_version=2;").map_err(err)?;
+    db.execute("INSERT INTO journal VALUES(1,1,?1)", [body]).map_err(err)?;
+    db.close().map_err(|(_, e)| err(e))?;
+    {
+        let reopened = Connection::open_with_flags(&tmp, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
+        verify(&reopened, 1)?;
+        let same: bool = reopened.query_row("SELECT body=?1 FROM journal WHERE id=1", [body], |r| r.get(0)).map_err(err)?;
+        if !same { return Err("恢复副本内容校验失败。".into()); }
+    }
+    // Publish the program last. Never copy the original user data directory.
+    let mut program = NamedTempFile::new_in(&root).map_err(err)?;
+    let mut source = File::open(exe).map_err(err)?;
+    let size = source.metadata().map_err(err)?.len();
+    if size == 0 || std::io::copy(&mut source, &mut program).map_err(err)? != size {
+        return Err("复制知时程序失败。".into());
+    }
+    program.as_file().sync_all().map_err(err)?;
+    check_unused(&dir, DB)?;
+    tmp.persist_noclobber(dir.join(DB)).map_err(err)?;
+    let path = root.join("知时.exe");
+    program.persist_noclobber(&path).map_err(err)?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub async fn restore_library_backup(directory: String, body: String) -> R<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        independent_copy(Path::new(&directory), &body, &std::env::current_exe().map_err(err)?)
+    }).await.map_err(err)?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::save_to;
     use serde_json::json;
+
+    #[test]
+    fn independent_backup_never_replaces_an_existing_library() {
+        let tmp = tempfile::tempdir().unwrap();
+        let parent = tmp.path();
+        let exe = parent.join("知时.exe");
+        fs::write(&exe, "fake binary").unwrap();
+        let original = parent.join("知时数据");
+        fs::create_dir(&original).unwrap();
+        for file in [DB, LOCATION, "private"] { fs::write(original.join(file), "untouched").unwrap(); }
+        let mut data = json!({"items":[{"id":"base","parent":""}],"book":"base","task":"base",
+            "active":null,"logs":[],"notes":[],"chat":{"threads":[],"folders":[],"selected":""}});
+        data["endpoint"] = json!("forbidden");
+        assert!(independent_copy(parent, &data.to_string(), &exe).is_err());
+        data.as_object_mut().unwrap().remove("endpoint");
+        data["chat"]["threads"] = json!([{"messages":[],"provider":"forbidden"}]);
+        assert!(independent_copy(parent, &data.to_string(), &exe).is_err());
+        data["chat"]["threads"] = json!([]);
+        data["notes"] = json!([{"document":{"pages":[{"endpoint":"forbidden"}]}}]);
+        assert!(independent_copy(parent, &data.to_string(), &exe).is_err());
+        data["notes"] = json!([]);
+        assert!(!parent.join(COPY_DIR).exists());
+        let body = data.to_string();
+        let copy = independent_copy(parent, &body, &exe).unwrap();
+        assert_eq!(fs::read_to_string(copy).unwrap(), "fake binary");
+        let dir = parent.join(COPY_DIR).join("知时数据");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert!(independent_copy(parent, &body, &exe).is_err());
+        let db = existing(&dir.join(DB)).unwrap();
+        verify(&db, 1).unwrap();
+        assert_eq!(db.query_row("PRAGMA user_version", [], |r| r.get::<_,i64>(0)).unwrap(), 2);
+        assert_eq!(db.query_row("SELECT body FROM journal WHERE id=1", [], |r| r.get::<_,String>(0)).unwrap(), body);
+        for file in [DB, LOCATION, "private"] {
+            assert_eq!(fs::read_to_string(original.join(file)).unwrap(), "untouched");
+        }
+    }
 
     #[test]
     fn coach_access_is_initialized_only_for_a_new_library() {

@@ -4,6 +4,7 @@ import { normalizeTags } from "./answerKnowledge";
 import { Dictation } from "./Dictation";
 import { localOnly } from "./excerpts";
 import {
+  defaultSources,
   lookup,
   maxSources,
   onlyNotes,
@@ -38,6 +39,7 @@ export function AskLibrary({
   const [scopeKey, scopeTo] = useState("{}");
   const scope = useMemo<Scope>(() => JSON.parse(scopeKey), [scopeKey]);
   const [search, searchFor] = useState("");
+  const [mode, setMode] = useState<"hybrid" | "keyword">("hybrid");
   const query = search.trim() || draft.q.trim();
   const [strictOverride, limit] = useState<boolean>();
   const strict = strictOverride ?? onlyNotes(draft.q);
@@ -58,8 +60,8 @@ export function AskLibrary({
     return { entries, paths: [...paths].sort(), tags };
   }, [notes]);
   const matches = useMemo(
-    () => !query && scopeKey === "{}" ? [] : retrieve(available.entries, query, scope),
-    [available, query, scope, scopeKey],
+    () => !query && scopeKey === "{}" ? [] : retrieve(available.entries, query, scope, mode),
+    [available, query, scope, scopeKey, mode],
   );
   const anchor = typeof view === "object" ? view : undefined;
   const page = useMemo(
@@ -68,22 +70,22 @@ export function AskLibrary({
   );
 
   // 在下一次绘制前移除失效勾选，防止清空检索词后旧选择再次出现。
-  const [prior, setPrior] = useState({ query, scope, matches });
+  const [prior, setPrior] = useState({ query, scope, matches, mode, available });
   if (prior.matches !== matches) {
-    setPrior({ query, scope, matches });
+    setPrior({ query, scope, matches, mode, available });
     const changed = prior.query !== query || prior.scope !== scope;
-    if (manual) {
+    if (manual && (changed || prior.mode === mode || prior.available !== available)) {
       const extras = changed ? undefined :
         (p: Passage) => pageMaterials(available.entries, scope, matches, p);
       setManual(prior.scope !== scope ? [] : retainSelection(manual, matches, extras));
     }
-    if (changed || (anchor && !page.length)) {
+    if (changed || prior.mode !== mode || (anchor && !page.length)) {
       setView("matches");
       expand(10);
       report("");
     }
   }
-  const defaults = matches.slice(0, 5);
+  const defaults = defaultSources(matches);
   const chosen = manual ?? defaults;
   const numbers = new Map(chosen.map((p, i) => [keyOf(p), i + 1]));
   const hits = new Set(matches.map(keyOf));
@@ -100,13 +102,13 @@ export function AskLibrary({
   }
   useLayoutEffect(() => {
     scroll.current = 0;
-  }, [query, scope]);
+  }, [query, scope, mode]);
   useLayoutEffect(() => {
     const list = results.current!;
     list.scrollTop = view === "matches" ? scroll.current : 0;
     if (anchor)
       list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "center" });
-  }, [view, anchor, query, scope]);
+  }, [view, anchor, query, scope, mode]);
 
   function pick(next: Passage[]) {
     report("");
@@ -194,11 +196,23 @@ export function AskLibrary({
               />
             </label>
           </div>
+          <div className="zb-search-mode">
+            {(["hybrid", "keyword"] as const).map(option => (
+              <button key={option} aria-pressed={mode === option} onClick={() => {
+                if (mode === option) return;
+                pick(chosen);
+                setMode(option);
+              }}>
+                {option === "hybrid" ? "关键词 + 关联" : "只按关键词"}
+              </button>
+            ))}
+            <span>{mode === "hybrid" ? "本机按概念和库内别名补充，关联项需手选。" : "切换模式保留已选材料。"}</span>
+          </div>
         </div>
         <div className="zb-tally">
           <strong>{anchor ? "同页补选" : view === "selected" ? "已选材料" : "发送预览"}</strong>
           <span aria-live="polite">已选 {chosen.length} / {maxSources} 段</span>
-          {matches.length > 0 && (
+          {(matches.length > 0 || chosen.length > 0) && (
             <div className="zb-controls">
               {view !== "matches" && (
                 <button onClick={() => navigate("matches")}>返回匹配</button>
@@ -212,9 +226,9 @@ export function AskLibrary({
                   只看已选
                 </button>
               )}
-              {!anchor && (
+              {!anchor && (chosen.length > 0 || defaults.length > 0) && (
                 <button onClick={() => pick(chosen.length ? [] : defaults)}>
-                  {chosen.length ? "全不选" : "选择前 " + defaults.length + " 条"}
+                  {chosen.length ? "全不选" : "选择前 " + defaults.length + (matches.some(p => p.match === "related") ? " 条关键词结果" : " 条")}
                 </button>
               )}
             </div>
@@ -246,7 +260,7 @@ export function AskLibrary({
               <button onClick={() => navigate("matches")}>返回匹配列表勾选</button>
             </div>
           )}
-          {view === "matches" && matches.length === 0 && (
+          {view === "matches" && visible.length === 0 && (
             <div className="zb-blank">
               <BookOpen />
               <strong>
@@ -272,6 +286,7 @@ export function AskLibrary({
             return (
               <article
                 key={key}
+                data-match={p.match}
                 className={number ? "zb-on" : ""}
                 aria-current={current || undefined}
                 data-question={p.ref.block === "@question" || undefined}
@@ -297,12 +312,15 @@ export function AskLibrary({
                       {current && <em>从这里进入</em>}
                       {!!number && !hits.has(key) && view !== "selected" && <em>补选</em>}
                     </small>
+                    {p.reason && <small className="zb-reason">
+                      {p.match === "related" ? "关联命中" : "关键词命中"} · {p.reason}
+                    </small>}
                   </span>
                 </label>
                 <p>{p.text}</p>
                 <div className="zb-actions">
                   <button onClick={() => open(p.ref)}>查看原文</button>
-                  {!anchor && <button onClick={() => navigate(p)}>同页补选</button>}
+                  {!anchor && matches.some(m => samePage(m, p)) && <button onClick={() => navigate(p)}>同页补选</button>}
                   <button onClick={() => exclude(p, false)}>排除此页</button>
                   <button onClick={() => exclude(p, true)}>排除整篇</button>
                 </div>

@@ -1,12 +1,14 @@
 import {bookOf, date, type Data, type Item, type Log} from "./model.ts";
 import {revisionOf} from "./noteLayout.ts";
 import type {Card} from "./recall.ts";
+import {lookup,matchesScope,passages,type Locator} from "./knowledgeBase.ts";
 import {fabrics,type Fabric,type Outfit} from "./petOutfit.ts";
 
 export type Lesson = {
   id:string; cardId:string; revision:string; task:string; day:string; lookId:string;
   source:"自己核对"|"AI 陪练"|"本机演算"; outcome:"待练习"|"借助提示"|"已讲清"|"独立变式";
-  summary:string; variant?:string;
+  summary:string; variant?:string; variantKey?:string;
+  passage?:Locator; retry?:boolean;
 };
 export type Award = {
   kind:"练习册"|"常来坐坐"|"章节书签"|"专题小教员"|"学士帽";
@@ -57,6 +59,36 @@ export function toggleWear(g:BookGrowth,key:string):BookGrowth {
 }
 export function cardRevision(c:Card) {
   return revisionOf(JSON.stringify([c.kind,c.question,c.answer,c.why]));
+}
+const textOnly=(p:{text:string})=>!/(?:data:image\/|zhishi-image\b|!\[[^\]]*\]\(|<img\b)/i.test(p.text);
+export function practicePassages(d:Data,id:string){
+  const note=d.notes.find(n=>n.id===id);
+  return note&&matchesScope(note,{note:id})?passages(note).filter(textOnly):[];
+}
+export function practicePassage(d:Data,ref:Locator){
+  const note=d.notes.find(n=>n.id===ref.noteId);
+  if(!note||!matchesScope(note,{note:ref.noteId}))return;
+  const found=lookup([note],ref);
+  return !found.state&&found.passage&&textOnly(found.passage)?found.passage:undefined;
+}
+export function lessonKey(l:Pick<Lesson,"cardId"|"revision"|"passage">){
+  const p=l.passage;
+  return JSON.stringify(p?["note",p.noteId,p.page,p.block,p.version]:["card",l.cardId,l.revision]);
+}
+export function currentLesson(d:Data,l:Lesson){
+  if(l.passage)return !l.cardId&&l.revision===l.passage.version&&!!practicePassage(d,l.passage);
+  return !!d.reviewCards?.some(c=>c.id===l.cardId&&cardRevision(c)===l.revision);
+}
+// Lessons are newest first. Only a later independent success can close a personal request.
+export function practicePoints(g:BookGrowth){
+  const result=new Map<string,{marked:Lesson;success?:Lesson}>();
+  const successes=new Map<string,Lesson>();
+  for(const l of g.lessons){
+    const key=lessonKey(l);
+    if(l.retry===true&&!result.has(key))result.set(key,{marked:l,success:successes.get(key)});
+    if(l.outcome==="独立变式"&&(l.variant||l.variantKey))successes.set(key,l);
+  }
+  return [...result.values()].sort((a,b)=>Number(!!a.success)-Number(!!b.success));
 }
 export const dayThreshold=10*60000;
 function owners(items:Item[]) {
@@ -136,7 +168,9 @@ export function reconcile(d:Data,day:string) {
     if(total>=dayThreshold)g=grant(g,{...who,key:"start",kind:"练习册",basis:"本书累计专注满 10 分钟"});
     if(regular>=3)g=grant(g,{...who,key:"regular",kind:"常来坐坐",basis:"有 3 天各学满 10 分钟"});
     if(done && done===tasks.length)g=grant(g,{...who,key:"chapter",kind:"章节书签",basis:"当时的 "+done+" 项末级任务全部完成"});
-    if(g.lessons.some(l=>!cards.has(l.cardId)))g={...g,lessons:g.lessons.filter(l=>cards.has(l.cardId))};
+    const keep=(l:Lesson)=>l.passage?
+      d.notes.some(n=>n.id===l.passage!.noteId&&n.kind==="知识笔记"):cards.has(l.cardId);
+    if(g.lessons.some(l=>!keep(l)))g={...g,lessons:g.lessons.filter(keep)};
     if(g.lookId||g.goal||g.awards.length||g.lessons.length)result.push(g);
   }
   return result;
@@ -147,12 +181,15 @@ export function graduate(g:BookGrowth,lookId:string,day:string){
   return grant(g,{kind:"学士帽",key:"goal/"+goal,day,lookId,basis:"本人确认完成「"+goal+"」"},true);
 }
 export function addLesson(g:BookGrowth,l:Lesson,c:Card) {
-  if(l.cardId!==c.id||cardRevision(c)!==l.revision||g.lessons.some(x=>x.id===l.id))return g;
+  if(g.lessons.some(x=>x.id===l.id))return g;
+  if(l.passage){
+    if(c.id||l.cardId||l.revision!==l.passage.version||revisionOf(c.question)!==l.revision)return g;
+  }else if(l.cardId!==c.id||cardRevision(c)!==l.revision)return g;
   return {...g,lessons:[l,...g.lessons]};
 }
 export function teacherEvidence(g:BookGrowth,c:Card){
   const rev=cardRevision(c);
-  const lessons=g.lessons.filter(l=>l.cardId===c.id&&l.revision===rev);
+  const lessons=g.lessons.filter(l=>!l.passage&&l.cardId===c.id&&l.revision===rev);
   for(const variant of lessons){
     if(variant.outcome!=="独立变式"||!variant.variant)continue;
     const explained=lessons.find(l=>l.outcome==="已讲清"&&l.day<variant.day);

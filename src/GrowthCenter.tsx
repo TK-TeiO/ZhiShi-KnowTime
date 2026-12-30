@@ -5,14 +5,15 @@ import {brief,date,type Data} from "./model";
 import type {Card} from "./recall";
 import {ask} from "./PromptHost";
 import {cardRevision,graduate,growthOf,honorTeacher,lookOf,outfitOf,progress,replaceGrowth,studyingBook,toggleWear,wearing,
-  teacherEvidence,type BookGrowth} from "./growth";
+  currentLesson,practicePoints,teacherEvidence,type BookGrowth,type Lesson} from "./growth";
+import {pageName,type Locator} from "./knowledgeBase";
 import {fabrics,type Fabric,type Outfit} from "./petOutfit";
 import {Keepsake} from "./PetAttire";
 import {demoBook} from "./teaching";
 import {TeachPartner} from "./TeachPartner";
 import "./growth.css";
 
-export type GrowthEntry={bookId:string;card?:Card;seen?:boolean;review?:()=>void};
+export type GrowthEntry={bookId:string;card?:Card;noteId?:string;seen?:boolean;review?:()=>void};
 type Edit=(g:BookGrowth)=>BookGrowth;
 type Props={
   entry:GrowthEntry;d:Data;today:string;token:string;close:()=>void;cards:()=>void;
@@ -95,7 +96,9 @@ export function GrowthCenter(props:Props){
   const g=growthOf(d,id);
   const outfit=outfitOf(g), worn=wearing(g);
   const [goal,editGoal]=useState(g.goal??"");
-  const [active,teach]=useState(!!entry.card);
+  const [active,teach]=useState(!!entry.card||!!entry.noteId);
+  const [note,setNote]=useState<{id:string;ref?:Locator}|undefined>(entry.noteId?{id:entry.noteId}:undefined);
+  const [variation,setVariation]=useState(false);
   const [card,select]=useState(entry.card);
   const [pending,dirty]=useState(false);
   const [busy,wait]=useState(false);
@@ -121,11 +124,19 @@ export function GrowthCenter(props:Props){
     try{
       if(sample){example({...d,growth:replaceGrowth(d,apply(g))});return true}
       if(await props.save(id,apply))return true;
-      report("未能保存，请检查计划书、卡片和本机保存状态。");
+      report("未能保存，请检查计划书、练习材料和本机保存状态。");
       return false;
     }finally{saving.current=false;wait(false)}
   }
-  function practice(c?:Card){report("");select(c);teach(true)}
+  function practice(c?:Card,ref?:Locator,variant=false){
+    report("");select(c);setNote(ref?{id:ref.noteId,ref}:undefined);setVariation(variant);teach(true)
+  }
+  function label(l:Lesson){
+    const ref=l.passage;
+    return ref?(d.notes.find(n=>n.id===ref.noteId)?.document?.title||"笔记")+" · "+pageName(ref.page):
+      cards.find(c=>c.id===l.cardId)?.question||"原卡已删除";
+  }
+  const points=practicePoints(g).filter(p=>currentLesson(d,p.marked));
   async function leave(close=false){
     if(busy)return;
     if((pending||changed)&&!await ask({title:"放弃未保存的内容？",message:"本轮未保存的对话和修改会丢失。已经发送的文字无法撤回。",action:"放弃并返回",danger:true}))return;
@@ -146,8 +157,9 @@ export function GrowthCenter(props:Props){
     </header>
     {message&&<div role="alert" className="growth-warning">{message}</div>}
     {active?<TeachPartner d={d} bookId={id} chooseBook={choose} initial={card} fromCard={!!entry.card}
+      note={note} variation={variation}
       sample={!!sample} seen={!!entry.seen} token={props.token} save={write} dirty={dirty} busy={busy}
-      review={props.review} finish={()=>{dirty(false);if(entry.card)props.close();else {teach(false);editGoal(g.goal??"");report("已存入本书的练习册，原卡的复习日期未改变。")}}}/>
+      review={props.review} finish={()=>{dirty(false);if(entry.card)props.close();else {teach(false);editGoal(g.goal??"");report(note?"已存入本书的练习册，没有新增卡片。":"已存入本书的练习册，原卡的复习日期未改变。")}}}/>
     :<div className="growth-body">
       <section className="growth-hero">
         <div className="growth-portrait"><Portrait look={look} pose={timerPose(studyingBook(d)===id?d.active:null)} outfit={outfit}/></div>
@@ -170,7 +182,7 @@ export function GrowthCenter(props:Props){
       <section className="growth-challenge">
         <MessagesSquare/>
         <div><h3>教会你的合作伙伴</h3>
-          <small>{cards.length?"从一张复习卡开始，讲清思路，再让"+look.name+"试着做一遍。":"先试讲一道页面置换题，或从笔记创建复习卡。"}</small></div>
+          <small>{cards.length?"从一张复习卡开始，讲清思路，再让"+look.name+"试着做一遍。":"也可以打开知识笔记，点「讲给伙伴」，选一段文字直接练习。"}</small></div>
         {cards.length?<button className="primary" disabled={changed} onClick={()=>practice()}>检测学习成果<ArrowRight/></button>:
           <button className="primary" disabled={changed} onClick={props.cards}>去制卡</button>}
       </section>
@@ -213,13 +225,23 @@ export function GrowthCenter(props:Props){
             return c?<button className="growth-link" disabled={changed} onClick={()=>practice(c)}>{c.question.slice(0,35)} · 再练</button>:<small>原练习已移除</small>})()}</div>
         <button disabled={busy} aria-pressed={a.key===worn.cap||a.key===worn.badge} onClick={()=>void write(old=>toggleWear(old,a.key))}>{a.key===worn.cap||a.key===worn.badge?"取下":"佩戴"}</button>
       </div>)}
+      <div className="growth-section"><h3>薄弱点</h3><span>只看你勾选的「想再练」</span></div>
+      {!points.length&&<small>想回头再试的地方，可以在保存小结时标记。之后独立做对一道新变式，就会记为已突破。</small>}
+      {points.map(({marked:l,success})=><div className="growth-record" key={l.id}>
+        <strong>{success?"已突破":"想再练"} · {label(l).slice(0,65)}</strong>
+        <p>{l.day} · {l.source} · {l.summary}</p>
+        {success?<small>{success.day} · {success.source} · 你独立做对了新变式！{success.summary}</small>:
+          <button className="growth-link" disabled={changed||busy} onClick={()=>practice(cards.find(c=>c.id===l.cardId),l.passage,true)}>再练变式</button>}
+      </div>)}
       <div className="growth-section"><h3>讲题记录</h3><span>只留在本机</span></div>
       {!g.lessons.length&&<small>还没有讲题记录。只有你主动开始检测，伙伴才会提问。</small>}
       {g.lessons.map(l=>{
         const c=cards.find(c=>c.id===l.cardId);
-        return <details className="growth-record" key={l.id}><summary>{l.day} · {l.outcome} · {c?.question||"原卡已删除"}</summary>
+        return <details className="growth-record" key={l.id}><summary>{l.day} · {l.outcome} · {label(l)}</summary>
           <small>{companionFor(l.lookId).name} · {l.source} · {d.items.find(t=>t.id===l.task)?.name??"原任务已移除"}{c&&l.revision!==cardRevision(c)?" · 原卡已修改":""}</small>
           {l.variant&&<p>变式 · {l.variant}</p>}<p>{l.summary}</p>
+          {l.passage&&(currentLesson(d,l)?<button className="growth-link" disabled={changed} onClick={()=>practice(undefined,l.passage)}>用原段再练一次</button>:
+            <small>原段已更新或不可用，旧小结仅供回看。</small>)}
           {c&&<button className="growth-link" disabled={changed} onClick={()=>practice(c)}>用原卡再练一次</button>}
           <button disabled={busy} onClick={async()=>{if(await ask({title:"删除这次讲题小结？",message:"不会改变复习进度或收回已有纪念。",action:"删除小结",danger:true}))
             await write(old=>({...old,lessons:old.lessons.filter(x=>x.id!==l.id)}))}}>删除小结</button>
