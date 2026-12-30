@@ -147,7 +147,11 @@ export async function checkSlider(exe){
       }
       const move=(part,drag=false)=>moveSlider(session,iframe,part,drag);
       const shot=name=>card.screenshot({path:join(out,section+"-"+name+".png"),animations:"disabled"});
+      // The saved position may also occur in the middle of the replay. Wait
+      // for the last worker reply before comparing the controls to the text.
+      const restored=()=>card.locator(".program-progress").filter({hasText:/^已恢复/}).waitFor();
       await card.scrollIntoViewIfNeeded();
+      if(!chat)await restored();
       await at(chat?0:10);
       // Exercise the exact reported scale without changing the exported answer.
       await iframe.evaluate(el=>{
@@ -204,6 +208,7 @@ export async function checkSlider(exe){
       }else{
         await frame.locator("#next").click();await at(11);
         await button(card,"回到保存时").click();
+        await restored();
         await at(10);
       }
     }
