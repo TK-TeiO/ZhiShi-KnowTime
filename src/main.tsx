@@ -40,6 +40,8 @@ import {
 } from "lucide-react";
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
+import { TagExplorer } from "./TagExplorer";
+import type { TagHit } from "./tagIndex";
 import {RecallDialog} from "./RecallDialog";
 import {anchorLogs,changeLook,growthOf,lookOf,outfitOf,reconcile,replaceGrowth,studyingBook,type BookGrowth} from "./growth";
 import {GrowthCenter,PartnerChoice,type GrowthEntry} from "./GrowthCenter";
@@ -457,12 +459,33 @@ function App({ initial }: { initial: Data }) {
     book = find(d.book);
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
-  const [openedNote, setOpenedNote] = useState<Entry>();
+  const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number}>();
+  const [tagsOpen, setTagsOpen] = useState(false);
+  function openTags(){setTagsOpen(true)}
+  async function visitTag(item:TagHit,notePage?:number){
+    if(item.kind==="chat"){
+      go(1,()=>{
+        chats.open(item.threadId);
+        locate({threadId:item.threadId,messageIndex:item.messageIndex});
+        basket.show(false);
+        setTagsOpen(false);
+      });
+      return;
+    }
+    if(unsavedNote.current && !(await (noteLeave.current?.() ?? confirmDiscardNote())))return;
+    const entry=ref.current.notes.find(n=>n.id===item.noteId&&n.kind==="知识笔记");
+    if(!entry)return inform("笔记已移除","请重新选择材料。");
+    go(notesPage,()=>{
+      setClipVisit("");
+      setOpenedNote({entry,page:notePage!==undefined&&entry.document?.pages[notePage]?notePage:undefined});
+      setTagsOpen(false);
+    });
+  }
   useOpenNoteFiles(today, async (n) => {
     if (unsavedNote.current && !(await (noteLeave.current?.() ?? confirmDiscardNote()))) return false;
     go(notesPage, () => {
       setClipVisit("");
-      setOpenedNote(n);
+      setOpenedNote({entry:n});
     });
     return true;
   });
@@ -1115,6 +1138,13 @@ function App({ initial }: { initial: Data }) {
       style={theme(d.theme)}
     >
       <PromptHost />
+      <TagExplorer open={tagsOpen} close={()=>setTagsOpen(false)} chat={d.chat} notes={d.notes}
+        pins={d.noteShelf?.pinnedTags??[]} visit={visitTag}
+        pin={id=>{
+          const shelf=ref.current.noteShelf??emptyShelf;
+          const old=shelf.pinnedTags??[];
+          patch({noteShelf:{...shelf,pinnedTags:old.includes(id)?old.filter(k=>k!==id):[id,...old]}});
+        }}/>
       {examples && (
         <Examples
           close={() => showExamples(false)}
@@ -1486,6 +1516,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === 1 && !webMode && (
             <ChatSpace
+              showTags={openTags}
               syncCommand={github.command}
               chats={chats}
               excerpt={(i) => basket.rounds(chats.current.messages, i)}
@@ -1526,6 +1557,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              showTags={openTags}
               due={due} recall={(noteId,create)=>openRecall({noteId,create})}
               shelf={d.noteShelf??emptyShelf}
               changeShelf={(action,id)=>{

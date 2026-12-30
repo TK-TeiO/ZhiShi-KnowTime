@@ -37,6 +37,7 @@ import {
 import type { Chats } from "./useChats";
 import { ask } from "./PromptHost";
 import { date, shift, uid } from "./model";
+import { TagButton } from "./TagExplorer";
 
 function Popup({
   close,
@@ -390,6 +391,7 @@ function FolderGroup({
 }
 
 type LibraryProps = {
+  showTags: () => void;
   chats: Chats;
   today: string;
   choose: (id: string, search?: string) => void;
@@ -402,7 +404,7 @@ function excerpt(text: string, term: string) {
     text.slice(Math.max(0, i - 9), i + 62).replace(/\s+/g, " ")
   );
 }
-export function ChatLibrary({ chats, today, choose, start }: LibraryProps) {
+export function ChatLibrary({ chats, today, choose, start, showTags }: LibraryProps) {
   const { book, current } = chats;
   const [query, search] = useState(""),
     [archives, archive] = useState(current.archived ?? false),
@@ -541,6 +543,7 @@ export function ChatLibrary({ chats, today, choose, start }: LibraryProps) {
           }}
         />
       </div>
+      <TagButton show={showTags}/>
       <div className="library-list" ref={list}>
         {term ? (
           <>

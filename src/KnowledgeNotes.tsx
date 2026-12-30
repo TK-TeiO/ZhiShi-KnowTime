@@ -37,6 +37,7 @@ import {
 import type { Entry } from "./model";
 import "./knowledgeNotes.css";
 import { SectionMap } from "./NoteMap";
+import { TagButton } from "./TagExplorer";
 import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 const PreviewTags=memo(ListPreview);
@@ -50,7 +51,8 @@ type Props = {
   onMap:(key:string, map:SectionLayout)=>void;
   filingService?: import("./CollectionFiling").FilingService;
   initialId?: string;
-  openedNote?: Entry;
+  openedNote?: {entry:Entry;page?:number};
+  showTags: () => void;
   onReceived: () => void;
   github: ReturnType<typeof useGitHubNotes>;
   rules?: import("./noteFiling").FilingRule[];
@@ -76,6 +78,7 @@ export function KnowledgeNotes({
   filingService,
   initialId,
   openedNote,
+  showTags,
   onReceived,
   github,
   chat,
@@ -141,11 +144,12 @@ export function KnowledgeNotes({
   );
 
   // 编辑器只在明确选中、保存或放弃时重置。筛选列表不影响正在编辑的草稿。
-  const [reader, setReader] = useState(() => ({
-    entry: entries.find(n => n.id === initialId) ?? entries[0] as Entry | undefined,
+  const [reader, setReader] = useState<{
+    entry?:Entry; query:string; revision:number; recoveryOf?:string; page?:number;
+  }>(() => ({
+    entry: entries.find(n => n.id === initialId) ?? entries[0],
     query: "",
     revision: 0,
-    recoveryOf:undefined as string|undefined,
   }));
   const [active, setActive] = useState(reader.entry?.id ?? "");
   useLayoutEffect(()=>{
@@ -166,8 +170,8 @@ export function KnowledgeNotes({
     call<number>("note_recovery",{req:{action:"count"}}).then(n=>{if(active)count(n||0)}).catch(()=>{});
     return ()=>{active=false};
   },[recover,reader.revision]);
-  function open(entry?: Entry, query = "",recoveryOf?:string) {
-    setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf }));
+  function open(entry?: Entry, query = "",recoveryOf?:string,page?:number) {
+    setReader((old) => ({ entry, query, revision: old.revision + 1,recoveryOf,page }));
   }
   const visited=useRef(active);
   useLayoutEffect(()=>{
@@ -254,7 +258,12 @@ export function KnowledgeNotes({
   useLayoutEffect(() => {
     if (!openedNote) return;
     showMap(false);
-    open(openedNote);
+    const {entry,page}=openedNote;
+    if(entry.id){
+      if(!inSection(sectionPath(entry.document?.section),scope))setScope(null);
+      if(needle&&noteMatches(entry,query).next().done)search("");
+    }
+    open(entry,"",undefined,page);
     onReceived();
   }, [openedNote]);
   async function deleteEntry(n: Entry) {
@@ -299,6 +308,7 @@ export function KnowledgeNotes({
             <BookOpen />
             笔记本
           </h2>
+          <TagButton show={showTags}/>
           <NoteDirectory
             tree={tree}
             hidden={false}
@@ -310,6 +320,7 @@ export function KnowledgeNotes({
       )}
       <div className="kn-list">
         <div className="kn-list-head">
+          {hideDirectory&&<TagButton show={showTags}/>}
           <div className="kn-create">
             <button className="primary" onClick={create}>
               <Plus />
@@ -472,6 +483,7 @@ export function KnowledgeNotes({
           note={current}
           unsaved={unsaved}
           query={reader.query}
+          initialPage={reader.page}
           inline={{ leave,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
             const ok=await writeNote(n,retry);
             if(ok) setReader(old=>!old.entry?.id||old.entry.id===n.id?{...old,entry:n}:old);

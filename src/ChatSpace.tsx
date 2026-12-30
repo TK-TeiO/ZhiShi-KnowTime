@@ -50,6 +50,7 @@ import { AnswerTags } from "./AnswerTags";
 import { pictureFor } from "./studyPages";
 import { SaveChatNote } from "./SaveChatNote";
 import { ChatLibrary, ThreadActions } from "./ChatLibrary";
+import { TagButton } from "./TagExplorer";
 import { buildPrompt, type AnswerMode } from "./conversations";
 import { ChatThinking } from "./ChatThinking";
 import { textOnly } from "./serviceConfig";
@@ -172,6 +173,7 @@ function CopyMessage({ text }: { text: string }) {
 }
 type Props = {
   chats: Chats;
+  showTags: () => void;
   syncCommand: (action: "run"|"status")=>Promise<string>;
   hidden: boolean;
   today: string;
@@ -193,6 +195,7 @@ type Props = {
 };
 export function ChatSpace({
   chats, syncCommand,
+  showTags,
   hidden,
   today,
   days,
@@ -662,6 +665,7 @@ export function ChatSpace({
       )}
       {!hidden && (
         <ChatLibrary
+          showTags={showTags}
           chats={chats}
           today={today}
           choose={choose}
@@ -670,6 +674,7 @@ export function ChatSpace({
       )}
       <div className="chat" aria-label="知识问答">
         <header className="chat-head">
+          {hidden && <TagButton show={showTags}/>}
           {hidden && (
             <button title="新对话" onClick={() => start()}>
               <SquarePen />

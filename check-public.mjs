@@ -19,6 +19,7 @@ const approved = new Set([
   "programReplay.test.mjs",
   "test/demo-resume.mjs",
   "test/demo-slider.mjs",
+  "test/tag-view.mjs",
   "test/note-open.mjs",
   "test/verify.mjs",
   "test/flow.mjs",

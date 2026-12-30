@@ -4,7 +4,7 @@ import { normalizeTags, tagKey } from "./answerKnowledge.ts";
 import { noteMatches, parseNoteQuery } from "./noteSearch.ts";
 import { readableNote, sectionPath } from "./noteTree.ts";
 
-export type Shelf={stars:string[];recent:string[]};
+export type Shelf={stars:string[];recent:string[];pinnedTags?:string[]};
 export const emptyShelf:Shelf={stars:[],recent:[]};
 export type ShelfAction="star"|"visit"|"clear";
 export function updateShelf(s:Shelf,action:ShelfAction,id:string){

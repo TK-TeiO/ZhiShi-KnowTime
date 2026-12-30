@@ -8,6 +8,46 @@ import {
 import { arrange } from "./src/intervalLayout.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
+import {tagIndex,matchingTags,countTags,noteDestination} from "./src/tagIndex.ts";
+
+test("同一轮和单轮笔记按来源合并，标签必须在同一份材料上共现",()=>{
+  const answer={role:"assistant",text:"虚构答复",originId:"one",knowledge:{tags:["FIFO","队列","fifo"],source:"ai",points:[]}};
+  const chat={folders:[],threads:[{id:"x",title:"同名",updated:1,messages:[
+    {role:"user",text:"第一问"},answer,
+    {role:"user",text:"追问"},{...answer,originId:"two",knowledge:{...answer.knowledge,tags:["页面置换"]}}
+  ]}]};
+  const note={id:"n",day:"2026-05-01",kind:"知识笔记",text:"",source:{threadId:"x",messageIndex:1},
+    document:{title:"同名",tags:["FIFO","易混"],pages:[{originId:"one",question:"第一问",tags:["旧词"]}]}};
+  const index=tagIndex(chat,[note]);
+  assert.equal(index.groups.length,2);
+  assert.equal(index.groups.find(row=>row.items.length===2).items[1].noteId,"n");
+  assert.deepEqual(countTags(index.groups,index.names).find(t=>t.key==="fifo"),{key:"fifo",label:"FIFO",count:1});
+  assert.deepEqual(countTags(index.groups,index.names,"队列").map(t=>t.key),["fifo"]);
+  assert.equal(matchingTags(index.groups,{keys:["队列","易混"]}).length,0);
+  assert.equal(matchingTags(index.groups,{keys:["队列","页面置换"],any:true}).length,2);
+  assert.equal(matchingTags(index.groups,{scope:"note",keys:["队列"]}).length,0);
+  assert.equal(matchingTags(index.groups,{scope:"chat",keys:["易混"]}).length,0);
+  assert.equal(matchingTags(index.groups,{keys:["旧词"]}).length,0);
+  assert.equal(tagIndex(chat,[{...note,source:{threadId:"another"}}]).groups.length,3);
+  assert.equal(tagIndex(chat,[{...note,source:undefined}]).groups.length,3);
+  chat.threads[0].messages[3].originId="one";
+  assert.equal(tagIndex(chat,[note]).groups.length,3);
+});
+
+test("标签索引尊重清空、未标记、别名与整篇标签，优先打开命中更多条件的问答页",()=>{
+  const chat={folders:[],threads:[]};
+  const doc={title:"组网",section:"408 / 网络",pages:[{tags:["计网"]},{tags:["计网","TCP"]}]};
+  const entry={id:"a",text:"",day:"2026-05-01",kind:"知识笔记",document:doc};
+  const index=tagIndex(chat,[entry,{...entry,id:"b",document:{...doc,tags:[]}},
+    {...entry,id:"c",kind:"手记"}]);
+  assert.equal(index.groups.length,2);
+  const row=matchingTags(index.groups,{keys:["计算机网络","tcp"]})[0].items[0];
+  assert.equal(row.path,"408/网络");
+  assert.equal(noteDestination(row,["计算机网络","tcp"]),1);
+  assert.equal(noteDestination(row,["计算机网络"]),0);
+  assert.equal(noteDestination(row,[]),undefined);
+  assert.equal(matchingTags(index.groups,{keys:[],untagged:true})[0].items[0].noteId,"b");
+});
 import {englishQuestion,readCoaching,insertSpeech} from "./src/englishPractice.ts";
 import {PracticeAudio} from "./src/mossAudio.ts";
 import {DictationAudio,uploadSeconds} from "./src/voiceVad.ts";

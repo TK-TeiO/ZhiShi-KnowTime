@@ -165,6 +165,12 @@ export function prepareNoteSummary(messages: Message[], history: boolean, saved?
   };
 }
 
+// Stable across edits to tags and across repeated saves of one answer.
+export function turnOrigin(thread: Thread, index: number, question: Message | undefined, reply: Message) {
+  return reply.originId ?? question?.originId ?? (reply.at === undefined
+    ? undefined : "legacy:" + JSON.stringify([thread.id, index, reply.at]));
+}
+
 export function collectPages(
   thread: Thread,
   day: string,
@@ -183,12 +189,7 @@ export function collectPages(
       reply.knowledge ?? localKnowledge(question?.text ?? "", reply.text);
     for (const point of knowledge.points) points.add(point);
     // 旧对话有时间戳时按原始回答构造本地来源，避免重复提炼指令改变同源判断。
-    const originId =
-      reply.originId ??
-      question?.originId ??
-      (reply.at === undefined
-        ? undefined
-        : "legacy:" + JSON.stringify([thread.id, i, reply.at]));
+    const originId = turnOrigin(thread, i, question, reply);
     const demoProgress = captured(reply);
     pages.push({
       question: question?.text || "回答 " + (i + 1),

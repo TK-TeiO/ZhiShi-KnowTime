@@ -85,6 +85,7 @@ type ReaderProps = {
   notes: Entry[];
   unsaved: RefObject<boolean>;
   query?: string;
+  initialPage?: number;
   close: () => void;
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
@@ -148,7 +149,7 @@ export function StudyReader({ notes, ...props }: ReaderProps) {
     [notes],
   );
   const [trail, setTrail] = useState<Visit[]>([
-    { id: props.note.id, query: props.query },
+    { id: props.note.id, query: props.query, page:props.initialPage },
   ]);
   const visit = trail[trail.length - 1];
   const [draft, choose] = useState<Entry>();
