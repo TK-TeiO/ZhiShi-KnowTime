@@ -13,6 +13,75 @@ import {fixture} from "./flow.mjs";
 const out=resolve("测试输出","演示进度");
 const title="冒泡排序 · 从第 10 步继续";
 const button=(root,name)=>root.getByRole("button",{name,exact:true});
+const controlsTitle="虚构练习 · 变更演示步数";
+const controlsAnswer=`切换练习，观察总步数缩短时当前位置如何变化。
+
+~~~zhishi-app
+<html><head><title>变更演示步数</title></head><body>
+<input id="position" type="range" min="0" max="21" value="19">
+<select id="order"><option value="same">正序</option><option value="same">倒序</option></select>
+<label><input type="radio" name="rate" id="slow" checked>慢速</label>
+<label><input type="radio" name="rate" id="fast">快速</label>
+<button id="shorter">改为 6 步</button><button id="reset">恢复正序和慢速</button>
+<p id="summary"></p>
+<script>
+const get=id=>document.getElementById(id),seek=get("position"),order=get("order");
+function draw(){
+  get("summary").textContent=seek.valueAsNumber+" / "+seek.max+" 步 · "+
+    (order.selectedIndex===1?"倒序":"正序")+" · "+(get("fast").checked?"快速":"慢速");
+}
+get("shorter").onclick=()=>{seek.max=6;draw()};
+get("reset").onclick=()=>{order.value="same";get("slow").checked=true;draw()};
+seek.oninput=order.onchange=get("slow").onchange=get("fast").onchange=draw;
+draw();
+</script></body></html>
+~~~`;
+
+async function checkControls(start,read){
+  async function open(chat){
+    const page=await start();
+    page.setDefaultTimeout(10000);
+    await page.locator(".growth-strip").waitFor();
+    await page.context().setOffline(true);
+    await button(page,chat?"知识问答":"知识笔记").click();
+    if(chat)await page.locator('.thread-link[title="'+controlsTitle+'"]').click();
+    else await page.locator(".kn-row").filter({hasText:controlsTitle}).first().click();
+    const card=page.locator(".program-card").last();
+    await card.scrollIntoViewIfNeeded();
+    return {page,card,frame:card.frameLocator("iframe")};
+  }
+  const chat=await open(true);
+  await chat.frame.getByText("19 / 21 步 · 正序 · 慢速",{exact:true}).waitFor();
+  // One task, with no worker reply or automation delay before opening the note.
+  await button(chat.page,"存为笔记").evaluate(save=>{
+    const doc=document.querySelector(".program-card iframe").contentDocument;
+    const slider=doc.getElementById("position"),order=doc.getElementById("order");
+    slider.value="17";
+    slider.dispatchEvent(new Event("input",{bubbles:true}));
+    order.selectedIndex=1;
+    order.dispatchEvent(new Event("change",{bubbles:true}));
+    doc.getElementById("fast").click();
+    doc.getElementById("shorter").click();
+    save.click();
+  });
+  await button(chat.page,"保存笔记").click();
+  const saved=()=>read().notes.find(n=>n.document?.pages[0]?.question===controlsTitle);
+  for(let i=0;i<80&&!saved();i++)await delay(90);
+  const ticks=saved()?.document.demoProgress?.[0]?.value.ticks;
+  assert.equal(ticks?.length,1,"立即收藏应完整记录本批操作");
+  assert.equal(ticks[0].at(-1)[1],"click");
+  const {card,frame}=await open(false);
+  await frame.getByText("6 / 6 步 · 倒序 · 快速",{exact:true}).waitFor();
+  assert.equal(await frame.locator("#position").inputValue(),"6");
+  assert.equal(await frame.locator("#order").evaluate(el=>el.selectedIndex),1);
+  assert.equal(await frame.locator("#slow").isChecked(),false);
+  assert.equal(await frame.locator("#fast").isChecked(),true);
+  await card.screenshot({path:join(out,"动态控件-立即保存重开.png"),animations:"disabled"});
+  await frame.locator("#reset").click();
+  await frame.getByText("6 / 6 步 · 正序 · 慢速",{exact:true}).waitFor();
+  assert.equal(await frame.locator("#order").evaluate(el=>el.selectedIndex),0);
+  assert.equal(await frame.locator("#fast").isChecked(),false);
+}
 
 // Use native mouse input in the disposable WebView only. Coordinates in a
 // transformed iframe are in CSS pixels before the card's scale is applied.
@@ -48,7 +117,10 @@ export async function checkSlider(exe){
   ]};
   const data=fixture("http://127.0.0.1:1/fixture");
   data.notes=[];
-  data.chat={selected:thread.id,folders:[],threads:[thread]};
+  const controls={id:"controls",title:controlsTitle,provider:"api",updated:thread.updated-1000,messages:[
+    {role:"user",text:controlsTitle},{role:"assistant",text:controlsAnswer}
+  ]};
+  data.chat={selected:thread.id,folders:[],threads:[thread,controls]};
   await mkdir(out,{recursive:true});
   await desktop(exe,data,async(start,read)=>{
     for(const section of ["知识问答","知识笔记"]){
@@ -123,7 +195,7 @@ export async function checkSlider(exe){
         for(let i=0;i<80&&!read().notes.length;i++)await delay(90);
         const saved=read();
         assert.equal(saved.notes.length,1);
-        assert.equal(saved.chat.threads[0].messages[1].text,answer);
+        assert.equal(saved.chat.threads.find(t=>t.id===thread.id).messages[1].text,answer);
         const note=saved.notes[0],payload=encodeNote(note);
         const decoded=decodeNote(payload,note.day);
         assert.deepEqual(decoded.document.demoProgress,note.document.demoProgress);
@@ -135,8 +207,9 @@ export async function checkSlider(exe){
         await at(10);
       }
     }
+    await checkControls(start,read);
   },{offlineCatalog:{models:[]}});
-  return "问答和笔记各测 78%、原大、放大操作，验证拖动、点按、重播和第 10 步离线恢复。";
+  return "问答和笔记各测 78%、原大、放大操作，验证拖动、重播和离线恢复，并核对缩短量程、同值选项和单选组的立即保存重开。";
 }
 
 if(resolve(process.argv[1])===fileURLToPath(import.meta.url)){

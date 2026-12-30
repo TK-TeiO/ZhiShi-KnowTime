@@ -57,6 +57,40 @@ test("导入时拒绝越界、乱序和携带任意键值的动作，超限后�
   assert.equal(issue,"limit");
 });
 
+test("连续操作后立即收藏包含尚未发出的动作，真正发帧时不重复，旧预览保持不变",()=>{
+  const initial={v:1,seed:9,ticks:[[11,[1,"range","input",3]]]};
+  let latest;
+  const issues=[];
+  const rec=recordProgram(9,initial,s=>latest=s,p=>issues.push(p));
+  rec.accept([1,"range","input",7],21);
+  const first=latest;
+  assert.deepEqual(readProgramSnapshot(first)?.ticks,[...initial.ticks,[21,[1,"range","input",7]]]);
+  rec.accept([2,"click"],22);
+  const preview=latest;
+  assert.deepEqual(preview.ticks.at(-1),[22,[1,"range","input",7],[2,"click"]]);
+  rec.frame(30,false);
+  assert.deepEqual(latest.ticks,[...initial.ticks,[30,[1,"range","input",7],[2,"click"]]]);
+  assert.deepEqual(first.ticks.at(-1),[21,[1,"range","input",7]]);
+  assert.equal(preview.ticks.at(-1)[0],22);
+  assert.equal(initial.ticks.length,1);
+  rec.accept([2,"click"],31);
+  rec.accept("private",32);
+  rec.frame(33,true);
+  assert.equal(latest,undefined);
+  assert.deepEqual(issues,["private"]);
+});
+
+test("尚未发出的操作也受时长、帧数、单帧动作数和总动作数限制",()=>{
+  for(const [ticks,amount,time] of [
+    [[1],1,86400001],[Array(900).fill(1),1,2],[[1],49,2],[Array(240).fill([1,[2,"click"]]),1,2]
+  ]){
+    let latest={v:1,seed:2,ticks};
+    const rec=recordProgram(2,latest,s=>latest=s,reason=>assert.equal(reason,"limit"));
+    for(let i=0;i<amount;i++) rec.accept([1,"click"],time);
+    assert.equal(latest,undefined);
+  }
+});
+
 // Use the real guest and inspect what reaches the renderer. Reading the
 // property alone also succeeds when it is only a JS expando in the VM.
 async function guest(html) {
@@ -106,6 +140,51 @@ test("旧笔记超出新量程的进度先经过控件，再送给演示，不�
   const result=replayTick(saved,()=>slider);
   assert.deepEqual(result.events.map(e=>e.value),["21","21"]);
   assert.equal(saved[1][3],47);
+});
+
+test("动态缩短量程、设置小数步长和缺省值时，脚本和画面使用同一个滑块进度",async()=>{
+  const open=await guest('<html><body><input id="seek" type="range" min="0" max="21" value="19">'+
+    '<input id="middle" type="range" min="5" max="15"><input type="number" id="free" min="2" value="0"></body></html>');
+  open(35,(run,step)=>{
+    assert.deepEqual(run("[seek.value,middle.value,middle.valueAsNumber,free.value]"),["19","10",10,"0"]);
+    assert.equal(run('seek.max=6;seek.valueAsNumber'),6);
+    assert.equal(run('seek.max=21;seek.valueAsNumber'),6);
+    assert.equal(run('seek.step=2;seek.value=3;seek.valueAsNumber'),4);
+    assert.equal(run('seek.setAttribute("max",9);seek.value=18;seek.valueAsNumber'),8);
+    assert.equal(run('seek.min=-2;seek.step=0.1;seek.valueAsNumber=2.15;seek.value'),"2.2");
+    assert.equal(run('seek.min=-0.3;seek.value=0;seek.valueAsNumber'),0);
+    run('seek.min=-2');
+    assert.equal(run('seek.step="any";seek.value=2.15;seek.valueAsNumber'),2.15);
+    assert.equal(run('seek.max=-4;seek.valueAsNumber'),-2);
+    const [range,mid]=step({time:5}).tree;
+    assert.equal(Object.fromEntries(range[2]).value,"-2");
+    assert.equal(Object.fromEntries(mid[2]).value,"10");
+  });
+});
+
+test("下拉项即使值相同也按序号恢复，单选按钮只取消同组，重开后可以换回",async()=>{
+  const open=await guest('<html><body><select id="mode"><option value="shared">甲</option><option value="shared">乙</option></select>'+
+    '<input type="radio" name="speed" id="slow" checked><input type="radio" name="speed" id="fast">'+
+    '<input type="radio" name="else" id="other" checked>'+
+    '<script>let chosen=-1;mode.onchange=()=>chosen=mode.selectedIndex;</script></body></html>');
+  const select={localName:"select",selectedIndex:1,options:[{value:"shared"},{value:"shared"}]};
+  const radio={localName:"input",type:"radio",checked:true};
+  const controls=new Map([[1,select],[4,radio],[5,radio]]);
+  let saved;
+  const rec=recordProgram(33,undefined,s=>saved=s,assert.fail);
+  rec.accept(captureAction(1,select,"change"),2);
+  rec.accept(captureAction(5,radio,"click"),3);
+  assert.equal(JSON.stringify(saved).includes("shared"),false);
+  const packet=replayTick(readProgramSnapshot(saved).ticks[0],id=>controls.get(id));
+  open(saved.seed,(run,step)=>{
+    step({time:0});
+    const frame=step(packet);
+    assert.deepEqual(run("[chosen,mode.selectedIndex,slow.checked,fast.checked,other.checked]"),[1,1,false,true,true]);
+    const selected=frame.tree[0][3].map(o=>Object.hasOwn(Object.fromEntries(o[2]),"selected"));
+    assert.deepEqual(selected,[false,true]);
+    step(replayTick([4,[4,"radio","change",1],[1,"select","change",0]],id=>controls.get(id)));
+    assert.deepEqual(run("[chosen,mode.selectedIndex,slow.checked,fast.checked,other.checked]"),[0,0,true,false,true]);
+  });
 });
 
 test("独立 QuickJS 恢复相同随机题、滑块、按钮与计时，重开后仍可继续操作",async()=>{

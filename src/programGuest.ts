@@ -58,7 +58,18 @@ export const installGuest = String.raw`
   for(const key of ["clientWidth","clientHeight","offsetWidth","offsetHeight"]){
     Object.defineProperty(Element.prototype,key,{get(){return rect(this)[key.endsWith("Width")?"width":"height"]}});
   }
-  Object.defineProperty(HTMLInputElement.prototype,"checked",{get(){return this.hasAttribute("checked")},set(b){this.toggleAttribute("checked",!!b)}});
+  Object.defineProperty(HTMLInputElement.prototype,"checked",{
+    get(){return this.hasAttribute("checked")},
+    set(b){
+      if(b&&!this.checked&&this.type==="radio"&&this.name&&this.isConnected){
+        const form=this.closest("form");
+        for(const item of (form||document).querySelectorAll('input[type="radio"][checked]')){
+          if(item.name===this.name&&item.closest("form")===form)item.removeAttribute("checked");
+        }
+      }
+      this.toggleAttribute("checked",!!b);
+    }
+  });
   // linkedom leaves these assignments on the JS object. Reflect them as
   // attributes so the native control and the script use the same scale.
   for(const key of ["min","max","step"]){
@@ -68,8 +79,46 @@ export const installGuest = String.raw`
       set(value){this.setAttribute(key,String(value))}
     });
   }
+  // A range's live value is distinct from its markup (the step base).
+  // Constrain it before scripts read it, including when a lesson shortens
+  // its timeline without assigning a new position.
+  const input=HTMLInputElement.prototype, value=Object.getOwnPropertyDescriptor(input,"value");
+  const positions=new WeakMap();
+  const numeric=(s,fallback)=>s!=null&&/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s)&&Number.isFinite(+s)?+s:fallback;
+  const rounded=n=>Number(n.toPrecision(15));
+  function position(el,raw){
+    const min=numeric(el.min,0),max=numeric(el.max,100);
+    if(max<=min)return String(min);
+    const v=Math.max(min,Math.min(max,numeric(raw,min/2+max/2)));
+    if(el.step.toLowerCase()==="any")return String(v);
+    const stride=numeric(el.step,1),step=stride>0?stride:1;
+    const base=numeric(el.min,numeric(el.getAttribute("value"),0));
+    // Round away binary noise before resolving halfway points toward +∞.
+    const lo=Math.ceil(rounded((min-base)/step)),hi=Math.floor(rounded((max-base)/step));
+    const k=Math.max(lo,Math.min(hi,Math.round(rounded((v-base)/step))));
+    return String(lo<=hi&&Number.isSafeInteger(k)?rounded(base+rounded(k*step)):v);
+  }
+  Object.defineProperty(input,"value",{...value,
+    get(){return this.type==="range"?positions.get(this)??position(this,this.getAttribute("value")):value.get.call(this)},
+    set(v){if(this.type==="range")positions.set(this,position(this,String(v)));else value.set.call(this,v)}
+  });
+  for(const op of ["setAttribute","removeAttribute"]){
+    const apply=input[op];
+    input[op]=function(key,...args){
+      const scale=this.type==="range"&&(key==="min"||key==="max"||key==="step");
+      const before=scale&&this.value;
+      apply.call(this,key,...args);
+      if(scale)positions.set(this,position(this,before));
+      else if(key==="type"||key==="value")positions.delete(this);
+    };
+  }
   Object.defineProperty(HTMLInputElement.prototype,"valueAsNumber",{get(){return Number(this.value)},set(n){this.value=String(n)}});
-  Object.defineProperty(HTMLSelectElement.prototype,"value",{get(){let o=this.querySelector("[selected]")||this.options[0];return o?(o.getAttribute("value")??o.textContent):""},set(v){for(const o of this.options)o.toggleAttribute("selected",(o.getAttribute("value")??o.textContent)===String(v))}});
+  const optionValue=o=>o.getAttribute("value")??o.textContent;
+  const choose=(opts,index)=>opts.forEach((o,i)=>o.toggleAttribute("selected",i===index));
+  Object.defineProperty(HTMLSelectElement.prototype,"value",{
+    get(){const o=this.querySelector("option[selected]")||this.options[0];return o?optionValue(o):""},
+    set(v){const opts=this.options;choose(opts,opts.findIndex(o=>optionValue(o)===String(v)))}
+  });
   // The virtual DOM uses an HTML parser for SVG fragments. Expand self-closing
   // shapes to avoid nesting the following nodes inside the preceding shape.
   const markup=Object.getOwnPropertyDescriptor(Element.prototype,"innerHTML");
@@ -85,7 +134,7 @@ export const installGuest = String.raw`
     get(){const opts=[...this.querySelectorAll("option")],i=opts.findIndex(o=>o.hasAttribute("selected"));return i<0&&opts.length?0:i},
     set(i){
       const opts=[...this.querySelectorAll("option")],changed=this.selectedIndex!==Number(i);
-      opts.forEach((o,n)=>o.toggleAttribute("selected",n===Number(i)));
+      choose(opts,Number(i));
       if(changed)this.replaceChildren(...opts.map(o=>o.cloneNode(true)));
     }
   });
@@ -154,7 +203,8 @@ export const installGuest = String.raw`
     for(const msg of packet.events||[]){
       const n=msg.id===0?document.body:nodes.get(msg.id);
       if(!n)continue;
-      if(msg.value!==undefined)n.value=msg.value;
+      if(msg.selectedIndex!==undefined&&n.localName==="select")choose(n.options,msg.selectedIndex);
+      else if(msg.value!==undefined)n.value=msg.value;
       if(msg.checked!==undefined)n.checked=msg.checked;
       emitEvent(n,msg.name,msg.detail);
       emitEvent(docEvents,msg.name,msg.detail);

@@ -66,9 +66,9 @@ function connect(
     timer = 0,
     guard = 0;
   const events: unknown[] = [];
-  // A worker reply can arrive between the last input and pointerup.
-  // Until the newer input is sent, the native thumb owns its value.
-  const pendingRanges = new Set<Element>();
+  // Older replies must not move a slider or undo a newer selection
+  // while that input is waiting to be sent to the worker.
+  const pendingControls = new Set<Element>();
   const { saved, publish, report } = playback;
   const seed = saved?.seed ?? (Math.floor(Math.random() * 0xffffffff) + 1);
   const journal = publish && recordProgram(seed, saved, publish, report);
@@ -110,6 +110,9 @@ function connect(
       Math.max(0, last + 16 - performance.now(), Math.min(ms, 60000)),
     );
   }
+  function virtualTime(now: number) {
+    return clock + (last ? Math.max(0, now - last) : 0);
+  }
   function tick() {
     if (closed || busy || !visible || paused) return;
     busy = true;
@@ -126,7 +129,7 @@ function connect(
           busy = false;
           if (closed) return;
           try {
-            const wake = view.render(data, pendingRanges);
+            const wake = view.render(data, pendingControls);
             active = wake >= 0;
             if (restoring && saved) {
               // Let the worker advance one recorded step per reply. The guest
@@ -165,12 +168,12 @@ function connect(
           worker.postMessage({ ...packet, boxes, width });
         } else {
           const now = performance.now();
-          if (last) clock += Math.max(0, now - last);
+          clock = virtualTime(now);
           last = now;
           const time = Math.round(clock);
           journal?.frame(time, active);
           worker.postMessage({ width, time, events: events.splice(0), boxes });
-          pendingRanges.clear();
+          pendingControls.clear();
         }
       }
       measure = starting;
@@ -180,7 +183,7 @@ function connect(
     }
   }
   function input(ev: Event) {
-    if (closed || restoring || !ev.target || events.length >= 48) return;
+    if (closed || restoring || !ev.target) return;
     const el = ev.target as HTMLInputElement;
     const id = el === doc.body ? 0 : view.id(el);
     if (id === undefined) return;
@@ -189,6 +192,13 @@ function connect(
       if (!["click", "input", "change", "pointerdown", "keydown"].includes(ev.type)) return;
       playback.resume.current();
     }
+    if (journal) {
+      const action = captureAction(id, el, ev.type, p.buttons);
+      // Even a full event batch must invalidate a partial or private replay.
+      if (action) journal.accept(events.length >= 48 && Array.isArray(action) ? "limit" : action,
+        Math.round(virtualTime(performance.now())));
+    }
+    if (events.length >= 48) return;
     if (scene && el.localName === "canvas" && p.type === "pointerdown") {
       if (p.isTrusted) el.setPointerCapture(p.pointerId);
       ev.preventDefault();
@@ -210,19 +220,17 @@ function connect(
     )
       return;
     const range = el.localName === "input" && el.type === "range";
-    const edited = ev.type === "input" || ev.type === "change";
-    if (range && edited) pendingRanges.add(el);
-    journal?.accept(captureAction(id, el, ev.type, p.buttons));
+    const select = el.localName === "select";
+    const toggle = el.localName === "input" && (el.type === "radio" || el.type === "checkbox");
+    const edited = ev.type === "input" || ev.type === "change" || ev.type === "click";
+    if (edited && (range || select || toggle)) pendingControls.add(el);
     events.push({
       name: ev.type,
       id,
       detail,
-      value:
-        el.localName === "select" || (el.localName === "input" && (!range || edited || ev.type === "click"))
-          ? el.value.slice(0, 1600)
-          : undefined,
-      checked:
-        el.type === "radio" || el.type === "checkbox" ? el.checked : undefined,
+      value: el.localName === "input" && !toggle && (!range || edited) ? el.value.slice(0, 1600) : undefined,
+      selectedIndex: select && edited ? (el as unknown as HTMLSelectElement).selectedIndex : undefined,
+      checked: toggle && edited ? el.checked : undefined,
     });
     if (ev.type === "click" || ev.type === "keyup") fit.interact();
     if (ev.type === "pointerdown") measure = true;

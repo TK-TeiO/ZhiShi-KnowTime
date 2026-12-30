@@ -85,7 +85,7 @@ export function replayTick(tick: Tick, element: (id: number) => Element | undefi
     } else if (kind === "select") {
       const option = el.localName === "select" && (el as unknown as HTMLSelectElement).options[value];
       if (!option) throw Error("replay option");
-      events.push({ id, name, value: option.value });
+      events.push({ id, name, selectedIndex: value, value: option.value });
     } else {
       if (el.localName !== "input" || el.type !== kind) throw Error("replay input");
       if (kind === "range") {
@@ -119,21 +119,33 @@ export function recordProgram(
     publish(undefined);
     problem(reason);
   }
+  // A note can be opened between the input and the next worker message.
+  // Publish a detached preview of the batch now, and append it only once,
+  // with the actual virtual time, when the worker receives the batch.
+  function snapshot(time: number, commit: boolean) {
+    const t: Tick = pending.length ? [time, ...pending] : time;
+    const size = length + JSON.stringify(t).length + (ticks.length ? 1 : 0);
+    const last = ticks.at(-1);
+    if (!integer(time, MAX_TIME) || time < (Array.isArray(last) ? last[0] : last ?? 0) ||
+        ticks.length >= MAX_TICKS || size > MAX_SIZE) return stop("limit");
+    if (commit) {
+      length = size;
+      pending = [];
+      ticks.push(t);
+    }
+    publish({ v: 1, seed, ticks: commit ? ticks.slice() : [...ticks, t] });
+  }
   return {
-    accept(a: ReturnType<typeof captureAction>) {
+    accept(a: ReturnType<typeof captureAction>, time?: number) {
       if (stopped || !a) return;
       if (typeof a === "string") return stop(a);
       if (!validAction(a) || ++count > MAX_ACTIONS || pending.length >= 48) return stop("limit");
       pending.push(a);
+      if (time !== undefined) snapshot(time, false);
     },
     frame(time: number, active: boolean) {
       if (stopped || (!active && !pending.length)) return;
-      const t: Tick = pending.length ? [time, ...pending] : time;
-      pending = [];
-      length += JSON.stringify(t).length + (ticks.length ? 1 : 0);
-      if (time > MAX_TIME || ticks.length >= MAX_TICKS || length > MAX_SIZE) return stop("limit");
-      ticks.push(t);
-      publish({ v: 1, seed, ticks: ticks.slice() });
+      snapshot(time, true);
     },
   };
 }

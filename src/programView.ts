@@ -98,7 +98,7 @@ function paint(b: Brush, op: string, args: Args) {
     args,
   );
 }
-function attributes(e: Element, attrs: [string, string][], preserveRange = false) {
+function attributes(e: Element, attrs: [string, string][], pending = false) {
   const keys = new Map<string, string>();
   if (!Array.isArray(attrs) || attrs.length > 80) throw Error("attributes");
   for (const pair of attrs) {
@@ -118,7 +118,12 @@ function attributes(e: Element, attrs: [string, string][], preserveRange = false
   }
   if (e.localName === "input") {
     keys.set("autocomplete", "off");
-    if (preserveRange) keys.set("value", (e as HTMLInputElement).value);
+    const el = e as HTMLInputElement;
+    if (pending && el.type === "range") keys.set("value", el.value);
+    if (pending && (el.type === "checkbox" || el.type === "radio")) {
+      if (el.checked) keys.set("checked", "");
+      else keys.delete("checked");
+    }
   }
   for (const a of Array.from(e.attributes))
     if (a.name !== "zs-space" && a.name !== "zs-unfold" && !keys.has(a.name))
@@ -137,7 +142,7 @@ export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneF
   let elements = new Map<number, Element>();
   const ids = new WeakMap<Element, number>();
   const brushes = new WeakMap<Element, Brush>();
-  function render(raw: string, pendingRanges?: ReadonlySet<Element>) {
+  function render(raw: string, pendingControls?: ReadonlySet<Element>) {
     if (typeof raw !== "string" || raw.length > 650000) throw Error("size");
     const model: FrameData = JSON.parse(raw);
     const next = new Map<number, Element>();
@@ -167,13 +172,23 @@ export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneF
             el = svg ? doc.createElementNS(SVG, tag) : doc.createElement(tag);
           next.set(id, el);
           ids.set(el, id);
-          attributes(el, attrs, pendingRanges?.has(el));
+          const pending = pendingControls?.has(el);
+          const select = tag === "select" ? el as HTMLSelectElement : undefined;
+          const selection = select && pending ? select.selectedIndex : undefined;
+          attributes(el, attrs, pending);
           if (el !== old) root.insertBefore(el, old ?? null);
           if (tag === "canvas") {
             const canvas = el as HTMLCanvasElement;
             pixels += canvas.width * canvas.height;
             if (pixels > 3200000) throw Error("pixels");
           } else children(el, sub, depth + 1);
+          if (select) {
+            // Updating 'selected' alone does not change a native option that
+            // the user has already selected. Resolve it after all children.
+            const index = selection ?? Array.from(select.options).findIndex(o => o.defaultSelected);
+            if (index >= 0 && index < select.options.length && select.selectedIndex !== index)
+              select.selectedIndex = index;
+          }
         }
         slot++;
       }
