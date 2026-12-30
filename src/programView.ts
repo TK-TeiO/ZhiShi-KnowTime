@@ -98,7 +98,7 @@ function paint(b: Brush, op: string, args: Args) {
     args,
   );
 }
-function attributes(e: Element, attrs: [string, string][]) {
+function attributes(e: Element, attrs: [string, string][], preserveRange = false) {
   const keys = new Map<string, string>();
   if (!Array.isArray(attrs) || attrs.length > 80) throw Error("attributes");
   for (const pair of attrs) {
@@ -116,7 +116,10 @@ function attributes(e: Element, attrs: [string, string][]) {
       val = String(Math.max(1, Math.min(2048, Math.floor(Number(val) || 1))));
     keys.set(key, key === "style" ? anchoredViewport(val) : val);
   }
-  if (e.localName === "input") keys.set("autocomplete", "off");
+  if (e.localName === "input") {
+    keys.set("autocomplete", "off");
+    if (preserveRange) keys.set("value", (e as HTMLInputElement).value);
+  }
   for (const a of Array.from(e.attributes))
     if (a.name !== "zs-space" && a.name !== "zs-unfold" && !keys.has(a.name))
       e.removeAttribute(a.name);
@@ -134,7 +137,7 @@ export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneF
   let elements = new Map<number, Element>();
   const ids = new WeakMap<Element, number>();
   const brushes = new WeakMap<Element, Brush>();
-  function render(raw: string) {
+  function render(raw: string, pendingRanges?: ReadonlySet<Element>) {
     if (typeof raw !== "string" || raw.length > 650000) throw Error("size");
     const model: FrameData = JSON.parse(raw);
     const next = new Map<number, Element>();
@@ -164,7 +167,7 @@ export function mirror(doc: Document, css: HTMLStyleElement, createScene?:SceneF
             el = svg ? doc.createElementNS(SVG, tag) : doc.createElement(tag);
           next.set(id, el);
           ids.set(el, id);
-          attributes(el, attrs);
+          attributes(el, attrs, pendingRanges?.has(el));
           if (el !== old) root.insertBefore(el, old ?? null);
           if (tag === "canvas") {
             const canvas = el as HTMLCanvasElement;

@@ -88,7 +88,13 @@ export function replayTick(tick: Tick, element: (id: number) => Element | undefi
       events.push({ id, name, value: option.value });
     } else {
       if (el.localName !== "input" || el.type !== kind) throw Error("replay input");
-      events.push(kind === "range" ? { id, name, value: String(value) } : { id, name, checked: !!value });
+      if (kind === "range") {
+        // Old notes may carry values from the browser's default 0..100
+        // scale. Let the same native slider enforce bounds and step on
+        // replay before the guest uses the value as an array index.
+        el.value = String(value);
+        events.push({ id, name, value: el.value });
+      } else events.push({ id, name, checked: !!value });
     }
   }
   return { time, events };

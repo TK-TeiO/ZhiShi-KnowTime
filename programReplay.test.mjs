@@ -57,12 +57,62 @@ test("导入时拒绝越界、乱序和携带任意键值的动作，超限后�
   assert.equal(issue,"limit");
 });
 
+// Use the real guest and inspect what reaches the renderer. Reading the
+// property alone also succeeds when it is only a JS expando in the VM.
+async function guest(html) {
+  const library=readFileSync(new URL(import.meta.resolve("linkedom/worker")),"utf8");
+  const module=await newQuickJSWASMModuleFromVariant(variant);
+  return (seed,check)=>{
+    const vm=module.newContext();
+    const until=Date.now()+5000;
+    vm.runtime.setMemoryLimit(24*1024*1024);
+    vm.runtime.setInterruptHandler(()=>Date.now()>until);
+    function run(s) {
+      const h=vm.unwrapResult(vm.evalCode(s));
+      try{return vm.dump(h)}finally{h.dispose()}
+    }
+    const step=p=>JSON.parse(run("__step("+JSON.stringify(p)+")"));
+    try{
+      run(run(guestSource(library,html,520,"light",seed)));
+      run("__ready()");
+      return check(run,step);
+    }finally{vm.dispose()}
+  };
+}
+
+test("演示脚本设置的总步数、起点和步长会同步到真实控件，也能从已有标记读回",async()=>{
+  const open=await guest('<html><body><input type="range" id="seek" value="0">'+
+    '<input type="number" id="speed" min="0.25" max="3" step="0.25">'+
+    '<script>seek.max=21;seek.oninput=()=>seek.value=Math.min(seek.valueAsNumber,+seek.max)</script></body></html>');
+  open(35,(run,step)=>{
+    const [id,,attrs]=step({time:0}).tree[0];
+    assert.equal(Object.fromEntries(attrs).max,"21");
+    assert.deepEqual(run("[seek.min,seek.max,seek.step,speed.min,speed.max,speed.step]"),["","21","","0.25","3","0.25"]);
+    const after=step({time:10,events:[{id,name:"input",value:"11"}]});
+    assert.equal(Object.fromEntries(after.tree[0][2]).value,"11");
+    run('seek.min=-2; seek.max=4.5; seek.step=0.5; seek.valueAsNumber=2.5; speed.step="any"');
+    const [range,number]=step({time:20}).tree;
+    const {min,max,step:stride,value}=Object.fromEntries(range[2]);
+    assert.deepEqual([min,max,stride,value],["-2","4.5","0.5","2.5"]);
+    assert.equal(Object.fromEntries(number[2]).step,"any");
+    run('seek.setAttribute("max","100");seek.removeAttribute("step")');
+    assert.deepEqual(run("[seek.max,seek.step]"),["100",""]);
+  });
+});
+
+test("旧笔记超出新量程的进度先经过控件，再送给演示，不改写原记录",()=>{
+  const slider={localName:"input",type:"range",set value(v){this.n=Math.min(21,+v)},get value(){return String(this.n)}};
+  const saved=[10,[3,"range","input",47],[3,"range","change",47]];
+  const result=replayTick(saved,()=>slider);
+  assert.deepEqual(result.events.map(e=>e.value),["21","21"]);
+  assert.equal(saved[1][3],47);
+});
+
 test("独立 QuickJS 恢复相同随机题、滑块、按钮与计时，重开后仍可继续操作",async()=>{
   const html='<html><body><input type="range" id="delay" value="4"><button id="next">前进</button><output id="result"></output><script>'+
     'let n=0, r=Math.random(), v=4; delay.oninput=()=>v=delay.valueAsNumber; next.onclick=()=>n++; setInterval(()=>n+=2,100);'+
     '</script></body></html>';
-  const library=readFileSync(new URL(import.meta.resolve("linkedom/worker")),"utf8");
-  const module=await newQuickJSWASMModuleFromVariant(variant);
+  const open=await guest(html);
   const seed=123456;
   const input={localName:"input",type:"range",valueAsNumber:7};
   const button={localName:"button"};
@@ -76,27 +126,14 @@ test("独立 QuickJS 恢复相同随机题、滑块、按钮与计时，重开�
   rec.frame(104,true);
   rec.frame(210,true);
   const saved=readProgramSnapshot(JSON.parse(JSON.stringify(snapshot)));
-  function simulate(packets) {
-    const vm=module.newContext();
-    const until=Date.now()+5000;
-    vm.runtime.setMemoryLimit(24*1024*1024);
-    vm.runtime.setInterruptHandler(()=>Date.now()>until);
-    function run(s) {
-      const h=vm.unwrapResult(vm.evalCode(s));
-      try{return vm.dump(h)}finally{h.dispose()}
-    }
-    const step=p=>run("__step("+JSON.stringify(p)+")");
-    try{
-      run(run(guestSource(library,html,520,"light",saved.seed)));
-      run("__ready()");
+  const simulate=packets=>open(saved.seed,(run,step)=>{
       step({time:0});
       for(const packet of packets)step(packet);
       const before=run("[n,v,r]");
       step({time:230,events:[{id:2,name:"click"}]});
       assert.equal(run("n"),6);
       return before;
-    }finally{vm.dispose()}
-  }
+  });
   const live=simulate([{time:25,events:[{id:1,name:"input",value:"7"}]},
     {time:66,events:[{id:2,name:"click"}]},{time:104},{time:210}]);
   assert.deepEqual(live.slice(0,2),[5,7]);

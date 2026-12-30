@@ -66,6 +66,9 @@ function connect(
     timer = 0,
     guard = 0;
   const events: unknown[] = [];
+  // A worker reply can arrive between the last input and pointerup.
+  // Until the newer input is sent, the native thumb owns its value.
+  const pendingRanges = new Set<Element>();
   const { saved, publish, report } = playback;
   const seed = saved?.seed ?? (Math.floor(Math.random() * 0xffffffff) + 1);
   const journal = publish && recordProgram(seed, saved, publish, report);
@@ -123,7 +126,7 @@ function connect(
           busy = false;
           if (closed) return;
           try {
-            const wake = view.render(data);
+            const wake = view.render(data, pendingRanges);
             active = wake >= 0;
             if (restoring && saved) {
               // Let the worker advance one recorded step per reply. The guest
@@ -167,6 +170,7 @@ function connect(
           const time = Math.round(clock);
           journal?.frame(time, active);
           worker.postMessage({ width, time, events: events.splice(0), boxes });
+          pendingRanges.clear();
         }
       }
       measure = starting;
@@ -205,13 +209,16 @@ function connect(
       events.length > 8
     )
       return;
+    const range = el.localName === "input" && el.type === "range";
+    const edited = ev.type === "input" || ev.type === "change";
+    if (range && edited) pendingRanges.add(el);
     journal?.accept(captureAction(id, el, ev.type, p.buttons));
     events.push({
       name: ev.type,
       id,
       detail,
       value:
-        el.localName === "select" || el.localName === "input"
+        el.localName === "select" || (el.localName === "input" && (!range || edited || ev.type === "click"))
           ? el.value.slice(0, 1600)
           : undefined,
       checked:

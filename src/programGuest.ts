@@ -59,6 +59,15 @@ export const installGuest = String.raw`
     Object.defineProperty(Element.prototype,key,{get(){return rect(this)[key.endsWith("Width")?"width":"height"]}});
   }
   Object.defineProperty(HTMLInputElement.prototype,"checked",{get(){return this.hasAttribute("checked")},set(b){this.toggleAttribute("checked",!!b)}});
+  // linkedom leaves these assignments on the JS object. Reflect them as
+  // attributes so the native control and the script use the same scale.
+  for(const key of ["min","max","step"]){
+    Object.defineProperty(HTMLInputElement.prototype,key,{
+      configurable:true,enumerable:true,
+      get(){return this.getAttribute(key)??""},
+      set(value){this.setAttribute(key,String(value))}
+    });
+  }
   Object.defineProperty(HTMLInputElement.prototype,"valueAsNumber",{get(){return Number(this.value)},set(n){this.value=String(n)}});
   Object.defineProperty(HTMLSelectElement.prototype,"value",{get(){let o=this.querySelector("[selected]")||this.options[0];return o?(o.getAttribute("value")??o.textContent):""},set(v){for(const o of this.options)o.toggleAttribute("selected",(o.getAttribute("value")??o.textContent)===String(v))}});
   // The virtual DOM uses an HTML parser for SVG fragments. Expand self-closing
