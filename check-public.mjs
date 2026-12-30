@@ -21,6 +21,7 @@ const approved = new Set([
   "test/demo-slider.mjs",
   "test/tag-view.mjs",
   "test/continued-note.mjs",
+  "test/service-management.mjs",
   "test/note-open.mjs",
   "test/verify.mjs",
   "test/flow.mjs",
@@ -169,8 +170,14 @@ for (const [i, row] of files.entries()) {
     )
   )
     reject(i + 1, "本机身份信息");
-  for (const [reason, rule] of detectors)
-    if (rule.test(text)) reject(i + 1, reason);
+  for (const [reason, rule] of detectors) {
+    // This exact string literal is the provider's documented balance route.
+    // Keep checking the entire file for secrets and all other local paths.
+    const source = reason === "本地路径" && file === "src-tauri/src/service_info.rs"
+      ? text.replace(/"https:\/\/api\.moonshot\.cn\/v1\/users\/me\/balance"/g, '""')
+      : text;
+    if (rule.test(source)) reject(i + 1, reason);
+  }
 }
 verifyPoses(poses);
 if (failures) process.exitCode = 1;

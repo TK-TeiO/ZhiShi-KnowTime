@@ -1,4 +1,5 @@
 import { syncIntent } from "./libraryTransfer";
+import { getOptions } from "./customServices";
 import { Dictation } from "./Dictation";
 import { Comparison, PracticeSwitch } from "./English";
 import { readCoaching } from "./englishPractice";
@@ -256,14 +257,15 @@ export function ChatSpace({
     includeHistory
       ? profile.guide(q)
       : undefined;
+  const historyTurns=getOptions(chats.service.provider).historyTurns;
   const plan = useMemo(
     () => buildPrompt(chats.turns, question, reference, includeHistory, personal, undefined, {
-      mode: draft.answerMode, fullPrograms: draft.fullPrograms, image: !!image, practice: practice.enabled,
+      mode: draft.answerMode, fullPrograms: draft.fullPrograms, image: !!image, practice: practice.enabled, historyTurns,
       page: page && !noteRequest(q) ? { index: messages.indexOf(page.source), info: page.info } : undefined,
     }),
-    [chats.turns, question, q, image, page, messages, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms, practice.enabled],
+    [chats.turns, question, q, image, page, messages, reference, includeHistory, personal, draft.answerMode, draft.fullPrograms, practice.enabled, historyTurns],
   );
-  const canChooseSource = includeHistory && !plan.action && chats.turns.some(t => t.compact);
+  const canChooseSource = includeHistory && !plan.action && chats.turns.slice(0,historyTurns).some(t => t.compact);
   const omitted = messages.length - plan.count;
   const noNoteContext =
     !!plan.noteOmitted && plan.count === 0 && !image && !share;
@@ -1110,7 +1112,7 @@ export function ChatSpace({
                         : !includeHistory
                           ? "仅本次问题"
                           : !plan.count
-                            ? "未带入历史 · 共 " + omitted + " 条"
+                            ? historyTurns===0?"模型设置为不带历史":"未带入历史 · 共 " + omitted + " 条"
                             : omitted
                               ? "带上最近 " +
                                 plan.count +
@@ -1164,7 +1166,7 @@ export function ChatSpace({
                         toggleScope(false);
                       }}
                     >
-                      带上当前会话<span>过长时优先保留最近的完整问答</span>
+                      带上当前会话<span>{historyTurns===0?"当前模型不带历史，可在服务管理中调整":historyTurns?"最多带上最近 "+historyTurns+" 轮完整问答":"过长时优先保留最近的完整问答"}</span>
                     </button>
                     <button
                       aria-pressed={!includeHistory}

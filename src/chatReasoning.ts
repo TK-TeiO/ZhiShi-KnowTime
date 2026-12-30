@@ -1,5 +1,6 @@
 import { chatEffort, kimiLevel, openrouterLevel, type ChatCodex, type Thread } from "./conversations.ts";
 import { effortNames } from "./serviceConfig.ts";
+import { getOptions } from "./customServices.ts";
 
 export type CodexModel = { id: string; efforts: string[]; suggested?: string | null };
 export type CodexCatalog = {
@@ -28,22 +29,32 @@ export function chooseCodex(model: CodexModel, effort?: string | null): ChatCode
 export const glmMode = (vision: boolean) => vision ? "glmVisionThinking" : "glmThinking";
 export const routerLabels = { low: "低", high: "高", max: "最高" };
 
+export function modelThinking(provider:string,thread:Thread){
+  const effort=getOptions(provider).effort;
+  return {
+    deepseek:thread.deepseekEffort??openrouterLevel(effort),
+    kimi:kimiLevel(thread.kimiEffort??effort)??"low",
+    glm:thread[glmMode(provider==="glm-vision")]??(effort!=="disabled"),
+    openrouter:openrouterLevel(thread.openrouterEffort??effort)??"max",
+  };
+}
 export function chatReasoning(provider: string, thread: Thread, skip: boolean, independent: boolean) {
+  const defaults=modelThinking(provider,thread);
   if (!independent && (provider === "glm" || provider === "glm-vision")) {
     const vision = provider === "glm-vision";
-    const glmThinking = thread[glmMode(vision)] !== false;
+    const glmThinking = defaults.glm;
     return { args: { glmThinking }, suffix: !glmThinking ? " · 不思考" : vision ? " · 自动思考" : " · 深度思考" };
   }
   if (!independent && provider === "openrouter") {
-    const openrouterEffort = openrouterLevel(thread.openrouterEffort) ?? "max";
+    const openrouterEffort = defaults.openrouter;
     return { args: { openrouterEffort }, suffix: " · " + routerLabels[openrouterEffort] + "强度" };
   }
   if (!independent && provider === "kimi") {
-    const kimiEffort = kimiLevel(thread.kimiEffort) ?? "low";
+    const kimiEffort = defaults.kimi;
     return { args: { kimiEffort }, suffix: " · " + effortNames[kimiEffort] + "强度" };
   }
   if (!independent && provider === "deepseek") {
-    const { deepseekEffort, label } = chatEffort(thread.deepseekEffort, skip);
+    const { deepseekEffort, label } = chatEffort(defaults.deepseek, skip);
     return { args: { deepseekEffort }, suffix: " · " + label };
   }
   if (!independent && provider === "codex") {

@@ -15,6 +15,8 @@ mod qwen_tts;
 #[cfg(windows)]
 mod qwen_setup;
 mod custom_service;
+mod model_options;
+mod service_info;
 mod note_open;
 mod note_recovery;
 mod pet_codex;
@@ -283,7 +285,9 @@ async fn ask_api(
     let profile = if provider.starts_with("svc-") {
         Some(custom_service::resolve(&provider,"chat",profile_rev.as_deref().unwrap_or(""))?)
     } else { None };
-    let official = if provider == "api" || profile.is_some() {
+    let official = if let Some(ref p) = profile {
+        p.info["official"].as_str().map(provider_api::Provider::resolve).transpose()?
+    } else if provider == "api" {
         None
     } else {
         Some(provider_api::Provider::resolve(&provider)?)
@@ -293,7 +297,6 @@ async fn ask_api(
         (p.info["endpoint"].as_str().ok_or("服务地址无效")?,
          p.info["model"].as_str().ok_or("模型无效")?, p.key.clone())
     } else if let Some(api) = official {
-        api.check_input(!image.is_empty())?;
         (api.endpoint(), api.model(), api.auth("chat")?)
     } else {
         (
@@ -302,6 +305,12 @@ async fn ask_api(
             zeroize::Zeroizing::new(key),
         )
     };
+    let settings = if let Some(ref p) = profile {
+        p.info["options"].clone()
+    } else if official.is_some() {
+        custom_service::official_options(&provider)?
+    } else { Value::Null };
+    let options = model_options::validate(&settings,"chat",official,model)?;
     let url = reqwest::Url::parse(endpoint).map_err(|_| "请检查 API 地址")?;
     if url.scheme() != "https"
         && !(url.scheme() == "http"
@@ -316,17 +325,17 @@ async fn ask_api(
     };
     let builder = reqwest::Client::builder();
     let builder = if custom_service::local(&url) { builder.no_proxy() } else { builder };
+    let streaming = send.is_some() && options["stream"] != false;
+    let timeout = options["timeout"].as_u64();
     let client = builder.redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(30))
-        .read_timeout(Duration::from_secs(125))
-        .timeout(Duration::from_secs(if send.is_some() { 900 } else { 125 }))
+        .read_timeout(Duration::from_secs(timeout.unwrap_or(125)))
+        .timeout(Duration::from_secs(timeout.unwrap_or(if streaming { 900 } else { 125 })))
         .build()
         .map_err(err)?;
-    let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":send.is_some()});
-    if let Some(api) = official {
-        let level = if send.is_some() { effort.as_deref() } else { None };
-        api.apply_effort(&mut body, &scope, level)?;
-    }
+    let mut body = json!({"model":model,"messages":[{"role":"user","content":content}],"stream":streaming});
+    let level = if send.is_some() { effort.as_deref() } else { None };
+    model_options::apply(&mut body,&options,official,model,&scope,level,!image.is_empty())?;
     let mut r = client.post(url).json(&body);
     if !auth.is_empty() {
         r = r.bearer_auth(auth.as_str());
@@ -339,7 +348,7 @@ async fn ask_api(
         .await
         .map_err(|_| "连接失败，请检查网络和 API 地址。")?;
     if !resp.status().is_success() {
-        if let Some(api) = official {
+        if let Some(api) = official.filter(|p| p.adapts(model)) {
             return Err(api.http_error(resp.status().as_u16()));
         }
         return Err(format!(
@@ -347,7 +356,7 @@ async fn ask_api(
             resp.status()
         ));
     }
-    if let Some(notify) = send {
+    if let Some(notify) = send.filter(|_| streaming) {
         return chat_stream::read(resp, notify).await;
     }
     let v: Value = resp.json().await.map_err(|_| "无法解析 API 响应")?;
@@ -638,6 +647,7 @@ fn main() {
             speech::speech_profile,
             speech::transcribe_clip,
             custom_service::custom_service,
+            service_info::service_info,
             custom_service::synthesize_custom,
             moss::moss_profile,
             moss::read_english,

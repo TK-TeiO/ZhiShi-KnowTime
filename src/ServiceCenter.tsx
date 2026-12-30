@@ -1,4 +1,5 @@
-import {customLabel,customService,isCustom,localAddress,type CustomKind,type CustomService} from "./customServices";
+import {ModelManager} from "./ModelManager";
+import {customLabel,customService,isCustom,localAddress,officialProfile,type AccountProfile,type CustomKind,type CustomService} from "./customServices";
 import {NamedService,ServiceChoices,type CheckResult} from "./ServiceDirectory";
 import {CustomServiceForm,kindInfo,type ProfileEdit} from "./CustomServiceForm";
 import { useEffect, useState, type ReactNode } from "react";
@@ -62,11 +63,13 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const [tab,page]=useState<Tab>(()=>!fromChat?"assign":customService(current.provider,"chat")?.local
     ||(current.provider==="api"&&localAddress(current.endpoint))?"local":"accounts");
   const [checks,setChecks]=useState<Record<string,CheckResult>>({});
+  const [accountChange,resetChecks]=useState(0);
   const [account,show]=useState<Account>();
   const [edit,open]=useState<ProfileEdit|undefined>(()=>{
     if(!fromChat)return;
     const p=customService(current.provider,"chat");
-    return p?{kind:p.kind,id:p.id}:undefined;
+    const owner=p?.account;
+    return p?{kind:p.kind,id:isCustom(owner)?owner:p.id,initial:p.id}:undefined;
   });
   const [adding,add]=useState(false);
   const [speech,setSpeech]=useState<SpeechProfile|null>();
@@ -84,7 +87,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const isReady=(id:string)=>ready.some(p=>p===id);
   const petSelection=routes.pet??(pet.d.provider==="codex"?"codex":"");
   const profiles=catalog.profiles;
-  const linked:Account[]=options.filter(id=>isReady(id)||(id==="api"&&d.provider==="api"&&!!d.model));
+  const linked:Account[]=options.filter(id=>isReady(id)||!!officialProfile(id)?.rev||(id==="glm"&&!!officialProfile("glm-vision")?.rev)||(id==="api"&&d.provider==="api"&&!!d.model));
   if(speech)linked.push("speech");
   if(moss)linked.push("moss");
   const label=(id:string)=>serviceName(id,d);
@@ -243,13 +246,13 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   }
   function usage(id:string){
     const tasks:string[]=[];
-    if(credentialTab(global.provider)===id)tasks.push("默认 AI");
-    if(credentialTab(next.provider)===id)tasks.push("新对话");
-    if(credentialTab(live.provider)===id)tasks.push("桌宠对话");
+    if(global.provider===id)tasks.push("默认 AI");
+    if(next.provider===id)tasks.push("新对话");
+    if(live.provider===id)tasks.push("桌宠对话");
     for(const [task,title] of learning){
       const target=routes[task]??"follow";
       const provider=target==="follow"?current.provider:target==="default"?global.provider:target;
-      if(credentialTab(provider)===id)tasks.push(title);
+      if(provider===id)tasks.push(title);
     }
     const asrId=id==="speech"?"api":id;
     if(id!=="api"&&asrId===resolved.asr)tasks.push("默认识别");
@@ -259,8 +262,33 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     if(id===resolved.english)tasks.push("英语朗读");
     return tasks.length?tasks.join("、"):"尚未分配";
   }
+  function familyFor(id:string):AccountProfile[]{
+    const root=officialProfile(id)??profiles.find(p=>p.id===id);
+    if(!root)return [];
+    const parent=root.official?credentialTab(root.official):root.account??root.id;
+    const preset=officialProfile(parent);
+    const first=preset??profiles.find(p=>p.id===parent);
+    if(!first)return [];
+    return [first,...(parent==="glm"?[officialProfile("glm-vision")!]:[]),
+      ...profiles.filter(p=>p.id!==parent&&p.account&&credentialTab(p.account)===parent)];
+  }
+  function familyUsage(id:string){
+    const family=familyFor(id);
+    if(family.length<2)return usage(id);
+    const used=family.filter(p=>usage(p.id)!=="尚未分配");
+    if(!used.length)return "尚未分配";
+    const count=new Set(used.flatMap(p=>usage(p.id).split("、"))).size;
+    return used.length+" 个模型用于 "+count+" 项功能";
+  }
+  function groupDescription(id:string){
+    const family=familyFor(id);
+    if(family.length<2)return;
+    const active=family.find(p=>p.id===(p.kind==="chat"?routes.ai:p.kind==="asr"?resolved.asr:resolved.tts));
+    const suffix=active?"默认使用 "+(active.label||active.model):family.slice(0,2).map(p=>p.model).join("、")+(family.length>2?" 等":"");
+    return family.length+" 个模型 · "+suffix;
+  }
   function namedRow(p:CustomService){
-    return <NamedService key={p.id+p.rev} item={p} usage={usage(p.id)}
+    return <NamedService key={p.id+p.rev} item={p} group={groupDescription(p.id)} usage={familyUsage(p.id)}
       manage={()=>{open({kind:p.kind,id:p.id});report("");prompt(undefined);}} added={offer===p.id}
       check={checks[p.rev]} mark={value=>setChecks(previous=>({...previous,[p.rev]:value}))}/>;
   }
@@ -271,14 +299,14 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     const kind=id==="speech"?"asr":id==="moss"?"tts":"chat";
     const info=id==="api"?d.model:id==="speech"?speech?.model:id==="moss"?"英文示范与点词":
       id==="codex"?"共用本机的 Codex 登录":label(id);
-    const disabled=id==="api"&&!isReady(id);
+    const disabled=(id==="api"||!!officialProfile(id))&&!isReady(id);
     const status=id==="codex"?"已登录":disabled?"需补充密钥":"未测试";
     return <NamedService key={id} item={{
       id,kind,label:accountNames[id],detail:info||"已保存的接口",status,disabled,
       model:id==="speech"?speech?.model??"":id==="api"?d.model:"",
       endpoint:id==="api"?d.endpoint:id==="speech"?speech?.endpoint??"":"",
       local:oldLocal(id),chatArgs:()=>serviceArgs("chat",{...d,provider:id},chat.token),
-    }} usage={usage(id)} manage={()=>navigate(oldLocal(id)?"local":"accounts",id)}
+    }} group={groupDescription(id)} usage={familyUsage(id)} manage={()=>navigate(oldLocal(id)?"local":"accounts",id)}
       check={checks[id]} mark={value=>setChecks(previous=>({...previous,[id]:value}))}/>;
   }
   function confirmation(){
@@ -294,7 +322,7 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     </div>;
   }
   function catalogPage(isLocal:boolean){
-    const saved=profiles.filter(p=>p.local===isLocal).sort((a,b)=>Number(b.id===offer)-Number(a.id===offer));
+    const saved=profiles.filter(p=>p.local===isLocal&&(!p.account||p.id===p.account)).sort((a,b)=>Number(b.id===offer)-Number(a.id===offer));
     const accounts=linked.filter(id=>oldLocal(id)===isLocal);
     const empty=!saved.length&&!accounts.length;
     const heading=isLocal?"本地模型":"我的服务";
@@ -346,24 +374,45 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   const mossEditor=<MossSettings onChange={(s,added)=>{
     setMoss(!!s.profile);record(voiceRoutes());if(added||!s.profile)prompt(added?"moss":undefined);
   }}/>;
-  function editor({kind,id}:ProfileEdit){
+  function savedService(id:string,kind:CustomKind){
+    if(!isCustom(id))return;
+    const saved=customService(id,kind);
+    navigate(saved?.local?"local":"accounts");prompt(id);
+    report("已保存「"+(saved?.label??"服务")+"」，没有发送请求。");chat.clearError();
+  }
+  function manager(id:string){
+    const family=familyFor(id);
+    if(!family.length)return null;
+    const root=family[0];
+    const kind=root.kind;
+    const locked=pet.busy&&family.some(p=>p.id===live.provider||p.id===audio.live);
+    return <>
+      {locked&&<small>请先停止实时陪伴，再修改正在使用的服务。</small>}
+      <ModelManager key={root.id} family={family} initial={id} accountChange={accountChange}
+        current={kind==="chat"?routes.ai:kind==="asr"?resolved.asr:resolved.tts}
+        ready={!root.official||isReady(root.id)} locked={locked} canDefault={kind!=="chat"||!pet.busy||routes.pet!=="default"}
+        title={model=>kind==="chat"?label(model):speechName(model)} usage={usage}
+        assign={()=>navigate("assign")} makeDefault={model=>applyDefault(model as ModelId)}
+        saved={model=>savedService(model,kind)} removed={()=>{navigate(tab);report("已移除服务，原有分配不会自动换成其他服务。");}}/>
+    </>;
+  }
+  function editor({kind,id,initial}:ProfileEdit){
     const p=id?customService(id,kind):undefined;
-    const locked=!!id&&pet.busy&&(id===live.provider||id===audio.live);
-    const current=kind==="chat"?routes.ai:kind==="asr"?resolved.asr:resolved.tts;
+    const root=p?familyFor(p.id)[0]:undefined;
+    const presets=kind==="chat"&&!p&&tab==="accounts"&&native?<details className="sm-presets">
+      <summary>使用官方预设</summary>
+      <div className="svc-actions">{(["deepseek","kimi","glm","openrouter"] as const).map(id=>
+        <button type="button" key={id} onClick={()=>navigate("accounts",id)}>{accountNames[id]}</button>)}</div>
+      <small>使用官方地址与专属思考模式。其他服务可直接填写下方表单。</small>
+    </details>:undefined;
     return <section className="ai-service" aria-label="自定义服务">
       <div className="sc-title">
-        <h2>{p?customLabel(p):tab==="local"?kindInfo[kind].local:kindInfo[kind].title}</h2>
+        <h2>{p?root?.official?accountNames[credentialTab(root.official) as Account]:customLabel(root as CustomService):tab==="local"?kindInfo[kind].local:kindInfo[kind].title}</h2>
         <button onClick={()=>navigate(tab)}>返回列表</button>
       </div>
-      {locked&&<small>请先停止实时陪伴，再修改正在使用的服务。</small>}
-      {id&&!p?<p>服务已移除。</p>:<CustomServiceForm key={id??kind} kind={kind} existing={p}
-        localOnly={tab==="local"} locked={locked} done={next=>{
-          const saved=customService(next,kind);
-          navigate(saved?.local?"local":"accounts");prompt(next);
-          report("已保存「"+(saved?.label??"服务")+"」，没有发送请求。");chat.clearError();
-        }} removed={()=>{navigate(tab);report("已移除服务，原有分配不会自动换成其他服务。");}}/>}
+      {id?p?manager(initial&&customService(initial,kind)?initial:p.id):<p>服务已移除。</p>:<CustomServiceForm key={kind} kind={kind} presets={presets}
+        localOnly={tab==="local"} locked={false} done={next=>savedService(next,kind)} removed={()=>navigate(tab)}/>}
       {notice&&<p role="status">{notice}</p>}
-      {p&&current!==p.id&&offerDefault(p.id,kind)}
       {kind==="tts"&&!p&&tab==="accounts"&&native&&!moss&&<details>
         <summary>使用 MOSS 专用音色库</summary>{mossEditor}
       </details>}
@@ -372,20 +421,22 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
   }
   function accounts(){
     if(!account)return catalogPage(tab==="local");
-    const locked=pet.busy&&credentialTab(live.provider)===account;
+    const builtin=!!officialProfile(account);
+    const locked=pet.busy&&(credentialTab(live.provider)===account||familyFor(account).some(p=>p.id===live.provider));
     return <section className="ai-service" aria-label="服务详情" key={account}>
       <div className="sc-title"><h2>{accountNames[account]}</h2>
         <button onClick={()=>navigate(tab)}>返回列表</button>
       </div>
-      {locked&&<p>请先停止实时陪伴，再修改正在使用的服务。</p>}
+      {locked&&!builtin&&<p>请先停止实时陪伴，再修改正在使用的服务。</p>}
       {account==="speech"?<SpeechSettings onChange={(p,added)=>{
         setSpeech(p);record(voiceRoutes());prompt(added?"speech":undefined);
       }}/>:account==="moss"?mossEditor:<AccountEditor {...chat} active={account}
         busy={locked} connections={catalog} changed={ok=>{
-          void catalog.refresh();prompt(ok&&!routes.ai?account:undefined);
+          resetChecks(n=>n+1);setChecks({});void catalog.refresh();prompt(ok&&!routes.ai&&!builtin?account:undefined);report("");
         }}/>}
+      {builtin&&manager(account)}
       {notice&&<p className="settingOk" role="status">{notice}</p>}
-      {(offer===account||(!routes.ai&&account!=="speech"&&account!=="moss"&&isReady(account)))&&
+      {!builtin&&(offer===account||(!routes.ai&&account!=="speech"&&account!=="moss"&&isReady(account)))&&
         offerDefault(account,account==="speech"?"asr":account==="moss"?"tts":"chat")}
     </section>;
   }

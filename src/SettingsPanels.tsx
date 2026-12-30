@@ -59,7 +59,7 @@ export function OfficialSettings({
           ? "验证通过，已在此 Windows 账户下加密保存。"
           : provider === "openrouter" ? "密钥验证通过，已查到免费型号。尚未发送问题。"
           : provider === "glm" ? "GLM-4.7-Flash 已回答测试，尚未测试看图。"
-          : "连接正常，已确认模型可用。",
+          : "密钥验证通过，模型在列表中。尚未发送问题。",
       );
     } catch (e) {
       setError(String(e));
@@ -75,7 +75,7 @@ export function OfficialSettings({
         icon: LockKeyhole,
         action: "清除密钥",
         danger: true,
-        message: (provider === "glm" ? "两款智谱 Flash 模型都会停用。" : "使用该账户的功能将暂时无法调用。")
+        message: "该账户下的所有模型将暂时无法调用。"
           + "其他配置和学习记录会保留，服务商处的密钥仍然有效。",
       }))
     )
@@ -124,7 +124,7 @@ export function OfficialSettings({
             spellCheck={false}
             placeholder={
               saved
-                ? "输入新密钥以替换，留空可测试连接"
+                ? "输入新密钥替换此账户的共用密钥"
                 : `粘贴 ${name} 官方 API Key`
             }
             value={value}
@@ -144,7 +144,7 @@ export function OfficialSettings({
           {loading
             ? "检查中…"
             : saved && !value.trim()
-              ? "测试连接"
+              ? "验证密钥"
               : "验证并保存"}
         </button>
         {saved && (
@@ -159,10 +159,10 @@ export function OfficialSettings({
         )}
       </form>
       {provider === "glm" ? <>
-        <small>两款模型共用一把密钥。文字题选 4.7，截图题选 4.6V。保存后在功能分配或问答顶部切换。</small>
+        <small>账户下的模型共用一把密钥。文字题可以选 4.7，截图题选 4.6V。</small>
         <small>每次验证会向 4.7 发送「仅回复 OK」，占用一次请求。不会发送你的对话、笔记或图片。</small>
       </> : provider === "openrouter" ? <>
-        <small>请用 OpenRouter 的密钥。仅用于 GLM-5.3 免费文字模型，限流或不可用时停下，不切换到付费模型。</small>
+        <small>预设的 GLM-5.3 只走免费线路。自行添加其他模型时注意价格，知时不会自动切换到付费模型。</small>
         <small>验证只检查密钥和免费型号。提问时，文字会经 OpenRouter 转给模型提供方。</small>
       </> : <small>
         本密钥仅供选择这个账户的功能

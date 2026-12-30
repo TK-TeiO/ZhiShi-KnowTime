@@ -190,3 +190,36 @@
   .svc-main>.svc-actions {justify-content:flex-start}
   .sc-center .svc-trial {padding:11px}
 }
+.sm-manager {margin-top:16px;border-top:1px solid var(--edge);padding-top:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.sm-tools,.sm-use,.sm-fixed,.sm-query,.sm-checks,.sm-use strong {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.sm-tools {align-items:flex-end;gap:12px}
+.review .sm-tools label {display:grid;flex:1 1 245px;gap:6px;min-width:0;margin:0;font-size:13px;color:var(--muted)}
+.sm-tools select,.sc-center .sc-editor select,.sc-editor textarea {width:100%;min-width:0;max-width:100%;font-size:14px;color:var(--ink);background:var(--surface);text-overflow:ellipsis}
+.sc-center .sm-tools select {min-height:38px;padding:7px 10px}
+.sm-manager .svc-main {min-height:64px;grid-template-columns:minmax(156px,1.2fr) minmax(120px,1fr) auto auto;padding-bottom:0}
+.sm-manager .svc-line {border-top:none}
+.sm-manager .svc-symbol {flex-basis:32px;height:32px;border-radius:10px}
+.sm-fixed,.sm-use,.sm-query,.sm-info,.sm-options summary span {font-size:13px;color:var(--muted)}
+.sm-use strong,.sm-query strong {color:var(--green);font-weight:600;font-size:13px}
+.sm-fixed code {overflow-wrap:anywhere;min-width:0;font-size:12px}
+.sc-center :is(.sm-use,.sm-query,.sm-options) button {width:fit-content;display:inline-flex;gap:5px;align-items:center;justify-content:center;padding:6px 9px;font-size:13px;color:var(--green);border-radius:8px}
+.sc-center :is(.sm-use,.sm-query) button {background:var(--soft)}
+.sm-checks {column-gap:28px}
+.sc-center .sm-checks .frame-setting {display:inline-flex;align-items:center;gap:8px;font-size:14px}
+.sc-center .sm-checks input {width:16px;height:16px;accent-color:var(--green)}
+.sc-center :is(.sm-options,.sm-presets) {background:var(--soft);border-radius:11px;padding:11px 14px;margin:0}
+.sc-center :is(.sm-options,.sm-presets) summary {cursor:pointer;color:var(--ink);font-weight:550;font-size:14px}
+.sm-options summary span {font-weight:400;padding-left:12px}
+.sm-options fieldset {display:grid;gap:12px;min-width:0;padding:0;margin:14px 0 0;border:0}
+.sc-center .sm-options textarea {min-height:65px;resize:vertical;font-family:monospace}
+.sc-center .sm-presets .svc-actions {justify-content:flex-start;margin:12px 0 6px}
+.sc-center .sm-manager .sc-editor {padding-top:14px;border-top:1px solid var(--edge)}
+.sc-center .sm-info {border-left:3px solid var(--green);padding-left:9px}
+@container (max-width:690px){
+  .sc-center .sm-manager .svc-main {grid-template-columns:minmax(0,1fr) auto;gap:6px}
+  .sm-manager .svc-uses {margin-left:43px}
+  .sm-manager .svc-actions {justify-content:flex-start}
+}
+@container (max-width:480px){
+  .sc-center .sm-manager .svc-main {grid-template-columns:minmax(0,1fr)}
+}

@@ -1523,7 +1523,29 @@ import {
   threadService,
 } from "./src/serviceConfig.ts";
 import {resolveVoice,withoutLegacy} from "./src/voiceRoutes.ts";
-import {setServices,localAddress} from "./src/customServices.ts";
+import {setServices,localAddress,getServices,officialProfile} from "./src/customServices.ts";
+
+test("模型参数独立，既有对话中的选择优先，历史可限最近一轮或关闭",()=>{
+  const id="svc-"+"7".repeat(32);
+  const base=officialProfile("deepseek");
+  try{
+    setServices([{...base,label:"日常解答",options:{effort:"high",vision:false}},
+      {...base,builtin:false,id,model:"custom-other",options:{vision:true}}]);
+    assert.equal(getServices().length,1);
+    assert.equal(officialProfile("deepseek").label,"日常解答");
+    assert.equal(chatReasoning("deepseek",{},false,false).args.deepseekEffort,"high");
+    assert.equal(chatReasoning("deepseek",{deepseekEffort:"max"},false,false).args.deepseekEffort,"max");
+    assert.equal(chatReasoning("deepseek",{},true,false).args.deepseekEffort,"off");
+    assert.equal(textOnly("deepseek"),true);
+    assert.equal(textOnly(id),false);
+    const turns=contextTurns(["远处的旧题","最近的题"].flatMap(text=>[{role:"user",text},{role:"assistant",text:"解答"}]));
+    const prompt=historyTurns=>buildPrompt(turns,"当前问题","指定资料",true,undefined,undefined,{historyTurns}).prompt;
+    assert.doesNotMatch(prompt(1),/远处的旧题/);
+    assert.match(prompt(1),/最近的题/);
+    assert.doesNotMatch(prompt(0),/最近的题|远处的旧题/);
+    assert.match(prompt(0),/指定资料/);
+  }finally{setServices([]);}
+});
 
 test("服务中心首次使用不选厂商，默认、最近、固定与历史模型互不覆盖",()=>{
   const d={...defaultService(),...freshRouting(),lastChatModel:{provider:"kimi"}};

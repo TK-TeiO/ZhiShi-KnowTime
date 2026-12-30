@@ -1,4 +1,4 @@
-import {getServices, subscribeServices, setServices, type CustomService} from "./customServices";
+import {getServices, subscribeServices, setServices, type AccountProfile} from "./customServices";
 import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
 import { collectExcerpts, localOnly } from "./excerpts.ts";
@@ -256,7 +256,7 @@ function App({ initial }: { initial: Data }) {
     if(!native)return;
     let cancelled=false;
     const initialList=getServices();
-    void call<CustomService[]>("custom_service",{action:"list"}).then(items=>{
+    void call<AccountProfile[]>("custom_service",{action:"list"}).then(items=>{
       if(!cancelled&&getServices()===initialList)setServices(items);
     }).catch(()=>{ /* Missing profiles never fall back to another destination. */ });
     return ()=>{cancelled=true;};

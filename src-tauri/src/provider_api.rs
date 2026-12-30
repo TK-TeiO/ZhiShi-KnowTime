@@ -48,7 +48,7 @@ impl Provider {
         }
     }
 
-    fn catalog(self) -> Option<&'static str> {
+    pub fn catalog(self) -> Option<&'static str> {
         match self {
             Self::DeepSeek => Some("https://api.deepseek.com/models"),
             Self::Kimi => Some("https://api.moonshot.cn/v1/models"),
@@ -65,6 +65,10 @@ impl Provider {
             Self::GlmVision => "glm-4.6v-flash",
             Self::OpenRouter => "z-ai/glm-5.3:free",
         }
+    }
+
+    pub fn adapts(self, model: &str) -> bool {
+        model == self.model() || (matches!(self, Self::DeepSeek) && model == "deepseek-pro")
     }
 
     pub fn check_input(self, has_image: bool) -> R<()> {

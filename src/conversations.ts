@@ -259,7 +259,7 @@ export function buildPrompt(
   includeHistory = true,
   personal?: string,
   noteGuide?: string,
-  options: { mode?: AnswerMode; fullPrograms?: boolean; image?: boolean; practice?: boolean;
+  options: { mode?: AnswerMode; fullPrograms?: boolean; image?: boolean; practice?: boolean; historyTurns?:number;
     page?: { index: number; info: string } } = {},
 ) {
   const action = noteGuide ? undefined : studyIntent(question);
@@ -290,7 +290,7 @@ export function buildPrompt(
   let count = 0;
   let savedBytes = 0;
   if (includeHistory && !noteGuide) {
-    for (const turn of turns) {
+    for (const turn of turns.slice(0,options.historyTurns)) {
       const sent = !action && !options.fullPrograms && turn.compact ? turn.compact : turn;
       if (sent.size > remaining) break;
       count += turn.count;

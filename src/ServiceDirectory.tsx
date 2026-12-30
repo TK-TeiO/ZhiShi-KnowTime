@@ -51,10 +51,10 @@ export function TrialInput({source,finish,close}:{source:SpeechProfile|"local";f
 }
 
 export type CheckResult={tone:StateTone;text:string;message?:string};
-export function NamedService({item:p,usage,manage,added,check,mark}:{
+export function NamedService({item:p,usage,manage,added,check,mark,trialLabel,disabled,group}:{
   item:CustomService|{id:string;label:string;kind:CustomKind;endpoint:string;local:boolean;model:string;
     detail:string;status:string;disabled:boolean;chatArgs?:()=>Record<string,unknown>};
-  usage:string;manage:()=>void;added?:boolean;
+  usage:string;manage?:()=>void;added?:boolean;trialLabel?:string;disabled?:boolean;group?:string;
   check?:CheckResult;mark:(s:CheckResult)=>void;
 }){
   const [trial,show]=useState(false);
@@ -105,12 +105,12 @@ export function NamedService({item:p,usage,manage,added,check,mark}:{
   const Action=active?Square:p.kind==="chat"?Wifi:p.kind==="asr"?AudioLines:Volume2;
   const label=p.kind==="chat"?"测试连接":p.kind==="asr"?trial?"收起":"试转写":active?"停止":"试听";
   return <ServiceRow kind={p.kind} icon={p.kind==="chat"?(p.local?Monitor:Cloud):symbols[p.kind]} name={name}
-      description={info}
+      description={group||info}
       usage={usage} manage={manage} accent={added}
-      status={active?<RowState tone="busy">{clip.preparing?"生成中":"播放中"}</RowState>:
+      status={group?<RowState>{legacy&&p.disabled?p.status:"可按模型试用"}</RowState>:active?<RowState tone="busy">{clip.preparing?"生成中":"播放中"}</RowState>:
         <RowState tone={check?.tone}>{check?.text??(legacy?p.status:"未测试")}</RowState>}
-      actions={<button disabled={busy||(legacy&&p.disabled)} onClick={()=>void test()}><Action size={15}/>{label}</button>}>
-    {error&&<small role="alert" className="svc-error">{error}</small>}
+      actions={!group&&<button disabled={disabled||busy||(legacy&&p.disabled)} onClick={()=>void test()}><Action size={15}/>{trialLabel??label}</button>}>
+    {!group&&error&&<small role="alert" className="svc-error">{error}</small>}
     {trial&&<TrialInput source={{...(!legacy?{id:p.id,rev:p.rev}:{}),endpoint:p.endpoint,model:p.model}}
       close={()=>show(false)} finish={()=>mark({tone:"ok",text:"转写通过"})}/>}
   </ServiceRow>;

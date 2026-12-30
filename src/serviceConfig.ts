@@ -1,4 +1,4 @@
-import {customLabel,customService,isCustom,type CustomId} from "./customServices.ts";
+import {customLabel,customService,isCustom,officialProfile,supportsImage,type CustomId} from "./customServices.ts";
 import type { ChatBook } from "./conversations";
 
 // 学习库只保存服务偏好。密钥由各自的会话或 Windows 凭据文件提供。
@@ -140,16 +140,19 @@ export const defaultService = (): ServiceConfig => ({
 });
 export const chatProviders = ["codex", "deepseek", "kimi", "glm", "glm-vision", "openrouter", "api"] as const;
 export const chatOnly = (id: string) => id === "kimi" || id === "glm" || id === "glm-vision" || id === "openrouter";
-export const textOnly = (id: string) => id === "glm" || id === "openrouter";
+export function textOnly(id:string){
+  const p=officialProfile(id)??customService(id,"chat");
+  return p ? !supportsImage(p) : false;
+}
 export const credentialTab = (id: string) => id === "glm-vision" ? "glm" : id;
 export const serviceName = (id: string, d: ServiceConfig) =>
   isCustom(id) ? (customService(id,"chat") ? customLabel(customService(id,"chat")!) : "服务不可用") :
-  id === "none" ? "未选择模型" : id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
+  officialProfile(id)?.label || (id === "none" ? "未选择模型" : id === "codex" ? "Codex CLI" : id === "deepseek" ? "DeepSeek · Flash"
     : id === "kimi" ? "Kimi · K3.2 Flash"
     : id === "glm" ? "GLM-4.7-Flash · 文字"
     : id === "glm-vision" ? "GLM-4.6V-Flash · 看图"
     : id === "openrouter" ? "GLM-5.3 · 免费"
-    : id === "api" ? d.model.trim() || "自定义 API" : "未识别的服务";
+    : id === "api" ? d.model.trim() || "自定义 API" : "未识别的服务");
 
 export function customReady(d: ServiceConfig, key: string) {
   try {

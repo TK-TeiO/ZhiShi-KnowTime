@@ -57,7 +57,7 @@ export function useConnections(d:ChatSettings, token:string) {
   const profiles=useSyncExternalStore(subscribeServices,getServices);
   const ready:ModelId[]=chatProviders.filter(p=>p==="codex"?login==="ready":
     p==="api"?customReady(d,token):keys[credentialTab(p)]);
-  ready.push(...profiles.filter(p=>p.kind==="chat").map(p=>p.id));
+  ready.push(...profiles.filter(p=>p.kind==="chat"&&(!p.official||keys[credentialTab(p.official)])).map(p=>p.id));
   return {ready,keys,login,refresh,checked,profiles};
 }
 

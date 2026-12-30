@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent, type RefObject } f
 import { Brain, Check, RefreshCw } from "lucide-react";
 import { chatEffort, kimiLevel, kimiLevels, openrouterLevel, openrouterLevels, type ChatCodex } from "./conversations";
 import { effortNames } from "./serviceConfig";
-import { chooseCodex, cleanChatCodex, codexLabel, glmMode, routerLabels, type CodexCatalog } from "./chatReasoning";
+import { chooseCodex, cleanChatCodex, codexLabel, glmMode, modelThinking, routerLabels, type CodexCatalog } from "./chatReasoning";
 import { call, native } from "./model";
 import type { Chats } from "./useChats";
 
@@ -17,7 +17,7 @@ function DeepSeekThinking({ chats, input }: Props) {
   const name = useId();
   const { current, draft, edit } = chats;
   const enabled = !draft.skipThinking;
-  const selected = chatEffort(current.deepseekEffort);
+  const selected = chatEffort(modelThinking("deepseek",current).deepseek);
   const keepSelection = (event: MouseEvent) => {
     if (event.button === 0 && document.activeElement === input.current) event.preventDefault();
   };
@@ -46,7 +46,7 @@ function KimiThinking({ chats }: Props) {
   const { current } = chats;
   return <label className="codex-option" title="Kimi K3.2 Flash 始终开启思考。高档适合难题，通常需要更多时间和额度。">
     Kimi 思考
-    <select aria-label="Kimi 思考强度" value={kimiLevel(current.kimiEffort) ?? "low"}
+    <select aria-label="Kimi 思考强度" value={modelThinking("kimi",current).kimi}
       onChange={e => chats.changeThread(current.id, { kimiEffort: kimiLevel(e.target.value) })}>
       {kimiLevels.map(level => <option key={level} value={level}>{effortNames[level]}</option>)}
     </select>
@@ -56,7 +56,7 @@ function KimiThinking({ chats }: Props) {
 function GlmThinking({ chats, input }: Props) {
   const vision = chats.service.provider === "glm-vision";
   const key = glmMode(vision);
-  const enabled = chats.current[key] !== false;
+  const enabled = modelThinking(chats.service.provider,chats.current).glm;
   return <button type="button" className="deep-thinking" role="switch" aria-checked={enabled}
     title={vision ? "开启时由视觉模型按题目判断是否思考，选择记在当前对话" : "仅改变当前对话中 GLM-4.7-Flash 的思考模式"}
     onMouseDown={e => { if (e.button === 0 && document.activeElement === input.current) e.preventDefault(); }}
@@ -69,7 +69,7 @@ function OpenRouterThinking({ chats }: Props) {
   const { current } = chats;
   return <label className="codex-option" title="OpenRouter · GLM-5.3 免费线路始终思考，默认最高。只接收文字。">
     GLM-5.3 思考
-    <select aria-label="GLM-5.3 思考强度" value={openrouterLevel(current.openrouterEffort) ?? "max"}
+    <select aria-label="GLM-5.3 思考强度" value={modelThinking("openrouter",current).openrouter}
       onChange={e => chats.changeThread(current.id, { openrouterEffort: openrouterLevel(e.target.value) })}>
       {openrouterLevels.map(level => <option key={level} value={level}>{routerLabels[level]}</option>)}
     </select>

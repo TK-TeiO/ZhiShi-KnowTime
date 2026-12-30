@@ -1,4 +1,4 @@
-import {customService,isCustom} from "./customServices.ts";
+import {customService,isCustom,type ModelOptions} from "./customServices.ts";
 import { readBrowserChat } from "./replyStream.ts";
 import { previewArchive, previewRecovery, type RecoveryRequest } from "./noteRecovery.ts";
 import type { ChatSettings, ServiceConfig } from "./serviceConfig";
@@ -261,9 +261,12 @@ export async function call<T>(
     return (prev.revision + 1) as T;
   }
   if (cmd === "codex_status") return "missing" as T;
+  let options:ModelOptions={};
   if (cmd==="ask"&&isCustom(args.provider)) {
     const profile=customService(args.provider,"chat");
     if (!profile?.local||profile.rev!==args.profileRev) throw Error("请重新选择本机服务");
+    options=profile.options??{};
+    if(args.image&&options.vision===false)throw Error("这个模型未启用看图。");
     args={...args,provider:"api",endpoint:profile.endpoint,model:profile.model,key:""};
   }
   if (cmd === "ask" && args.provider === "api") {
@@ -279,7 +282,8 @@ export async function call<T>(
           { type: "image_url", image_url: { url: args.image } },
         ]
       : args.prompt;
-    const stream = args.scope === "chat" && typeof args.receive === "function";
+    const stream = options.stream!==false && args.scope === "chat" && typeof args.receive === "function";
+    const timeout=options.timeout?options.timeout*1000:stream?900000:120000;
     const res = await fetch(url, {
       method: "POST",
       redirect: "error",
@@ -288,7 +292,9 @@ export async function call<T>(
         ...(args.key ? { Authorization: "Bearer " + args.key } : {}),
       },
       body: JSON.stringify({
-        ...(stream ? { stream } : {}),
+        ...Object.fromEntries(Object.entries(options.extra??{}).filter(([k])=>["seed","top_p","presence_penalty","frequency_penalty"].includes(k))),
+        max_tokens:options.maxTokens,temperature:options.temperature,
+        ...(stream||options.stream===false ? { stream } : {}),
         model: args.model,
         messages: [{ role: "user", content }],
       }),
@@ -296,9 +302,9 @@ export async function call<T>(
         args.signal instanceof AbortSignal
           ? AbortSignal.any([
               args.signal,
-              AbortSignal.timeout(stream ? 900000 : 120000),
+              AbortSignal.timeout(timeout),
             ])
-          : AbortSignal.timeout(120000),
+          : AbortSignal.timeout(timeout),
     });
     if (!res.ok) throw Error("API " + res.status);
     if (stream)
