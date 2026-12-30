@@ -3,17 +3,18 @@ import { invoke } from "@tauri-apps/api/core";
 import {getDocument, PDFDataRangeTransport, GlobalWorkerOptions, Util, type PDFDocumentProxy, type PDFPageProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.mjs?url";
 import {SlideDeck,SlidePage} from "./slides";
+import {FlowBook,FlowPage} from "./flowBooks";
 
 GlobalWorkerOptions.workerSrc=worker;
 const resources=new URL(import.meta.env.DEV?"/node_modules/pdfjs-dist/":"/pdf/",location.href).href;
 export type Position={page:number;zoom:number;term:string;y:number};
-export type Book={id:string;format:"PDF"|"PPTX";title:string;pages:number;size:number;pos:Partial<Position>;indexed:number};
-export type ReaderDoc=PDFDocumentProxy|SlideDeck;
-type ReaderPage=PDFPageProxy|SlidePage;
+export type Book={id:string;format:"PDF"|"PPTX"|"MD"|"DOCX"|"EPUB";title:string;pages:number;size:number;pos:Partial<Position>;indexed:number};
+export type ReaderDoc=PDFDocumentProxy|SlideDeck|FlowBook;
+type ReaderPage=PDFPageProxy|SlidePage|FlowPage;
 export type Run=[string,number,number,number,number];
 export type Kind="text"|"scan"|"ocr"|"failed";
 export type Hit={id:string;n:number;kind:Kind;excerpt:string};
-export type Chapter={title:string;page:number;depth:number};
+export type Chapter={title:string;page:number;depth:number;y?:number};
 export function data<T=void>(action:string,args:object={}){
   return invoke<T>("book_data",{action,args});
 }
@@ -26,8 +27,9 @@ async function bytes(src:Source,begin:number,end:number){
   for(let i=begin;i<end;i+=4*chunk)result.set(await bytes(src,i,Math.min(end,i+4*chunk)),i-begin);
   return result;
 }
-export async function loadBook(src:Source,fail:(e:string)=>void){
+export async function loadBook(src:Source,fail:(e:string)=>void,signal?:AbortSignal){
   if(src.format==="PPTX")return SlideDeck.open(src.id);
+  if(src.format!=="PDF")return FlowBook.open(src.id,src.format,src.size,signal);
   const initial=await bytes(src,0,Math.min(chunk,src.size));
   let stopped=false;
   class Ranges extends PDFDataRangeTransport{
@@ -58,7 +60,7 @@ export async function importFile(progress:(n:number)=>void,signal:AbortSignal){
       progress(Math.floor(100*offset/file.size));
     }
     signal.throwIfAborted();
-    const doc=await loadBook({id:"pending:"+token,...file},()=>{});
+    const doc=await loadBook({id:"pending:"+token,...file},()=>{},signal);
     const n=doc.numPages;
     try{if(doc instanceof SlideDeck)await doc.getPage(1)}
     finally{await doc.loadingTask.destroy()}
@@ -67,6 +69,7 @@ export async function importFile(progress:(n:number)=>void,signal:AbortSignal){
   }catch(e){await data("cancel",{token}).catch(()=>{});throw e}
 }
 export async function chapters(source:ReaderDoc){
+  if(source instanceof FlowBook)return source.outline;
   if(source instanceof SlideDeck)return Array.from({length:source.numPages},(_,i)=>({title:"幻灯片 "+(i+1),page:i+1,depth:0}));
   const doc=source;
   const roots=await doc.getOutline(),result:Chapter[]=[];
@@ -88,7 +91,7 @@ export async function chapters(source:ReaderDoc){
 }
 
 export function render(page:ReaderPage,canvas:HTMLCanvasElement,pixels:number){
-  if(page instanceof SlidePage)return page.render(canvas,pixels);
+  if(page instanceof SlidePage||page instanceof FlowPage)return page.render(canvas,pixels);
   const view=page.getViewport({scale:1});
   const scale=Math.min(pixels/view.width,3600/Math.max(view.width,view.height));
   const viewport=page.getViewport({scale});
@@ -96,7 +99,7 @@ export function render(page:ReaderPage,canvas:HTMLCanvasElement,pixels:number){
   return page.render({canvas,viewport,background:"white"});
 }
 async function readText(page:ReaderPage){
-  if(page instanceof SlidePage)return page.runs;
+  if(page instanceof SlidePage||page instanceof FlowPage)return page.runs;
   const view=page.getViewport({scale:1});
   const {items}=await page.getTextContent();
   const runs:Run[]=[];
@@ -128,7 +131,7 @@ const windowsOcr:OcrProvider={
 async function recognize(page:ReaderPage,provider:OcrProvider,signal:AbortSignal){
   const canvas=document.createElement("canvas");
   try{
-    await (page instanceof SlidePage?page.render(canvas,1700,true):render(page,canvas,1700)).promise;
+    await (page instanceof SlidePage||page instanceof FlowPage?page.render(canvas,1700,true):render(page,canvas,1700)).promise;
     return await provider.recognize(canvas,signal);
   }finally{canvas.width=canvas.height=0}
 }

@@ -68,3 +68,13 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb-stage>p {position:absolute;top:40px;left:28px}
 .tb .tb-foot {padding:3px 16px;justify-content:space-between;font-size:13px}
 .tb-foot span {flex:1}
+.tb .tb-ink-bar {display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:5px 12px;border-bottom:1px solid var(--edge);min-height:44px}
+.tb .tb-ink-bar button {padding:5px 8px;gap:5px;font-size:13px}
+.tb .tb-ink-bar small {margin-left:auto}
+.tb .tb-ink-bar .tb-swatch {padding:4px}
+.tb .tb-swatch i {width:17px;height:17px;border-radius:50%;box-shadow:inset 0 0 0 1px #0001}
+.tb .tb-swatch[aria-pressed=true] i {outline:2px solid var(--ink);outline-offset:2px}
+.tb .tb-page .tb-ink {position:absolute;inset:0;width:100%;height:100%;z-index:1;user-select:none}
+.tb .tb-page mark {z-index:0}
+.tb .tb-page .tb-ink {mix-blend-mode:multiply}
+@media(max-width:1130px){.tb .tb-ink-bar button span {display:none}}

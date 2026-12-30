@@ -475,6 +475,7 @@ function App({ initial }: { initial: Data }) {
   const today = date(new Date(now)),
     timerText = displayTime(d, now);
   const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[]}>();
+  const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
   const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
   const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
   async function visitTag(item:TagHit,notePage?:number,term?:string,matchedPages?:number[]){
@@ -1584,6 +1585,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              openBook={ref=>go(booksPage,()=>{hideBookPanel(false);setBookJump({...ref})})}
               showTags={openTags}
               due={due} recall={(noteId,create)=>openRecall({noteId,create})}
               teach={noteId=>openGrowth({bookId:partnerBook,noteId})}
@@ -1735,9 +1737,11 @@ function App({ initial }: { initial: Data }) {
           </React.Fragment>
           {booksMounted && <React.Suspense fallback={page===booksPage?<p>正在打开学习资料…</p>:null}>
             <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
+              jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
               ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
-              note={(title,text)=>go(notesPage,()=>{
+              note={(title,text,source)=>go(notesPage,()=>{
                 const entry=newKnowledgeNote(today,"教材摘录");
+                entry.document.bookRef=source;
                 entry.document.title=title.slice(0,60);
                 entry.text=text;
                 setClipVisit("");

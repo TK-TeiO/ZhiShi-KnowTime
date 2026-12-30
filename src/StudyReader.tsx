@@ -94,6 +94,7 @@ type ReaderProps = {
   save: (n: Entry, stayOpen?: boolean) => void;
   remove: (n: Entry, dirty?: boolean) => void;
   inline?: {
+    openBook?:(ref:import("./bookRef").BookRef)=>void;
     showTags?:(tag:string)=>void;
     recoveryOf?:string;
     leave: LeaveNote;
@@ -1063,6 +1064,9 @@ function ReaderView({
                 />
               )}
               {metadata}
+              {inline?.openBook&&doc.bookRef&&<button type="button" className="ks-latest" onClick={()=>inline.openBook?.(doc.bookRef!)}>
+                <b>回到资料原文</b><span>第 {doc.bookRef.page} 页</span><ChevronRight/>
+              </button>}
               {followups && !outlineOnly && (
                 <button type="button" className="ks-latest" onClick={() => jump(doc.pages.length - 1)}>
                   <MessageCircle/><b>最新追问</b><span>{doc.pages.at(-1)!.question}</span><ChevronRight/>

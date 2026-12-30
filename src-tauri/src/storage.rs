@@ -195,7 +195,7 @@ pub(crate) fn pick_local(pdf: bool) -> R<Option<String>> {
                 .map_err(err)?;
             if pdf {
                 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-                picker.SetFileTypes(&[COMDLG_FILTERSPEC{pszName:w!("PDF 教材和 PPTX 课件"),pszSpec:w!("*.pdf;*.pptx")}]).map_err(err)?;
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC{pszName:w!("学习资料"),pszSpec:w!("*.pdf;*.pptx;*.docx;*.md;*.markdown;*.epub")}]).map_err(err)?;
                 picker.SetTitle(w!("选择要复制到书架的资料")).map_err(err)?;
             } else {
                 picker.SetTitle(w!("选择知时数据文件夹")).map_err(err)?;

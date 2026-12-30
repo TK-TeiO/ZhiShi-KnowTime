@@ -1,4 +1,5 @@
 import type { Data, Entry, Item } from "./model";
+import {readBookRef} from "./bookRef.ts";
 import { checkedProgress, image } from "./noteFormat.ts";
 import { readBoard } from "./noteBoard.ts";
 import { readExcerpt } from "./excerpts.ts";
@@ -59,6 +60,7 @@ const layout = optional(fields({revision:str,widths:list(num),items:list(fields(
 const page = fields({question:str,answer:str,originId:text,missing:flag,tags:optional(strings),
   picture:image,layout,excerpt:optional(readExcerpt)});
 const documentFields = fields({
+  bookRef:optional(v=>{const ref=readBookRef(v);check(ref);return ref;}),
   version:(v):1=>{check(v===1);return 1;},title:str,section:str,layout,
   board:optional(v=>readBoard(v,image)),localOnly:optional((v):true=>{check(v===true);return true;}),
   tags:optional(strings),points:optional(strings),originIds:optional(strings),summaryOmitted:optional(count),

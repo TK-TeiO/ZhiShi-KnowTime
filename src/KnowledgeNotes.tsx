@@ -42,6 +42,7 @@ import { mapKey, type MapBook, type SectionLayout } from "./sectionMap";
 
 const PreviewTags=memo(ListPreview);
 type Props = {
+  openBook:(ref:import("./bookRef").BookRef)=>void;
   due:number;
   recall:(id:string,create:boolean)=>void;
   teach:(id:string)=>void;
@@ -73,6 +74,7 @@ type Props = {
 };
 
 export function KnowledgeNotes({
+  openBook,
   due,recall,teach,
   shelf,changeShelf,organizeNotes,
   maps, onMap,
@@ -505,7 +507,7 @@ export function KnowledgeNotes({
           query={reader.query}
           matchedPages={reader.matchedPages}
           initialPage={reader.page}
-          inline={{ leave,showTags:browseTags,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
+          inline={{ openBook,leave,showTags:browseTags,recoveryOf:reader.recoveryOf, write:async (n,retry)=>{
             const ok=await writeNote(n,retry);
             if(ok) setReader(old=>!old.entry?.id||old.entry.id===n.id?{...old,entry:n}:old);
             return ok;

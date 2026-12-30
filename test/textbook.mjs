@@ -45,9 +45,9 @@ function zip(parts){
   const files=[],directory=[];
   let offset=0;
   for(const [name,content] of Object.entries(parts)){
-    const path=Buffer.from(name),raw=Buffer.from(content),bytes=deflateRawSync(raw);
+    const path=Buffer.from(name),raw=Buffer.from(content),bytes=name==="mimetype"?raw:deflateRawSync(raw);
     const local=Buffer.alloc(30),entry=Buffer.alloc(46);
-    local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(8,8);
+    local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(name==="mimetype"?0:8,8);
     local.writeUInt32LE(crc32(raw),14);local.writeUInt32LE(bytes.length,18);local.writeUInt32LE(raw.length,22);
     local.writeUInt16LE(path.length,26);
     entry.writeUInt32LE(0x02014b50);entry.writeUInt16LE(20,4);local.copy(entry,6,4,30);
@@ -85,12 +85,44 @@ async function makeDeck(page){
     "_rels/.rels":rels([["main","officeDocument","ppt/presentation.xml"]]),
     "ppt/presentation.xml":'<p:presentation '+ns+'><p:sldIdLst><p:sldId id="257" r:id="s2"/><p:sldId id="256" r:id="s1"/><p:sldId id="258" r:id="s3"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>',
     "ppt/_rels/presentation.xml.rels":rels([1,2,3].map(n=>["s"+n,"slide","slides/slide"+n+".xml"])),
-    "ppt/slides/slide2.xml":slide(shape(2,["408  ·  页面","置换"],380000,3600)+shape(3,["三个页框已满。访问页面 4 时，该换出哪一页？"],1300000,2150)+picture),
+    "ppt/slides/slide2.xml":slide(shape(2,["408  ·  页面","置换  ·  知时自编示例"],380000,3600)+shape(3,["三个页框已满。按 LRU 访问页面 4 时，该换出哪一页？"],1300000,2150)+picture),
     "ppt/slides/slide1.xml":slide(shape(2,["LRU"],380000,3600)),
     "ppt/slides/slide3.xml":slide(picture),
     "ppt/slides/_rels/slide2.xml.rels":refs,"ppt/slides/_rels/slide3.xml.rels":refs,
     "ppt/media/frames.png":Buffer.from(png,"base64")
   });
+}
+async function samples(page){
+  const chart=Buffer.from(await page.evaluate(()=>{
+    const c=document.createElement("canvas");c.width=1250;c.height=460;
+    const g=c.getContext("2d");g.fillStyle="#eef6f6";g.fillRect(0,0,c.width,c.height);
+    g.font="bold 37px sans-serif";g.fillStyle="#17675f";g.fillText("队首出队                                       队尾入队",70,84);
+    for(let i=0;i<4;i++){
+      g.fillStyle=i?"#cee8e3":"#196e64";g.fillRect(72+i*280,138,250,180);
+      g.font="bold 60px sans-serif";g.fillStyle=i?"#164d46":"#ffffff";g.fillText("ABCD"[i],174+i*280,250);
+    }
+    g.fillStyle="#29584c";g.font="36px sans-serif";g.fillText("先进入的 A，将最先离开。",72,401);
+    return c.toDataURL().split(",")[1];
+  }),"base64");
+  const base="http://schemas.openxmlformats.org/",rel=base+"officeDocument/2006/relationships";
+  const link=(type,path)=>'<Relationships xmlns="'+base+'package/2006/relationships"><Relationship Id="rId1" Type="'+rel+'/'+type+'" Target="'+path+'"/></Relationships>';
+  const p=(s,h=false)=>'<w:p>'+(h?'<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>':'')+'<w:r><w:t>'+s+'</w:t></w:r></w:p>';
+  const word=zip({
+    "[Content_Types].xml":'<Types xmlns="'+base+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    "_rels/.rels":link("officeDocument","word/document.xml"),
+    "word/_rels/document.xml.rels":link("image","media/queue.png"),"word/media/queue.png":chart,
+    "word/document.xml":'<w:document xmlns:w="'+base+'wordprocessingml/2006/main" xmlns:a="'+base+'drawingml/2006/main" xmlns:r="'+rel+'"><w:body>'+p("队列与栈 · 知时自编示例",true)+p("队列遵循先进先出，像排队买票一样。")+p("假设 A、B、C、D 依次入队，谁会先离开？")+'<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p>'+p("换成栈，会发生什么？",true)+p("栈遵循后进先出。依次压入 A、B、C、D，第一次弹出的是 D。")+'</w:body></w:document>'
+  });
+  const html=body=>'<html xmlns="http://www.w3.org/1999/xhtml"><head><title>知时自编</title></head><body>'+body+'</body></html>';
+  const epub=zip({
+    mimetype:"application/epub+zip",
+    "META-INF/container.xml":'<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "OPS/book.opf":'<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">zhishi-queue</dc:identifier><dc:title>排队的规则</dc:title><dc:language>zh</dc:language><meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata><manifest><item id="a" href="text/a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="text/b.xhtml" media-type="application/xhtml+xml"/><item id="pic" href="queue.png" media-type="image/png"/><item id="nav" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+    "OPS/nav.xhtml":html('<nav xmlns:epub="http://www.idpf.org/2007/ops" epub:type="toc"><ol><li><a href="text/b.xhtml">排队</a></li><li><a href="text/a.xhtml">练习</a></li></ol></nav>'),
+    "OPS/text/b.xhtml":html('<h1>排队的规则 · 知时自编示例</h1><p>先进先出就是 FIFO。</p><img src="../queue.png" alt="排队示意图"/>'),
+    "OPS/text/a.xhtml":html('<h1>小练习</h1><p>从队首连续取走两项，下一位是 C。</p>'),"OPS/queue.png":chart
+  });
+  return {md:Buffer.from("# 队列笔记 · 知时自编示例\n\n先来的先走，这条规则叫 **先进先出**。\n\n## 记住两端\n\n- 从队尾加入\n- 从队首取出\n\n# 小练习\n\n依次入队 A、B、C。先让 A 出队，再加入 D。\n\n此刻的队首是 B。"),docx:word,epub};
 }
 await mkdir(out,{recursive:true});
 await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),fixture(),async(start,read,library)=>{
@@ -183,7 +215,8 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await click("保存笔记");
    for(let i=0;i<40&&!read().notes.some(n=>n.text.includes("PDF 第 2 页"));i++)await page.waitForTimeout(100);
    assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
-   await click("学习资料");
+   assert.ok(read().notes.some(n=>n.document?.bookRef?.page===2));
+   await click(/回到资料原文/);
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
    await click("书架");await page.getByLabel("搜索书架").fill("");
    await click(/移除 408/);await click("确认移除");await page.locator(".tb-empty").waitFor();
@@ -225,6 +258,81 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await click(/移除 408/);await click("确认移除");await page.locator(".tb-empty").waitFor();
    assert.deepEqual(await readFile(file),deck);
    console.log("PPTX 放映顺序、图文、短文字、无文字页、搜索定位、去重、重启、问答和移除通过");
+   await click("知识笔记");
+   await page.locator(".kn-list b").filter({hasText:"PDF 第 2 页"}).first().click();
+   await click(/回到资料原文/);await page.getByText(/原文件不在当前书架/).waitFor();
+   const files=await samples(page);
+   for(const [ext,bytes] of Object.entries(files)){
+     await writeFile(join(library,"示例."+ext),bytes);
+     await writeFile(join(out,"知时自编 · 队列."+ext),bytes);
+     await upload();
+     const view=n=>page.getByLabel(ext.toUpperCase()+" 阅读页 "+n,{exact:true});
+     await view(1).waitFor();
+     if(ext!=="md"){
+       assert.ok(await view(1).evaluate(c=>{
+         const pixels=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+         let green=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]<40&&pixels[i+1]>85&&pixels[i+2]>80)green++;
+         return green>5000;
+       }),"文档内嵌图未显示");
+     }
+     await shot("07 "+ext);
+     await click("查找");await page.getByLabel("查找书内文字").fill(ext==="docx"?"后进先出":"队首");
+     await page.locator(".tb-hit").filter({hasText:"第 2 页"}).first().click();
+     await view(2).waitFor();await page.locator(".tb-page mark").first().waitFor();
+     if(ext==="docx"){
+       await click("摘录 / 提问");await click("创建笔记草稿");await click("保存笔记");
+       await btn(/回到资料原文/).waitFor();await shot("08 引用回跳");
+       await click("学习资料");await click("上一页");await view(1).waitFor();
+       await click("知识笔记");await page.locator(".kn-list b").filter({hasText:"DOCX 阅读页 2"}).first().click();
+       await click(/回到资料原文/);await view(2).waitFor();await page.locator(".tb-page mark").first().waitFor();
+     }
+     if(ext==="epub"){
+       await click("上一页");await view(1).waitFor();
+       const ink=page.locator(".tb-ink"),strokes=ink.locator("path");
+       const draw=async(tool,points)=>{
+         await click(tool);const box=await ink.boundingBox();
+         for(const [i,[x,y]] of points.entries()){
+           await page.mouse.move(box.x+box.width*x,box.y+box.height*y,{steps:i?8:1});
+           if(!i)await page.mouse.down();
+         }
+         await page.mouse.up();await page.locator(".tb-ink-bar small").filter({hasText:"已保存"}).waitFor();
+       };
+       await draw("荧光笔",[[.081,.129],[.31,.129]]);
+       await click("画笔");
+       const session=await page.context().newCDPSession(page);
+       const box=await ink.boundingBox();
+       await ink.evaluate(el=>el.addEventListener("pointerdown",e=>el.dataset.tool=e.pointerType,{once:true}));
+       for(const [type,x,y] of [["mousePressed",.43,.15],["mouseMoved",.45,.17],["mouseMoved",.49,.12],["mouseReleased",.49,.12]]){
+         await session.send("Input.dispatchMouseEvent",{type,pointerType:"pen",button:"left",buttons:type==="mouseReleased"?0:1,
+           x:box.x+box.width*x,y:box.y+box.height*y,force:type==="mouseReleased"?0:.6});
+       }
+       await session.detach();
+       assert.equal(await ink.getAttribute("data-tool"),"pen");
+       await page.locator(".tb-ink-bar small").filter({hasText:"已保存"}).waitFor();
+       assert.equal(await strokes.count(),2);
+       await draw("橡皮擦",[[.45,.17],[.46,.16]]);assert.equal(await strokes.count(),1);
+       await click("撤销批注");assert.equal(await strokes.count(),2);await click("重做批注");assert.equal(await strokes.count(),1);await click("撤销批注");
+       await click("荧光笔");await click("目录");await shot("09 课本批注");
+       const before=await strokes.first().getAttribute("d");
+       await click("放大");await page.getByText("125%",{exact:true}).waitFor();
+       await click("下一页");await view(2).waitFor();assert.equal(await strokes.count(),0);
+       await click("上一页");await strokes.nth(1).waitFor();
+       await click("书架");await open();await page.locator(".tb-book").filter({hasText:"EPUB"}).click();
+       await view(1).waitFor();
+       const reopened=page.locator(".tb-ink path");
+       await reopened.nth(1).waitFor();
+       const restored=await reopened.first().getAttribute("d");
+       assert.deepEqual(restored.match(/[ML][\d.]+/g),before.match(/[ML][\d.]+/g));
+       const anchor=await reopened.first().evaluate(el=>{
+         const line=el.getBoundingClientRect(),paper=el.closest(".tb-page").getBoundingClientRect();
+         return [(line.x-paper.x)/paper.width,(line.y-paper.y)/paper.height];
+       });
+       assert.ok(Math.abs(anchor[0]-.081)<.005&&Math.abs(anchor[1]-.129)<.005);
+     }
+     await click("书架");assert.deepEqual(await readFile(join(library,"示例."+ext)),bytes);
+   }
+   await shot("10 多格式书架");
+   console.log("Markdown、DOCX、EPUB 目录和检索、内嵌图、引用回跳和缺失处理、画笔、荧光笔、擦除、撤销重做及重启通过");
  }catch(e){
    if(page&&!page.isClosed()){
      console.error((await page.locator("body").innerText()).slice(-540));

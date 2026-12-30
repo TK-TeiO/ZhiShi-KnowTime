@@ -24,6 +24,7 @@ fn db() -> R<Connection> {
     c.execute_batch("PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS books(id TEXT PRIMARY KEY,title TEXT,size INTEGER,pages INTEGER,pos TEXT,visited INTEGER);
  CREATE TABLE IF NOT EXISTS book_formats(book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,format TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS book_ink(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,strokes TEXT NOT NULL,PRIMARY KEY(book,n));
  CREATE TABLE IF NOT EXISTS pages(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,kind TEXT,runs TEXT,plain TEXT,PRIMARY KEY(book,n));").map_err(err)?;
     Ok(c)
 }
@@ -65,12 +66,17 @@ pub async fn book_pick(token: u64) -> R<Option<Value>> {
                 == Some(std::ffi::OsStr::new("zhishi-ui-test.exe"));
         let path = if fixture {
             let dir = data_dir().map_err(err)?;
-            let slides = dir.join("408 体验课件.pptx");
-            if slides.exists() {
-                slides
-            } else {
-                dir.join("408 体验样书.pdf")
-            }
+            [
+                "示例.epub",
+                "示例.docx",
+                "示例.md",
+                "408 体验课件.pptx",
+                "408 体验样书.pdf",
+            ]
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|p| p.exists())
+            .ok_or("缺少测试资料")?
         } else {
             let Some(choice) = super::storage::pick_local(true)? else {
                 return Ok(None);
@@ -80,9 +86,12 @@ pub async fn book_pick(token: u64) -> R<Option<Value>> {
         let mut source = fs::File::open(&path).map_err(err)?;
         let size = source.metadata().map_err(err)?.len();
         let mut magic = [0; 5];
-        if size > 1024 * 1024 * 1024 || source.read_exact(&mut magic).is_err() {
-            return Err("请选择不超过 1 GB 的 PDF 或 PPTX".into());
+        if size == 0 || size > 1024 * 1024 * 1024 {
+            return Err("请选择不超过 1 GB 的非空文件".into());
         }
+        source
+            .read_exact(&mut magic[..size.min(5) as usize])
+            .map_err(err)?;
         let extension = path
             .extension()
             .unwrap_or_default()
@@ -91,7 +100,11 @@ pub async fn book_pick(token: u64) -> R<Option<Value>> {
         let format = match extension.as_str() {
             "pdf" if &magic == b"%PDF-" => "PDF",
             "pptx" if magic.starts_with(b"PK\x03\x04") => "PPTX",
-            _ => return Err("仅支持未加密的 PDF 和 PPTX，请检查文件类型。".into()),
+            "docx" if magic.starts_with(b"PK\x03\x04") => "DOCX",
+            "epub" if magic.starts_with(b"PK\x03\x04") => "EPUB",
+            "md" | "markdown" if size <= 8 * 1024 * 1024 => "MD",
+            "md" | "markdown" => return Err("Markdown 文件最大支持 8 MB".into()),
+            _ => return Err("请选择未加密的 PDF、PPTX、DOCX、Markdown 或 EPUB。".into()),
         };
         source.rewind().map_err(err)?;
         let title = path.file_stem().unwrap_or_default().to_string_lossy();
@@ -143,7 +156,7 @@ fn open_copy(id: &str, format: &str) -> R<fs::File> {
             .map_err(|_| "书架副本不可用，请重新导入原文件".into())
     }
 }
-// Keep at most one committed package open. Re-reading the entire directory
+// Keep at most one package open. Re-reading the entire directory
 // for every slide and relationship would make indexing quadratic.
 #[cfg(windows)]
 static DECK: Mutex<Option<(String, zip::ZipArchive<fs::File>)>> = Mutex::new(None);
@@ -159,50 +172,59 @@ fn release_deck(id: &str) -> R<()> {
 }
 // Read only the requested in-archive part. Never unpack paths to disk.
 #[tauri::command]
-pub async fn book_part(id: String, name: String) -> R<Response> {
+pub async fn book_part(id: String, name: String, format: Option<String>) -> R<Response> {
     #[cfg(windows)]
     return tauri::async_runtime::spawn_blocking(move || {
-        if !name.starts_with("ppt/")
+        let format = format.as_deref().unwrap_or("PPTX");
+        let allowed = match format {
+            "PPTX" => name.starts_with("ppt/"),
+            "DOCX" => name.starts_with("word/"),
+            "EPUB" => true,
+            _ => false,
+        };
+        if !allowed
             || name.len() > 512
             || name.contains(['\\', ':', '\0'])
             || name.split('/').any(|s| matches!(s, "" | "." | ".."))
         {
             return Err("无效的课件部件".into());
         }
-        let limit = if name.starts_with("ppt/media/") {
+        let lower = name.to_ascii_lowercase();
+        let limit = if [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
             20 * 1024 * 1024
-        } else if name.ends_with(".xml") || name.ends_with(".rels") {
+        } else if [".xml", ".rels", ".opf", ".xhtml", ".html", ".htm", ".xht"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
             8 * 1024 * 1024
         } else {
-            return Err("不支持的课件部件".into());
+            return Err("不支持的文档部件".into());
         };
         let mut cache = DECK.lock().map_err(err)?;
-        let mut temporary = None;
-        let slot = if id.starts_with("pending:") {
-            &mut temporary
-        } else {
-            &mut *cache
-        };
+        let slot = &mut *cache;
         if slot.as_ref().is_none_or(|(key, _)| key != &id) {
-            let archive = zip::ZipArchive::new(open_copy(&id, "PPTX")?)
-                .map_err(|_| "无法读取 PPTX 压缩包")?;
+            let archive =
+                zip::ZipArchive::new(open_copy(&id, format)?).map_err(|_| "无法读取文档压缩包")?;
             if archive.len() > 50000 {
-                return Err("课件部件过多".into());
+                return Err("文档部件过多".into());
             }
             *slot = Some((id, archive));
         }
-        let (_, archive) = slot.as_mut().ok_or("未打开课件")?;
+        let (_, archive) = slot.as_mut().ok_or("未打开文档")?;
         let Some(part) = archive.index_for_name(&name) else {
             return Ok(Response::new(Vec::<u8>::new()));
         };
-        let entry = archive.by_index(part).map_err(|_| "课件部件损坏或已加密")?;
+        let entry = archive.by_index(part).map_err(|_| "文档部件损坏或已加密")?;
         if entry.size() > limit {
-            return Err("课件部件过大".into());
+            return Err("文档部件过大".into());
         }
         let mut buf = Vec::new();
         entry.take(limit + 1).read_to_end(&mut buf).map_err(err)?;
         if buf.len() as u64 > limit {
-            return Err("课件部件过大".into());
+            return Err("文档部件过大".into());
         }
         Ok(Response::new(buf))
     })
@@ -212,11 +234,18 @@ pub async fn book_part(id: String, name: String) -> R<Response> {
     Err("目前仅支持 Windows 桌面版".into())
 }
 #[tauri::command]
-pub async fn book_range(id: String, begin: u64, end: u64) -> R<Response> {
+pub async fn book_range(id: String, begin: u64, end: u64, markdown: Option<bool>) -> R<Response> {
     if end <= begin || end - begin > 8 * 1024 * 1024 {
         return Err("页数据范围无效".into());
     }
-    let mut f = open_copy(&id, "PDF")?;
+    let mut f = open_copy(
+        &id,
+        if markdown.unwrap_or(false) {
+            "MD"
+        } else {
+            "PDF"
+        },
+    )?;
     f.seek(SeekFrom::Start(begin)).map_err(err)?;
     let mut buf = vec![0; (end - begin) as usize];
     f.read_exact(&mut buf).map_err(err)?;
@@ -241,6 +270,8 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
             return Ok(Value::Array(rows.collect::<Result<_, _>>().map_err(err)?));
         }
         "cancel" | "import" => {
+            let token = args["token"].as_u64().ok_or("无效的导入编号")?;
+            release_deck(&format!("pending:{token}"))?;
             let mut pending = PENDING.lock().map_err(err)?;
             if pending.as_ref().map(|u| u.token) != args["token"].as_u64() {
                 return Err("导入已中断".into());
@@ -287,6 +318,24 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
                 return Err(err(e));
             }
             return Ok(json!({"id":key,"duplicate":added==0}));
+        }
+        "ink" => {
+            let s: String = c
+                .query_row(
+                    "SELECT COALESCE((SELECT strokes FROM book_ink WHERE book=? AND n=?),'[]')",
+                    params![id, n],
+                    |r| r.get(0),
+                )
+                .map_err(err)?;
+            return serde_json::from_str(&s).map_err(err);
+        }
+        "save_ink" => {
+            let lines = args["lines"].as_array().ok_or("无效的笔迹")?;
+            let s = args["lines"].to_string();
+            if s.len() > 4_000_000 || lines.len() > 5000 {
+                return Err("本页笔迹已达到上限，请撤销最近一笔".into());
+            }
+            if c.execute("INSERT OR REPLACE INTO book_ink SELECT id,?,? FROM books WHERE id=? AND ? BETWEEN 1 AND pages",params![n,s,id,n]).map_err(err)?==0{return Err("资料或页码不存在".into())}
         }
         "position" => {
             let pos = args["pos"].to_string();
@@ -357,15 +406,15 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
             release_deck(id)?;
             let mut path = pdf(id)?;
             let tx = c.unchecked_transaction().map_err(err)?;
-            if tx
+            let format: String = tx
                 .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM book_formats WHERE book=? AND format='PPTX')",
+                    "SELECT COALESCE((SELECT format FROM book_formats WHERE book=?),'PDF')",
                     [id],
-                    |r| r.get::<_, bool>(0),
+                    |r| r.get(0),
                 )
-                .map_err(err)?
-            {
-                path.set_extension("pptx");
+                .map_err(err)?;
+            if matches!(format.as_str(), "PPTX" | "DOCX" | "EPUB" | "MD") {
+                path.set_extension(format.to_ascii_lowercase());
             }
             if tx
                 .execute("DELETE FROM books WHERE id=?", [id])
