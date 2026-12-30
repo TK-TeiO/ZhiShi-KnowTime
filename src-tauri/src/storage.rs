@@ -159,7 +159,7 @@ pub fn open_storage() -> R<()> {
 }
 
 #[cfg(windows)]
-fn pick_folder() -> R<Option<String>> {
+pub(crate) fn pick_local(pdf: bool) -> R<Option<String>> {
     use windows::{
         core::{w, HRESULT},
         Win32::{
@@ -187,13 +187,19 @@ fn pick_folder() -> R<Option<String>> {
             picker
                 .SetOptions(
                     options
-                        | FOS_PICKFOLDERS
+                        | if pdf { windows::Win32::UI::Shell::FOS_FILEMUSTEXIST | windows::Win32::UI::Shell::FOS_DONTADDTORECENT } else { FOS_PICKFOLDERS }
                         | FOS_FORCEFILESYSTEM
                         | FOS_PATHMUSTEXIST
                         | FOS_NOCHANGEDIR,
                 )
                 .map_err(err)?;
-            picker.SetTitle(w!("选择知时数据文件夹")).map_err(err)?;
+            if pdf {
+                use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+                picker.SetFileTypes(&[COMDLG_FILTERSPEC{pszName:w!("PDF 教材"),pszSpec:w!("*.pdf")}]).map_err(err)?;
+                picker.SetTitle(w!("选择要复制到书架的 PDF")).map_err(err)?;
+            } else {
+                picker.SetTitle(w!("选择知时数据文件夹")).map_err(err)?;
+            }
             if let Err(e) = picker.Show(None) {
                 if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) {
                     return Ok(None);
@@ -217,7 +223,7 @@ fn pick_folder() -> R<Option<String>> {
 #[tauri::command]
 pub async fn choose_storage() -> R<Option<String>> {
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(pick_folder)
+    return tauri::async_runtime::spawn_blocking(||pick_local(false))
         .await
         .map_err(err)?;
     #[cfg(not(windows))]

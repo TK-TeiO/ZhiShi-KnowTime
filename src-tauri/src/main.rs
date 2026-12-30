@@ -23,6 +23,7 @@ mod pet_codex;
 mod private_store;
 mod speech;
 mod storage;
+mod textbooks;
 mod sync_device;
 #[cfg(windows)]
 mod voice;
@@ -622,6 +623,11 @@ fn main() {
     tauri::Builder::default()
         .manage(note_open::Inbox::new(paths))
         .invoke_handler(tauri::generate_handler![
+            textbooks::book_pick,
+            textbooks::book_copy,
+            textbooks::book_data,
+            textbooks::book_range,
+            textbooks::book_ocr,
             app_version_status,
             note_open::next_note_file,
             brand::set_brand_icon,

@@ -1570,6 +1570,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === notesPage && (
             <KnowledgeNotes
+              askBook={q=>go(1,()=>chats.seed(q))}
               showTags={openTags}
               due={due} recall={(noteId,create)=>openRecall({noteId,create})}
               teach={noteId=>openGrowth({bookId:partnerBook,noteId})}
