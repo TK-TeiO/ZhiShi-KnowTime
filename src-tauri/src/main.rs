@@ -627,6 +627,7 @@ fn main() {
             textbooks::book_copy,
             textbooks::book_data,
             textbooks::book_range,
+            textbooks::book_part,
             textbooks::book_ocr,
             app_version_status,
             note_open::next_note_file,

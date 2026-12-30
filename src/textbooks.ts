@@ -2,11 +2,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import {getDocument, PDFDataRangeTransport, GlobalWorkerOptions, Util, type PDFDocumentProxy, type PDFPageProxy} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.mjs?url";
+import {SlideDeck,SlidePage} from "./slides";
 
 GlobalWorkerOptions.workerSrc=worker;
 const resources=new URL(import.meta.env.DEV?"/node_modules/pdfjs-dist/":"/pdf/",location.href).href;
 export type Position={page:number;zoom:number;term:string;y:number};
-export type Book={id:string;title:string;pages:number;size:number;pos:Partial<Position>;indexed:number};
+export type Book={id:string;format:"PDF"|"PPTX";title:string;pages:number;size:number;pos:Partial<Position>;indexed:number};
+export type ReaderDoc=PDFDocumentProxy|SlideDeck;
+type ReaderPage=PDFPageProxy|SlidePage;
 export type Run=[string,number,number,number,number];
 export type Kind="text"|"scan"|"ocr"|"failed";
 export type Hit={id:string;n:number;kind:Kind;excerpt:string};
@@ -16,7 +19,7 @@ export function data<T=void>(action:string,args:object={}){
 }
 
 const chunk=1024*1024;
-type Source=Pick<Book,"size"|"id">;
+type Source=Pick<Book,"size"|"id"|"format">;
 async function bytes(src:Source,begin:number,end:number){
   if(end-begin<=4*chunk)return new Uint8Array(await invoke<ArrayBuffer>("book_range",{id:src.id,begin,end}));
   const result=new Uint8Array(end-begin);
@@ -24,6 +27,7 @@ async function bytes(src:Source,begin:number,end:number){
   return result;
 }
 export async function loadBook(src:Source,fail:(e:string)=>void){
+  if(src.format==="PPTX")return SlideDeck.open(src.id);
   const initial=await bytes(src,0,Math.min(chunk,src.size));
   let stopped=false;
   class Ranges extends PDFDataRangeTransport{
@@ -45,7 +49,7 @@ export async function loadBook(src:Source,fail:(e:string)=>void){
 }
 export async function importFile(progress:(n:number)=>void,signal:AbortSignal){
   const token=crypto.getRandomValues(new Uint32Array(1))[0];
-  const file=await invoke<{size:number;title:string}|null>("book_pick",{token});
+  const file=await invoke<Pick<Book,"size"|"title"|"format">|null>("book_pick",{token});
   if(!file)return;
   try{
     for(let offset=0;offset<file.size;){
@@ -54,14 +58,17 @@ export async function importFile(progress:(n:number)=>void,signal:AbortSignal){
       progress(Math.floor(100*offset/file.size));
     }
     signal.throwIfAborted();
-    const pdf=await loadBook({id:"pending:"+token,size:file.size},()=>{});
-    const n=pdf.numPages;
-    await pdf.loadingTask.destroy();
+    const doc=await loadBook({id:"pending:"+token,...file},()=>{});
+    const n=doc.numPages;
+    try{if(doc instanceof SlideDeck)await doc.getPage(1)}
+    finally{await doc.loadingTask.destroy()}
     signal.throwIfAborted();
     return await data<{id:string;duplicate:boolean}>("import",{token,title:file.title,size:file.size,n});
   }catch(e){await data("cancel",{token}).catch(()=>{});throw e}
 }
-export async function chapters(doc:PDFDocumentProxy){
+export async function chapters(source:ReaderDoc){
+  if(source instanceof SlideDeck)return Array.from({length:source.numPages},(_,i)=>({title:"幻灯片 "+(i+1),page:i+1,depth:0}));
+  const doc=source;
   const roots=await doc.getOutline(),result:Chapter[]=[];
   async function walk(list:typeof roots,depth:number){
     for(const item of list||[]){
@@ -80,14 +87,16 @@ export async function chapters(doc:PDFDocumentProxy){
   return result;
 }
 
-export function render(page:PDFPageProxy,canvas:HTMLCanvasElement,pixels:number){
+export function render(page:ReaderPage,canvas:HTMLCanvasElement,pixels:number){
+  if(page instanceof SlidePage)return page.render(canvas,pixels);
   const view=page.getViewport({scale:1});
   const scale=Math.min(pixels/view.width,3600/Math.max(view.width,view.height));
   const viewport=page.getViewport({scale});
   canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
   return page.render({canvas,viewport,background:"white"});
 }
-async function readText(page:PDFPageProxy){
+async function readText(page:ReaderPage){
+  if(page instanceof SlidePage)return page.runs;
   const view=page.getViewport({scale:1});
   const {items}=await page.getTextContent();
   const runs:Run[]=[];
@@ -103,26 +112,37 @@ async function readText(page:PDFPageProxy){
   }
   return runs;
 }
-async function recognize(page:PDFPageProxy){
-  const canvas=document.createElement("canvas");
-  try{
-    await render(page,canvas,1700).promise;
+export interface OcrProvider {
+  recognize(canvas:HTMLCanvasElement,signal:AbortSignal):Promise<Run[]>;
+}
+const windowsOcr:OcrProvider={
+  async recognize(canvas,signal){
+    signal.throwIfAborted();
     const {width,height}=canvas;
     const rgba=canvas.getContext("2d")!.getImageData(0,0,width,height).data;
     const pixels=new Uint8Array(width*height);
     for(let i=0;i<pixels.length;i++)pixels[i]=(rgba[i*4]*77+rgba[i*4+1]*150+rgba[i*4+2]*29)>>8;
-    return await invoke<Run[]>("book_ocr",pixels.buffer,{headers:{width:String(width),height:String(height)}});
+    return invoke<Run[]>("book_ocr",pixels.buffer,{headers:{width:String(width),height:String(height)}});
+  }
+};
+async function recognize(page:ReaderPage,provider:OcrProvider,signal:AbortSignal){
+  const canvas=document.createElement("canvas");
+  try{
+    await (page instanceof SlidePage?page.render(canvas,1700,true):render(page,canvas,1700)).promise;
+    return await provider.recognize(canvas,signal);
   }finally{canvas.width=canvas.height=0}
 }
-export async function indexPage(doc:PDFDocumentProxy,id:string,n:number,mode:"text"|"auto"|"ocr",current:()=>number,signal:AbortSignal){
+export async function indexPage(doc:ReaderDoc,id:string,n:number,mode:"text"|"ocr",current:()=>number,signal:AbortSignal,provider:OcrProvider=windowsOcr){
   const page=await doc.getPage(n);
   try{
-    let runs=mode==="ocr"?[]:await readText(page);
+    signal.throwIfAborted();
+    let runs=await readText(page);
     let kind:Kind=runs.length?"text":"scan";
     signal.throwIfAborted();
-    if(mode==="ocr"||mode==="auto"&&runs.reduce((s,r)=>s+r[0].trim().length,0)<12){
-      const words=await recognize(page);
-      if(words.length||!runs.length){runs=words;kind="ocr"}
+    if(mode==="ocr"&&!runs.length){
+      const words=await recognize(page,provider,signal);
+      if(words.length){runs=words;kind="ocr"}
+      else throw Error("未识别到文字，已保留原页。")
     }
     signal.throwIfAborted();
     await data("put",{id,n,kind,runs});

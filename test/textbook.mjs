@@ -4,6 +4,7 @@ import {fixture} from "./flow.mjs";
 import {resolve,join} from "node:path";
 import {readFile,writeFile,mkdir} from "node:fs/promises";
 import assert from "node:assert/strict";
+import {crc32,deflateRawSync} from "node:zlib";
 const out=resolve("测试输出/学习资料/独立工作区");
 const path=resolve("测试输出/学习资料/408 页面置换 · 书架体验.pdf");
 // A clean checkout can build its own document. The optional local illustrated
@@ -39,6 +40,58 @@ async function makeFixture(page){
   pdf+="xref\n0 13\n"+xref+"trailer\n<< /Root 1 0 R /Size 13 >>\nstartxref\n"+start+"\n%%EOF";
   return Buffer.from(pdf,"latin1");
 }
+// Minimal, self-authored OOXML. Deliberately reorder slide files and split a keyword into runs.
+function zip(parts){
+  const files=[],directory=[];
+  let offset=0;
+  for(const [name,content] of Object.entries(parts)){
+    const path=Buffer.from(name),raw=Buffer.from(content),bytes=deflateRawSync(raw);
+    const local=Buffer.alloc(30),entry=Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50);local.writeUInt16LE(20,4);local.writeUInt16LE(8,8);
+    local.writeUInt32LE(crc32(raw),14);local.writeUInt32LE(bytes.length,18);local.writeUInt32LE(raw.length,22);
+    local.writeUInt16LE(path.length,26);
+    entry.writeUInt32LE(0x02014b50);entry.writeUInt16LE(20,4);local.copy(entry,6,4,30);
+    entry.writeUInt32LE(offset,42);
+    files.push(local,path,bytes);directory.push(entry,path);
+    offset+=local.length+path.length+bytes.length;
+  }
+  const end=Buffer.alloc(22),index=Buffer.concat(directory);
+  end.writeUInt32LE(0x06054b50);end.writeUInt16LE(directory.length/2,8);end.writeUInt16LE(directory.length/2,10);
+  end.writeUInt32LE(index.length,12);end.writeUInt32LE(offset,16);
+  return Buffer.concat([...files,index,end]);
+}
+async function makeDeck(page){
+  const png=await page.evaluate(()=>{
+    const c=document.createElement("canvas");c.width=1200;c.height=440;
+    const g=c.getContext("2d");g.fillStyle="#e3f4ef";g.fillRect(0,0,1200,440);
+    g.font="bold 38px sans-serif";g.fillStyle="#16685b";g.fillText("访问顺序    1 → 2 → 3 → 1 → 4",65,88);
+    for(const [i,value] of ["1","4","3"].entries()){
+      const x=65+i*365;g.fillStyle=i===1?"#177262":"#ffffff";g.fillRect(x,136,340,150);
+      g.fillStyle=i===1?"#ffffff":"#16685b";g.font="bold 70px sans-serif";g.fillText(value,x+148,235);
+    }
+    g.fillStyle="#16685b";g.font="36px sans-serif";g.fillText("页面 2 最久未访问，被页面 4 替换。",65,370);
+    return c.toDataURL().split(",")[1];
+  });
+  const base="http://schemas.openxmlformats.org/",r=base+"officeDocument/2006/relationships";
+  const ns='xmlns:p="'+base+'presentationml/2006/main" xmlns:a="'+base+'drawingml/2006/main" xmlns:r="'+r+'"';
+  const rels=items=>'<Relationships xmlns="'+base+'package/2006/relationships">'+items.map(([id,type,path])=>'<Relationship Id="'+id+'" Type="'+r+'/'+type+'" Target="'+path+'"/>').join("")+'</Relationships>';
+  const pos=(x,y,w,h)=>'<a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm>';
+  const shape=(id,text,y,size)=>'<p:sp><p:nvSpPr><p:cNvPr id="'+id+'" name="Text"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>'+pos(600000,y,10900000,850000)+'</p:spPr><p:txBody><a:bodyPr/><a:p>'+text.map(t=>'<a:r><a:rPr sz="'+size+'" b="'+(id===2?1:0)+'"/><a:t>'+t+'</a:t></a:r>').join("")+'</a:p></p:txBody></p:sp>';
+  const picture='<p:pic><p:nvPicPr><p:cNvPr id="4" name="Frames"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="img"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>'+pos(690000,2300000,10800000,3960000)+'</p:spPr></p:pic>';
+  const slide=body=>'<p:sld '+ns+'><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>'+body+'</p:spTree></p:cSld></p:sld>';
+  const refs=rels([["img","image","../media/frames.png"]]);
+  return zip({
+    "[Content_Types].xml":'<Types xmlns="'+base+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'+[1,2,3].map(n=>'<Override PartName="/ppt/slides/slide'+n+'.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>').join("")+'</Types>',
+    "_rels/.rels":rels([["main","officeDocument","ppt/presentation.xml"]]),
+    "ppt/presentation.xml":'<p:presentation '+ns+'><p:sldIdLst><p:sldId id="257" r:id="s2"/><p:sldId id="256" r:id="s1"/><p:sldId id="258" r:id="s3"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>',
+    "ppt/_rels/presentation.xml.rels":rels([1,2,3].map(n=>["s"+n,"slide","slides/slide"+n+".xml"])),
+    "ppt/slides/slide2.xml":slide(shape(2,["408  ·  页面","置换"],380000,3600)+shape(3,["三个页框已满。访问页面 4 时，该换出哪一页？"],1300000,2150)+picture),
+    "ppt/slides/slide1.xml":slide(shape(2,["LRU"],380000,3600)),
+    "ppt/slides/slide3.xml":slide(picture),
+    "ppt/slides/_rels/slide2.xml.rels":refs,"ppt/slides/_rels/slide3.xml.rels":refs,
+    "ppt/media/frames.png":Buffer.from(png,"base64")
+  });
+}
 await mkdir(out,{recursive:true});
 await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),fixture(),async(start,read,library)=>{
  let page;
@@ -68,12 +121,16 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    await session.detach();
    const pdf=process.argv.includes("--illustrated")?await readFile(path):await makeFixture(page);
    await writeFile(join(library,"408 体验样书.pdf"),pdf);
-   const upload=()=>click("导入 PDF");
+   const upload=()=>click("导入资料");
    await upload();
    await btn(/页面置换的两种策略/).waitFor();
+   await click("查找");await page.getByLabel("查找书内文字").fill("LRU");
+   await page.locator(".tb-hit").filter({hasText:"第 2 页"}).first().waitFor();
+   await page.getByLabel("查找书内文字").fill("");
    await click("索引");await click("选择整本");
-   await page.getByRole("checkbox",{name:/扫描页同时/}).uncheck();
-   await click(/处理所选页/);await page.getByText(/本次完成/).waitFor();
+   await click("读取所选页原文");await page.getByText(/本次完成/).waitFor();
+   await btn("3 · 无文字层").waitFor();
+   await click(/外部 OCR API/);await page.getByText(/本功能暂未实现/).waitFor();
    await click("目录");
    await click(/页面置换的两种策略/);
    await page.locator(".tb-page canvas[aria-label='PDF 第 2 页']").waitFor();
@@ -134,6 +191,40 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
    assert.deepEqual(clipped,[],"主导航在这些宽度溢出 "+JSON.stringify(clipped));
    assert.ok(read().notes.some(n=>n.text.includes("PDF 第 2 页")));
    console.log("PDF 目录、文字查找、OCR、跨重启恢复、去重、问答草稿、搜索、笔记及移除通过");
+   const deck=await makeDeck(page),file=join(library,"408 体验课件.pptx");
+   await writeFile(file,zip({"ppt/presentation.xml":"<broken/>"}));
+   await upload();await page.getByText(/没有可供预览/).waitFor();
+   assert.equal(await page.locator(".tb-book").count(),0);
+   await writeFile(file,deck);await writeFile(join(out,"408 体验课件.pptx"),deck);
+   await upload();
+   const sheet=n=>page.locator(".tb-page canvas[aria-label='PPTX 第 "+n+" 页']");
+   await sheet(1).waitFor();
+   await btn(/LRU.*2/).waitFor();
+   assert.ok(await sheet(1).evaluate(c=>{
+     const [r,g,b]=c.getContext("2d").getImageData(c.width/2,c.height*.53,1,1).data;
+     return r<50&&g>90&&b>70;
+   }),"内嵌示意图未绘制");
+   await shot("05 课件预览");
+   await click("查找");await search("LRU");
+   await sheet(2).waitFor();assert.equal(await btn("识别本页").count(),0);
+   await click("摘录 / 提问");assert.equal(await page.getByLabel("教材摘录").inputValue(),"LRU");
+   await click("下一页");await sheet(3).waitFor();await btn("识别本页").waitFor();
+   await click("索引");await btn("3 · 无文字层").waitFor();await shot("06 手动识别入口");
+   await click("选择整本");await click("用 Windows 识别无文字页");await btn("重新识别").waitFor({timeout:20000});
+   await click("查找");await search("LRU");await sheet(2).waitFor();
+   await page.locator(".tb-hit").filter({hasText:"第 2 页 · 原文"}).waitFor();
+   await click("书架");await upload();await page.getByText(/书架已有/).waitFor();
+   await open();await page.getByLabel("搜索书架").fill("页面置换");
+   await page.locator(".tb-hit").filter({hasText:"第 1 页"}).first().click();
+   await sheet(1).waitFor();await page.locator(".tb-page mark").first().waitFor();
+   await click("摘录 / 提问");await click("带入知识问答");
+   await page.locator(".chat textarea").first().waitFor();
+   assert.match(await page.locator(".chat textarea").first().inputValue(),/PPTX 第 1 页/);
+   await click("学习资料");await click("书架");
+   await page.getByLabel("搜索书架").fill("");
+   await click(/移除 408/);await click("确认移除");await page.locator(".tb-empty").waitFor();
+   assert.deepEqual(await readFile(file),deck);
+   console.log("PPTX 放映顺序、图文、短文字、无文字页、搜索定位、去重、重启、问答和移除通过");
  }catch(e){
    if(page&&!page.isClosed()){
      console.error((await page.locator("body").innerText()).slice(-540));

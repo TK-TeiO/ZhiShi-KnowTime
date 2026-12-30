@@ -55,8 +55,8 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb aside footer button {color:var(--green);background:var(--mint)}
 .tb .tb-range {gap:12px}
 .tb input[type=number] {background:var(--soft);width:64px;padding:5px;text-align:center}
-.tb-check {margin:15px 0}
-.tb .tb-check input {width:16px;height:16px;accent-color:var(--green)}
+.tb aside section>h3 {margin:16px 0 8px}
+.tb aside section>h3:first-child {margin-top:0}
 .tb textarea {min-height:220px;height:55%;padding:10px;border:1px solid var(--edge);line-height:1.6;resize:vertical}
 .tb aside section>.tb-cta {width:100%;margin:10px 0}
 .tb-right {min-height:0}
