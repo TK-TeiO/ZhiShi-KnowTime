@@ -20,6 +20,11 @@ jobs:
         run: |
           $version = (Get-Content -Raw -LiteralPath package.json | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw "Version mismatch" }
+          $notes = Get-Content -Raw -LiteralPath RELEASE.md -Encoding UTF8
+          if (($notes -split "\r?\n")[0] -cne "# 知时 v$version") { throw "Update RELEASE.md for this tag" }
+          foreach ($item in '## 一起来试', 'template=experience.md', 'template=materials.md') {
+            if (!$notes.Contains($item)) { throw "Missing release section or feedback link: $item" }
+          }
           foreach ($path in "src/pet-pack", "知时数据", "语音模型", ".tools", "public", "dist") {
             if (Test-Path -LiteralPath $path) { throw "Unexpected local build input" }
           }
@@ -71,7 +76,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: portable-windows
-          path: ZhiShi-Windows-x64.zip
+          path: |
+            ZhiShi-Windows-x64.zip
+            RELEASE.md
           if-no-files-found: error
           retention-days: 2
   release:
@@ -89,4 +96,4 @@ jobs:
         run: |
           set -eu
           sha256sum ZhiShi-Windows-x64.zip > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes "Windows x64 便携版。下载 ZhiShi-Windows-x64.zip，解压后打开知时.exe。内置 24 款桌宠，默认礼服千问，第二款 Kimi。设置 → 桌宠与语音 → 本机听写可一键下载安装语音包（约 887 MB）。问答服务自行配置。需要 WebView2，程序尚未签名。升级前请退出程序并备份学习库。可用 SHA256SUMS 核对下载文件。" ZhiShi-Windows-x64.zip SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "知时 $GITHUB_REF_NAME" --notes-file RELEASE.md ZhiShi-Windows-x64.zip SHA256SUMS
