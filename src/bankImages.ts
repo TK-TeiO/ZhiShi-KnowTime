@@ -1,4 +1,4 @@
-import {figures,type Bank} from "./questionBank";
+import {figures,type Bank} from "./questionBank.ts";
 
 const prefix="data:image/png;base64,";
 const crcTable=Uint32Array.from({length:256},(_,i)=>{
@@ -8,7 +8,7 @@ const crcTable=Uint32Array.from({length:256},(_,i)=>{
 
 // Browsers can display a partially downloaded PNG. Require every chunk to be
 // intact, including IEND, before asking the same decoder used by the editor.
-async function decodePicture(picture:string){
+export async function decodePicture(picture:string){
   if(!picture.startsWith(prefix)||picture.length>2_800_000)throw Error();
   const raw=atob(picture.slice(prefix.length));
   const bytes=new Uint8Array(raw.length);
