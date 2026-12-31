@@ -4,7 +4,7 @@ import {mkdir,cp,writeFile} from "node:fs/promises";
 import {join,resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
 import {blankBank,savedDraft,problemKey,bankFile,parseBank,install} from "../src/questionBank.ts";
-import {flags,localQuestions,linkedBatch} from "../src/bankImport.ts";
+import {flags,localQuestions,linkedBatch,numberAudit,makeBatches,pairAnswers} from "../src/bankImport.ts";
 import {reviewedEdition} from "../src/bankProgress.ts";
 import {encodeBackup,previewBackup} from "../src/libraryBackup.ts";
 import {desktop} from "./desktop.mjs";
@@ -15,6 +15,19 @@ const raw="1. 甲、乙依次入栈，先弹出谁？\n答案：乙。\n2. 甲�
 const questions=localQuestions({raw}),[first,second,last]=questions;
 const ids=qs=>qs.map(q=>q.id);
 assert.deepEqual(flags(questions),[[],[],["缺答案"]]);
+const mixed=["第 21 题","24","021","7.1","21","23","22","1000000000"].map((number,i)=>({...first,number,volume:i<4?"甲":"乙"}));
+const [alpha,beta]=numberAudit(mixed);
+assert.deepEqual(alpha.gaps,[{label:"22–23",index:1}]);
+assert.deepEqual(alpha.repeated,[{label:"21",index:0}]);
+assert.equal(beta.missing,999999976);
+const blanks=mixed.map(q=>({...q,answer:""}));
+assert.equal(pairAnswers(blanks,"21. A","甲").count,0);
+assert.equal(pairAnswers(blanks,"21. A\n021. B","乙").count,0);
+assert.equal(pairAnswers(blanks,"021. A","乙").count,1);
+const long="1. "+"字".repeat(3996)+"📚末尾";
+assert.equal(makeBatches(long+"\n2. 下一题")[0].raw,long);
+assert.deepEqual(makeBatches("字".repeat(3999)+"📚末尾").map(b=>b.raw.length),[3999,4]);
+assert.deepEqual(flags(mixed).map(row=>row.join()),["重号","跳号","重号","","","","","跳号"]);
 const draft=savedDraft({bank:{...blankBank(),title,questions,revisionNote:"先发两题"},
   reviewed:[first.id,second.id],answers:"单独答案表",input:"尚未拆题",
   pending:[linkedBatch({raw},questions,false),{raw:"待处理的原文"}]});
@@ -87,6 +100,10 @@ await desktop(exe,fixture(),async(start,read,library)=>{
     await p.getByLabel("试题原文").fill(raw);await click("本地拆题");
     await saved(d=>d.bankDraft?.bank.questions.length===3);
     const original=ids(read().bankDraft.bank.questions);
+    const audit=p.locator("details").filter({has:p.locator("summary",{hasText:"逐卷核对题号与缺口"})}).last();
+    await audit.locator("summary").click();
+    assert.match(await audit.innerText(),/3 个不同整数题号 · 缺 0 号 · 0 个重号 · 1 题待核对/);
+    await audit.locator("summary").click();
     await preview(batch);await shot("01 只标记无提示题");await click("取消");
     await button(batch).waitFor();assert.equal(await button(partial).count(),0);
     await preview(batch);await click("确认批量标记");

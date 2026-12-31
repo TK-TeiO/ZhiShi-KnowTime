@@ -15,7 +15,13 @@ export function makeBatches(raw:string,ref?:Batch["ref"]):Batch[]{
   let start=0;
   while(start<text.length){
     const end=start+4000;
-    const at=end>=text.length?text.length:cuts.filter(c=>c>start&&c<=end).at(-1)??end;
+    let at=end>=text.length?text.length:cuts.filter(c=>c>start&&c<=end).at(-1)??end;
+    // Keep a long numbered question together when it fits the question field.
+    if(at===end&&cuts.includes(start)){
+      const next=cuts.find(c=>c>start)??text.length;
+      if(next-start<=6000)at=next;
+    }
+    if(/[\uD800-\uDBFF]/.test(text.charAt(at-1))&&/[\uDC00-\uDFFF]/.test(text.charAt(at)))at--;
     result.push({raw:text.slice(start,at).trim(),ref});
     start=at;
   }
@@ -86,19 +92,24 @@ export function answerChoices(raw:string,volume:string){
   const choices=new Map<string,Set<string>>();
   for(const r of numbered(raw)){
     if(!r.body)continue;
-    const items=choices.get(r.num)??new Set<string>();
-    items.add(r.body);choices.set(r.num,items);
+    const key=answerKey(r.num)!;
+    const items=choices.get(key)??new Set<string>();
+    items.add(r.body);choices.set(key,items);
   }
-  return (q:Problem)=>(q.volume?.trim()||"")===volume.trim()?Array.from(choices.get(numericKey(q.number)??"")??[]):[];
+  return (q:Problem)=>(q.volume?.trim()||"")===volume.trim()?Array.from(choices.get(answerKey(q.number)??"")??[]):[];
 }
+const answerKey=(n:string)=>numericKey(n)?.replace(/^0+(?=\d)/,"");
 export function pairAnswers(questions:Problem[],raw:string,volume=""){
   const answers=numbered(raw);
   // The unnamed volume is a real scope, never a fallback across all years.
-  const keys=questions.map(q=>(q.volume?.trim()||"")===volume.trim()?numericKey(q.number):undefined);
+  const keys=questions.map(q=>(q.volume?.trim()||"")===volume.trim()?answerKey(q.number):undefined);
   const counts=new Map<string,number>();
   for(const key of keys)if(key)counts.set(key,(counts.get(key)??0)+1);
   const byNumber=new Map<string,string>();
-  for(const a of answers)byNumber.set(a.num,byNumber.has(a.num)?"":a.body);
+  for(const a of answers){
+    const key=answerKey(a.num)!;
+    byNumber.set(key,byNumber.has(key)?"":a.body);
+  }
   let count=0;
   const next=questions.map((q,i)=>{
     const key=keys[i],answer=key&&byNumber.get(key);
@@ -182,19 +193,48 @@ export function parseReply(reply:string,batch:Batch):Problem[]{
       answer:original?.question===question&&original.answer===answer?answer:"",ai:true,source:batch.ref};
   });
 }
-export function flags(questions:Problem[]){
+// Only report gaps *between* observed whole numbers. A selected chapter may
+// legitimately start at 21. Never expand a large jump into an array of missing IDs.
+export function numberAudit(questions:Problem[]){
+  const volumes=new Map<string,Map<number,number[]>>();
+  questions.forEach((q,i)=>{
+    const name=q.volume?.trim()||"",n=Number(numericKey(q.number));
+    if(!volumes.has(name))volumes.set(name,new Map());
+    if(!Number.isSafeInteger(n))return;
+    const byNumber=volumes.get(name)!;
+    if(!byNumber.has(n))byNumber.set(n,[]);
+    byNumber.get(n)!.push(i);
+  });
+  return Array.from(volumes,([name,byNumber])=>{
+    const numbers=[...byNumber.keys()].sort((a,b)=>a-b);
+    const gaps:{label:string;index:number}[]=[],repeated:{label:string;index:number}[]=[];
+    let missing=0;
+    numbers.forEach((n,i)=>{
+      const positions=byNumber.get(n)!;
+      if(positions.length>1)repeated.push({label:String(n),index:positions[0]});
+      if(i&&n>numbers[i-1]+1){
+        const start=numbers[i-1]+1;
+        missing+=n-start;
+        gaps.push({label:n===start+1?String(start):start+"–"+(n-1),index:positions[0]});
+      }
+    });
+    return {name,numbers,gaps,repeated,missing};
+  });
+}
+export function flags(questions:Problem[],audit=numberAudit(questions)){
   const counts=new Map<string,number>();
-  const previous=new Map<string,string>();
-  const keys=questions.map(q=>JSON.stringify([q.volume?.trim()||"",numericKey(q.number)??q.number.trim()]));
+  const jumps=new Set(audit.flatMap(v=>v.gaps.map(g=>g.index)));
+  const keys=questions.map(q=>{
+    const num=Number(numericKey(q.number));
+    return JSON.stringify([q.volume?.trim()||"",Number.isSafeInteger(num)?num:q.number.trim()]);
+  });
   for(const key of keys)counts.set(key,(counts.get(key)??0)+1);
   return questions.map((q,i)=>{
-    const volume=q.volume?.trim()||"",num=numericKey(q.number),last=previous.get(volume);
     const issues=[];
     if(!q.question.trim()&&!q.picture)issues.push("缺题干");
     if(!q.number.trim())issues.push("无题号");
     else if(counts.get(keys[i])!>1)issues.push("重号");
-    if(num&&last&&+num>+last+1)issues.push("跳号");
-    if(num)previous.set(volume,num);
+    if(jumps.has(i))issues.push("跳号");
     if(!q.answer.trim())issues.push("缺答案");
     if(!q.picture&&/如图|下图|见图|图示/.test(q.question))issues.push("核对题图");
     if(q.ai)issues.push("AI 整理");

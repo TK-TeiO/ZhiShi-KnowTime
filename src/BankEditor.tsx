@@ -10,7 +10,7 @@ import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply,subpr
 import {OriginalPanel} from "./OriginalPanel";
 import {numberingOptions} from "./bankNumbering";
 import {NumberingPanel} from "./NumberingPanel";
-import {queueBatches,hasLead} from "./bankImport";
+import {queueBatches,hasLead,numberAudit} from "./bankImport";
 import {workList,insertBatch} from "./bankQueue";
 import {EdgePanel,PagePreview} from "./EdgePanel";
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
@@ -63,7 +63,8 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const numbering=useMemo(()=>numberingOptions(draft,originals),[qs,originals]);
   const candidates=useMemo(()=>answerChoices(answers,volume),[answers,volume]);
   const reviewed=useMemo(()=>new Set(draft.reviewed),[draft.reviewed]);
-  const issues=useMemo(()=>flags(qs).map((list,i)=>{
+  const audit=useMemo(()=>numberAudit(qs),[qs]);
+  const issues=useMemo(()=>flags(qs,audit).map((list,i)=>{
     const q=qs[i],refs=originals.byId.get(q.id);
     if(reviewed.has(q.id))return list.filter(s=>s==="缺题干");
     if(numbering.get(q.id)?.suspect)list.push("疑似列表");
@@ -78,7 +79,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
       if(item.answer&&item.answer!==q.answer)list.push("答案有差异");
     }
     return list;
-  }),[qs,originals,reviewed,candidates,numbering]);
+  }),[qs,audit,originals,reviewed,candidates,numbering]);
   const todo=pending.filter(p=>!p.done);
   const volumeLocked=!!(todo.length||answers.trim()||draft.input?.trim()||clips.length);
   const volumes=useMemo(()=>{
@@ -228,8 +229,14 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
       const texts=left.map(t=>t.raw).filter(Boolean);
       if(!texts.length)throw Error("这批没有题号。可在本地拆题后核对接续。若要整批发给 AI，请先加入待处理，展开该批并取消「单独核对页首」。");
       for(const raw of texts)checkSecrets(raw);
+      const pages=new Set<string>();
+      for(const {index,raw} of left){
+        const ref=batches[index].ref;
+        if(raw&&ref)pages.add(ref.id+"/"+ref.page);
+      }
+      const size=texts.reduce((sum,raw)=>sum+bankPrompt(raw).length,0);
       if(!await ask({title:"发送这些试题给 AI 整理？",subject:destination(route.service),
-        message:"只发送第 "+left.filter(t=>t.raw).map(t=>t.index+1).join("、")+" 批原文（共 "+texts.reduce((n,t)=>n+t.length,0)+" 字符）和整理指令。待核对的页首文字留在本机，不附单独答案表、个人作答或其他资料。可能产生费用。"+(texts.length>1?"格式错误会标记该批并继续，连接失败会暂停。":""),
+        message:"只发送第 "+left.filter(t=>t.raw).map(t=>t.index+1).join("、")+" 批原文（共 "+texts.reduce((n,t)=>n+t.length,0)+" 字符）和整理指令。"+(pages.size?"可定位到 "+pages.size+" 个原页。":"")+"预计 "+texts.length+" 次请求，含指令约 "+size+" 字符。实际用量及费用未知。只发文字，不含题图、待核对的页首、单独答案表或个人作答。"+(texts.length>1?"格式错误会标记该批并继续，连接失败会暂停。":""),
         detail:<pre className="qb-proof">{texts.join("\n\n")}</pre>,action:"确认发送并整理"}))return;
     }
     const next=[...qs];
@@ -460,6 +467,19 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           {answers.trim()&&<button disabled={!qs.length} onClick={pair} title={"仅匹配"+displayVolume(volume)}>按题号匹配</button>}
           <small>共 {scoped.length} 题，{scoped.filter(i=>!!qs[i].answer.trim()).length} 题有答案。可保留无答案题自评。</small>
         </div>
+        {!!qs.length&&<details className="qb-gaps">
+          <summary>逐卷核对题号与缺口</summary>
+          <p>只统计每卷已整理的整数题号。只检查最小号与最大号之间的缺口，按编号排序，不推断卷首、卷尾和小问。点击缺号可查看其后一题。</p>
+          {audit.filter(v=>currentScope===null||currentScope===v.name).map(v=>{
+            const group=scoped.filter(i=>volumeOf(qs[i])===v.name);
+            return <div className="qb-line" key={v.name}>
+              <b>{displayVolume(v.name)}</b>
+              <span>{group.length} 题 · {v.numbers.length} 个不同整数题号 · 缺 {v.missing} 号 · {v.repeated.length} 个重号 · {group.filter(i=>issues[i].length).length} 题待核对</span>
+              {v.gaps.map(g=><button key={"gap"+g.index} onClick={()=>review(g.index,v.name)}>缺 {g.label}</button>)}
+              {v.repeated.map(g=><button key={"dup"+g.index} onClick={()=>review(g.index,v.name)}>重复 {g.label}</button>)}
+            </div>;
+          })}
+        </details>}
         <EdgePanel draft={draft} books={books} edges={originals.edges} scope={currentScope} warn={warn}
           apply={(delta,index,msg)=>{
             change(delta);
