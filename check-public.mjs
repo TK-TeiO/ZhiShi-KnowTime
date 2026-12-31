@@ -91,6 +91,13 @@ const approved = new Set([
   "src-tauri/src/official/host/capture.rs",
   "src-tauri/tauri.conf.json",
 ]);
+// Only these three reviewed, original learning examples are distributed with source.
+// Keep the complete digest so no personal export can replace a demonstration.
+const examples = new Map([
+  ["resources/plan-7303732cdc79c6ca54bec244.zplan","7303732cdc79c6ca54bec244dd85bdb7a03ff89e0d93ee18e3474c400379171c"],
+  ["resources/bank-644a622b3616f03c79ff4984.zqb","644a622b3616f03c79ff49843068e4946d1852c156519618b4861c8c6e45b0cf"],
+  ["resources/note-62bc9d7bbdc0ccdc43d0e2b8.znote","62bc9d7bbdc0ccdc43d0e2b86c9569799ff26205b4b194299cf9a33af981a0b1"],
+]);
 const images = new Map([
   // Only the reviewed, fictional examples in the README can be published.
   [
@@ -175,6 +182,7 @@ for (const [i, row] of files.entries()) {
   }
   if (
     !approved.has(file) &&
+    !examples.has(file) &&
     !images.has(file) &&
     !isPose(file) &&
     !/^src\/[a-zA-Z0-9_.-]+\.(?:ts|tsx|css)$/.test(file) &&
@@ -184,6 +192,8 @@ for (const [i, row] of files.entries()) {
     continue;
   }
   const blob = git("cat-file", "blob", sha);
+  if (examples.has(file) && createHash("sha256").update(blob).digest("hex") !== examples.get(file))
+    reject(i + 1, "示例资料变动，需要单独检查");
   if (isPose(file)) {
     poses.set(file, blob);
     continue;
