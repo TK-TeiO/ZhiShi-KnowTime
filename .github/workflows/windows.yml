@@ -37,12 +37,8 @@ jobs:
         run: |
           npm test
           if ($LASTEXITCODE) { throw "Frontend build or regression failed" }
-          foreach ($file in Get-ChildItem -LiteralPath dist -File -Recurse -Force) {
-            $name = [IO.Path]::GetRelativePath((Resolve-Path dist).Path, $file.FullName).Replace('\', '/')
-            if ($name -cnotmatch '^(index\.html|assets/[^/]+\.(css|js|woff2?|ttf|png))$') {
-              throw "Unexpected embedded resource"
-            }
-          }
+          # npm test runs check-assets.mjs --dist after building, including the
+          # release allowlist and pinned PDF.js worker and resource hashes.
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
       - name: Assemble portable application
         shell: pwsh
