@@ -66,6 +66,7 @@ const approved = new Set([
   "环境.ps1",
   "构建试用版.ps1",
   "update-local.ps1",
+  "test/update-local.ps1",
   "check-public.mjs",
   "check-assets.mjs",
   "src/mascots.json",
