@@ -41,7 +41,7 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import { makeExcerpt } from "./bookExcerpt";
-import {emptyRecords,hasAnswer,practiceMap,readyToReview,studyQuestions,replaceRecord} from "./bookPractice";
+import {emptyRecords,hasAnswer,practiceMap,readyToReview,allQuestions,replaceRecord} from "./bookPractice";
 import {sources as bookSources,sourceKey} from "./bookRef";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
@@ -486,7 +486,7 @@ function App({ initial }: { initial: Data }) {
   const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
   const [exerciseQueue,setExerciseQueue]=useState<string[]>();
   const todayReviews=React.useMemo(()=>reviewLinks(d,partnerBook,today),
-    [d.notes,d.items,d.schedule,d.bookPractice,partnerBook,today]);
+    [d.notes,d.questionBanks,d.items,d.schedule,d.bookPractice,partnerBook,today]);
   async function arrangeReview(input:PlanRequest){
     while(saves.pending)await saves.pending;
     const prior=ref.current;
@@ -503,14 +503,14 @@ function App({ initial }: { initial: Data }) {
   const {exerciseDue,resumeQuestion}=React.useMemo(()=>{
     if(!d.bookPractice?.length)return {exerciseDue:[],resumeQuestion:undefined};
     const rows=practiceMap(d.bookPractice,partnerBook);
-    const questions=new Map(studyQuestions(d.notes).map(r=>[r.note.id,r.note]));
+    const questions=new Map(allQuestions(d.notes,d.questionBanks).map(r=>[r.note.id,r.note]));
     const exerciseDue=[...questions.keys()].filter(id=>readyToReview(rows.get(id),today))
       .sort((a,b)=>rows.get(a)!.due!.localeCompare(rows.get(b)!.due!));
     const recent=[...rows.values()].find(row=>row.draft&&hasAnswer(row.draft)&&questions.has(row.noteId));
     const resumeQuestion=recent&&{id:recent.noteId,checked:recent.draft?.checked,
       title:recent.setup?.topic||recent.setup?.number||questions.get(recent.noteId)?.document?.title||"上次的题目"};
     return {exerciseDue,resumeQuestion};
-  },[d.notes,d.bookPractice,partnerBook,today]);
+  },[d.notes,d.questionBanks,d.bookPractice,partnerBook,today]);
   const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
   const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
   async function visitTag(item:TagHit,notePage?:number,term?:string,matchedPages?:number[]){
@@ -1792,6 +1792,8 @@ function App({ initial }: { initial: Data }) {
               reviewQueue={exerciseQueue} reviewed={()=>setExerciseQueue(undefined)}
               bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"} today={today}
               records={d.bookPractice??emptyRecords}
+              banks={d.questionBanks} bankDraft={d.bankDraft} updateBank={patch} token={key}
+              papers={d.bankPapers} reports={d.bankReports}
               saveRecord={value=>patch({bookPractice:replaceRecord(ref.current.bookPractice??emptyRecords,value)})}
               forgetRecord={id=>patch({bookPractice:ref.current.bookPractice?.filter(r=>r.bookId!==partnerBook||r.noteId!==id)})}
               link={async(id,source)=>{

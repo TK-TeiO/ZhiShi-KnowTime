@@ -1,5 +1,5 @@
 import {bookOf,shift,uid,type Data,type Item} from "./model.ts";
-import {latestTrial,practiceMap,studyQuestions,type PracticeRecord} from "./bookPractice.ts";
+import {latestTrial,practiceMap,allQuestions,type PracticeRecord} from "./bookPractice.ts";
 import type {Slot} from "./schedule.ts";
 import {overlap} from "./weekly.ts";
 
@@ -25,7 +25,7 @@ export function planTasks(items:Item[],bookId:string){
 export function reviewLinks(data:Data,bookId:string,day:string){
   const rows=practiceMap(data.bookPractice??[],bookId);
   if(!rows.size)return [];
-  const notes=new Set(studyQuestions(data.notes).map(q=>q.note.id));
+  const notes=new Set(allQuestions(data.notes,data.questionBanks).map(q=>q.note.id));
   const bySlot=new Map<string,string[]>();
   for(const row of rows.values()){
     if(!notes.has(row.noteId))continue;
@@ -64,7 +64,7 @@ export function addReview(data:Data,request:PlanRequest,today:string){
   const records=data.bookPractice??[],map=practiceMap(records,bookId);
   const selected=new Set(ids),from=shift(today,-6);
   const booked=new Set(reviewLinks(data,bookId,day).flatMap(s=>s.ids));
-  const notes=new Set(studyQuestions(data.notes).map(q=>q.note.id));
+  const notes=new Set(allQuestions(data.notes,data.questionBanks).map(q=>q.note.id));
   if(!selected.size)throw Error("请选择至少一道题。");
   for(const id of selected){
     const last=latestTrial(map.get(id));

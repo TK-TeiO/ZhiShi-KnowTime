@@ -10,6 +10,8 @@ import {ask as confirmAction} from "./PromptHost";
 import {ChapterForm,PageCorrections,RebindSource,type Relink} from "./BookTools";
 import type {ClipPart} from "./bookExcerpt";
 import {BookIndex} from "./BookIndex";
+import {BankLibrary,type BankProps} from "./BankLibrary";
+import {bankRows} from "./questionBank";
 import {inform} from "./PromptHost";
 import {ExerciseDialog} from "./ExerciseDialog";
 import {RelatedQuestions} from "./RelatedQuestions";
@@ -18,7 +20,7 @@ import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
-type Actions=ExcerptActions&PracticeProps&{active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
+type Actions=ExcerptActions&PracticeProps&BankProps&{active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -37,7 +39,8 @@ export default function TextbookShelf(props:Actions){
   const questions=useMemo(()=>studyQuestions(props.notes),[props.notes]);
   const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
   const [queue,start]=useState<string[]>([]),[paused,pause]=useState(false);
-  const question=questions.find(q=>q.note.id===queue[0]);
+  const installed=useMemo(()=>bankRows(props.banks),[props.banks]);
+  const question=questions.find(q=>q.note.id===queue[0])??installed.find(q=>q.note.id===queue[0]);
   const practiceIndex:PracticeIndex={questions,journal,today:props.today,bookName:props.bookName,
     begin:(id,more)=>{start([id,...more]);pause(false)}};
   useEffect(()=>{
@@ -114,15 +117,17 @@ export default function TextbookShelf(props:Actions){
       hint={q=>{pause(true);props.ask(q)}}/>}
     {reading?<Reader key={reading.id} {...props} practiceIndex={practiceIndex} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
       <section className="tb-shelf">
-        <div className="tb-title"><div><h2>学习资料 <small>{books.length} 份</small></h2><p>支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。</p></div>
+        <div className="tb-title"><div><h2>学习资料 <small>书架 {books.length} 份</small></h2>
+          <p>{view==="题库"?"题库按需安装，练习和自评按计划书分别保存。":"支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。"}</p></div>
           {percent===undefined?<div className="tb-row"><button disabled={!ready||copying||!!remove} onClick={()=>void copy()}>{copying?"复制中…":"备份与迁移"}</button>
-            <button className="tb-cta" disabled={!!remove||copying} onClick={()=>void add()}><Import/>导入资料</button></div>:
+            {view!=="题库"&&<button className="tb-cta" disabled={!!remove||copying} onClick={()=>void add()}><Import/>导入资料</button>}</div>:
             <button onClick={()=>upload.current?.abort()}>取消导入 · {percent}%</button>}
         </div>
         {notice&&<p role="status">{notice}</p>}
-        <div className="tb-tabs">{["我的书架","资料笔记","我的题集"].map(t=><button key={t} aria-pressed={view===t}
+        <div className="tb-tabs">{["我的书架","资料笔记","我的题集","题库"].map(t=><button key={t} aria-pressed={view===t}
           disabled={!!remove||locked} onClick={()=>switchView(t)}>{t}</button>)}</div>
-        {view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
+        {view==="题库"?<BankLibrary {...props} {...practiceIndex} books={books} locked={locked}/>:
+        view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}
         {!!books.length&&clean(query)&&<h3>标题匹配 · {filtered.length} 份</h3>}

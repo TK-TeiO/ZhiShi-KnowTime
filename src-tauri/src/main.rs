@@ -24,6 +24,7 @@ mod private_store;
 mod speech;
 mod storage;
 mod textbooks;
+mod bank_download;
 mod sync_device;
 #[cfg(windows)]
 mod voice;
@@ -624,6 +625,7 @@ fn main() {
         .manage(note_open::Inbox::new(paths))
         .invoke_handler(tauri::generate_handler![
             textbooks::book_pick,
+            bank_download::download_question_bank,
             textbooks::book_copy,
             textbooks::book_data,
             textbooks::book_range,

@@ -1,6 +1,7 @@
 import type { Data, Entry, Item } from "./model";
 import {readBookRef,validArea} from "./bookRef.ts";
 import {ratings,maxImages,maxCovers} from "./bookPractice.ts";
+import {savedBank,savedDraft} from "./questionBank.ts";
 import {colors,markers,inkSize,maxSheets,maxPoints,maxStrokes,type Point} from "./ink.ts";
 import { checkedProgress, image } from "./noteFormat.ts";
 import { readBoard } from "./noteBoard.ts";
@@ -140,6 +141,11 @@ const bookPractice=fields({
   attempts:list(fields({...trialFields,day,rating:oneOf(...ratings),version:str})),
 });
 const rows=fields({
+  bankPapers:optional(list(fields({id,bookId:id,bankId:id,started:count,minutes:count,submitted:optional(count),cursor:count,
+    answers:list(fields({key:id,work:str,marked:bool,rating:optional(oneOf(...ratings)),cause:str}))}))),
+  bankReports:optional(list(fields({id,bookId:id,bankId:id,title:str,day,minutes:count,seconds:count,total:count,
+    independent:count,retry:count,helped:count,blank:count,written:count}))),
+  questionBanks:optional(list(savedBank)),bankDraft:optional(savedDraft),
   bookPractice:optional(list(bookPractice)),
   items:list(fields({id,name:str,parent:str,target:num,due:str,done:bool})),book:id,task:id,
   logs:list(fields({id,task:id,title:str,start:count,end:count,bookId:text,sessionId:text})),
@@ -159,7 +165,13 @@ function unique(entries: {id:string}[]) {
 }
 function project(value:unknown) {
   const d=rows(value);
-  for(const entries of [d.items,d.logs,d.notes,d.reviewCards??[],d.schedule??[],d.weekTemplates??[],
+  unique(d.bankPapers??[]);unique(d.bankReports??[]);
+  for(const paper of d.bankPapers??[]){
+    check(paper.minutes>0&&paper.minutes<=360&&paper.cursor<paper.answers.length&&paper.answers.length<=200);
+    check(new Set(paper.answers.map(r=>r.key)).size===paper.answers.length);
+    check(paper.answers.every(r=>r.work.length<=6000&&r.cause.length<=1200));
+  }
+  for(const entries of [d.items,d.logs,d.notes,d.reviewCards??[],d.schedule??[],d.weekTemplates??[],d.questionBanks??[],
     d.chat.folders,d.chat.threads]) unique(entries);
   const items=new Map(d.items.map(item=>[item.id,item]));
   check(items.get("base")?.parent==="" && items.get(d.book)?.parent==="" && items.has(d.task),"计划书或当前任务缺失。");
@@ -194,9 +206,10 @@ export function previewBackup(raw:string) {
   check(Number.isFinite(Date.parse(createdAt)));
   const d=project(parsed.data);
   const summary=[
+    "模拟 "+(d.bankReports?.length??0)+" 场、进行中 "+(d.bankPapers?.length??0)+" 场",
     "计划书 "+d.items.filter(i=>!i.parent).length,"任务 "+d.items.filter(i=>i.parent).length,
     "计时记录 "+d.logs.length,"日程 "+(d.schedule?.length??0),"笔记与手记 "+d.notes.length,
-    "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
+    "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"题库 "+(d.questionBanks?.length??0)+(d.bankDraft?" · 含整理草稿":""),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
   ].join(" · ");
   return {body:JSON.stringify(d),summary,createdAt};
 }

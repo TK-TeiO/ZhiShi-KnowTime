@@ -12,6 +12,7 @@ type Props=PracticeProps&{
 };
 
 import {ExercisePad} from "./ExercisePad";
+import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
 
 export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next}:Props){
@@ -22,7 +23,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
     el.showModal();
     return ()=>el.close();
   },[]);
-  const current:PracticeRecord=record??{noteId:note.id,bookId,attempts:[],total:0,step:0};
+  const current:PracticeRecord=record??{noteId:note.id,bookId,attempts:[],total:0,step:0,setup:row.initial};
   const [setup,change]=useState(()=>current.setup??suggestedSetup(note));
   const [editing,edit]=useState(!current.setup);
   const [finished,finish]=useState(false);
@@ -53,7 +54,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
     pending.current=null;clearTimeout(timer.current);
     forgetRecord(note.id);close();
   }
-  const photos=photoIds(note),images=questionImages(setup);
+  const photos=row.fromBank?Object.keys(note.document?.assets??{}):photoIds(note),images=questionImages(setup);
   const invalidImage=images.some(p=>!photos.includes(p.photo));
   const last=current.attempts[0];
   async function saveSetup(){
@@ -88,7 +89,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
   }
   const heading=[setup.year,setup.number,setup.topic].filter(Boolean).join(" · ");
   return <dialog ref={dialog} aria-label="题集练习" className="ex-dialog" onCancel={e=>{e.preventDefault();leave()}}>
-    <header><div><small>{bookName}　/　{editing?"设置练习":"我的题集"}</small>
+    <header><div><small>{bookName}　/　{editing?"设置练习":row.fromBank||"我的题集"}</small>
       <h2>{editing?note.document!.title:heading||"独立练习"}</h2></div>
       <button onClick={leave} aria-label="退出练习"><X/></button></header>
     <div className="ex-columns">
@@ -98,7 +99,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           <div className="ex-meta">{([["year","年份"],["number","题号 / 小问"],["topic","知识点"]] as const).map(([field,label])=>
             <label key={field}>{label}<input value={setup[field]} maxLength={field==="year"?4:60} onChange={e=>change({...setup,[field]:e.target.value})}/></label>)}</div>
           <label>练习题干<textarea value={setup.question} maxLength={6000} onChange={e=>change({...setup,question:e.target.value})}/></label>
-        </>:<><h3>题目</h3><div className="ex-prose">{setup.question}</div></>}
+        </>:<><h3>题目</h3><div className="ex-prose"><ProblemText text={setup.question}/></div></>}
         {invalidImage&&<p role="alert">笔记中的题图已变化，请编辑题目并重新选择。</p>}
         <ExercisePictures row={row} photos={photos} setup={setup} reveal={!editing&&draft.checked} change={editing?change:undefined}/>
         {!editing&&<>
@@ -107,13 +108,14 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
             {setup.hint&&!draft.checked&&<button onClick={()=>{reveal(true);update({helped:true},true)}}><Lightbulb/>提示一步</button>}
             {!draft.checked&&setup.question&&<button onClick={takeHint}>去问答要提示<ArrowRight/></button>}
           </div>
-          {tip&&<div className="ex-callout ex-prose">{setup.hint}</div>}
+          {tip&&<div className="ex-callout ex-prose"><ProblemText text={setup.hint}/></div>}
           {!draft.checked&&setup.question&&<small>去问答只预填题干和推导文字，不带题图和手写。由你确认发送，按借助提示记录。</small>}
-          {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose">{setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}</div></div>}
-          <h3>资料出处</h3>
+          {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose"><ProblemText text={setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}/></div></div>}
+          {row.fromBank&&<small>个人编辑只影响当前计划。{row.ai?"本题经 AI 整理，请对照原题核实。":""}</small>}
+          {(!row.fromBank||refs.length>0)&&<h3>资料出处</h3>}
           {refs.map((ref,i)=><button key={i} className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();original(ref)}}>
             <BookOpen/>{ref.label||"第 "+ref.page+" 页"}{ref.area?" · 选区 "+(i+1):""}<ChevronRight/></button>)}
-          <button className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();visit()}}>打开解题笔记<ChevronRight/></button>
+          {!row.fromBank&&<button className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();visit()}}>打开解题笔记<ChevronRight/></button>}
           {!draft.checked&&<small>编辑题目、打开原文或笔记可能看到答案，核对前使用也算借助提示。</small>}
         </>}
       </section>

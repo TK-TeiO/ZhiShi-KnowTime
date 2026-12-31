@@ -63,6 +63,10 @@ export type Data = ChatSettings & {
   noteShelf?: import('./noteOrganize').Shelf;
   reviewCards?: import("./recall").Card[];
   bookPractice?: import("./bookPractice").PracticeRecord[];
+  questionBanks?: import("./questionBank").Bank[];
+  bankDraft?: import("./questionBank").BankDraft;
+  bankPapers?: import("./bankExam").Paper[];
+  bankReports?: import("./bankExam").Report[];
   growth?: import("./growth").BookGrowth[];
   reviewScans?: import("./cardScan").ScanMark[];
   filingRules?: import("./noteFiling").FilingRule[];

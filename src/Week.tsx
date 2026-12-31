@@ -133,7 +133,7 @@ export function Week({ d, patch, now, all, startTask, jump, practice }: Props) {
   const [editing, edit] = useState<Slot | null>(null);
   const currentBook=studyingBook(d);
   const linked=useMemo(()=>editing?.id?reviewLinks(d,currentBook,editing.day).find(r=>r.slot.id===editing.id)?.ids:undefined,
-    [editing,currentBook,d.items,d.notes,d.bookPractice,d.schedule]);
+    [editing,currentBook,d.items,d.notes,d.questionBanks,d.bookPractice,d.schedule]);
   const tasks = useMemo(() => choices(d.items), [d.items]);
   const [folded, setFolded] = useState(readFolds);
   const branches = useMemo(() => tasks.filter(t => t.branch).map(t => t.item.id), [tasks]);

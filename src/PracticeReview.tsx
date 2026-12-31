@@ -1,7 +1,7 @@
 import {useMemo,useState} from "react";
 import {CalendarPlus} from "lucide-react";
 import {shift,type Data} from "./model";
-import {latestTrial,practiceMap,ratings,studyQuestions} from "./bookPractice";
+import {latestTrial,practiceMap,ratings,allQuestions} from "./bookPractice";
 import {clockAt,reviewLinks,type PlanRequest} from "./practicePlan";
 import {ReviewBooking} from "./ReviewBooking";
 import type {BookRef} from "./bookRef";
@@ -18,16 +18,16 @@ export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,ca
     const from=shift(today,-6);
     const index=practiceMap(data.bookPractice??[],bookId);
     const links=reviewLinks(data,bookId,tomorrow);
-    const rows=studyQuestions(data.notes).flatMap(({note,refs})=>{
+    const rows=allQuestions(data.notes,data.questionBanks).flatMap(({note,refs,fromBank})=>{
       const row=index.get(note.id),last=latestTrial(row),setup=row?.setup;
       if(!row||!setup||!last||last.day<from||last.day>today)return [];
-      const name=[setup.year,setup.number,setup.topic].filter(Boolean).join(" · ")||note.document!.title;
+      const name=[fromBank,setup.year,setup.number,setup.topic].filter(Boolean).join(" · ")||note.document!.title;
       const attempts=row.attempts.filter(a=>a.day>=from&&a.day<=today&&a.version===last.version);
       const misses=attempts.filter(a=>a.rating!=="独立完成").length;
       return [{id:note.id,name,last,attempts,refs,misses,retry:last.rating!=="独立完成"}];
     }).sort((a,b)=>Number(b.retry)-Number(a.retry)||b.misses-a.misses||b.last.day.localeCompare(a.last.day));
     return {rows,links};
-  },[data.notes,data.bookPractice,data.schedule,data.items,bookId,today,tomorrow]);
+  },[data.notes,data.questionBanks,data.bookPractice,data.schedule,data.items,bookId,today,tomorrow]);
   if(!rows.length&&!links.length)return null;
   const retry=rows.filter(r=>r.retry);
   const chosen=new Set(links.flatMap(r=>r.ids));
