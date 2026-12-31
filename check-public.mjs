@@ -49,6 +49,7 @@ const approved = new Set([
   "test/bank-progress.mjs",
   "test/large-notes.mjs",
   "test/note-interruption.mjs",
+  "test/offline-retry.mjs",
   "test/long-retrieval.mjs",
   "test/retry-passage.mjs",
   "test/backup-safety.mjs",
