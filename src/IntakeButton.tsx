@@ -16,19 +16,21 @@ import { codeCount, webAnswer, type Snapshot } from "./webAnswer";
 import { collectionSample } from "./collectionAI";
 import { quickIntake } from "./quickIntake";
 import "./intake.css";
+import {MaterialAccess} from "./MaterialAccess";
 
 type Grant = {drafts:boolean; titles:boolean; study:boolean};
 type Draft = {title:string;targetId?:string;format:string;action?:string};
 type Queue = {access:Grant; executable:string; pending:{id:string;draft:Draft}[]};
 const readDraft = (draftId:string)=>call<Draft>("note_inbox",{draftId});
 type Props = {
+  arrange:(input:import("./practicePlan").PlanRequest)=>Promise<void>;
   data:Data; token:string; source:"ChatGPT 官网"|"Gemini 官网"; web:boolean; website:Website;
   undo:(entry:Entry)=>Promise<void>; addPieces:(pieces:Intake["pieces"])=>void;
   save:(input:Intake[],target:string,quiet?:boolean)=>Promise<{id:string;count:number;entry:Entry}>;
   view:(id:string)=>void; plan:(text:string,id?:string)=>void;
 };
-type Tab="MCP 收件箱"|"历史文件"|"高级"|"粘贴内容";
-const tabs:Tab[]=["MCP 收件箱","历史文件","高级"];
+type Tab="MCP 收件箱"|"资料授权"|"历史文件"|"高级"|"粘贴内容";
+const tabs:Tab[]=["MCP 收件箱","资料授权","历史文件","高级"];
 const grants: [keyof Grant,string][]=[
   ["drafts","接收笔记、追加和计划草稿"],
   ["titles","允许搜索普通笔记的标题和编号，不含摘录笔记"],
@@ -291,7 +293,7 @@ function PartialAnswer({input,close,accept}:{input:Intake;close:()=>void;accept:
   </dialog>
 }
 
-function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {seed:Seed;summary?:Summary;close:()=>void}) {
+function IntakeDialog({data,source,save,view,plan,arrange,seed,summary,close}:Props & {seed:Seed;summary?:Summary;close:()=>void}) {
   const box=useRef<HTMLDialogElement>(null), input=useRef<HTMLTextAreaElement>(null);
   const [tab,show]=useState<Tab>(seed.paste?"粘贴内容":seed.draft?"高级":"MCP 收件箱");
   const [discard,setDiscard]=useState("");
@@ -385,6 +387,7 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
     </header>
     <nav>{tabs.map(t=><button key={t} aria-pressed={t===tab} disabled={busy} onClick={()=>go(t)}>{t}</button>)}</nav>
     <div className="zs-inbox-body">
+    {!draft && tab==="资料授权" && (native?<MaterialAccess data={data} arrange={arrange}/>:<p>仅桌面版可使用本机 MCP。</p>)}
     {!draft && tab==="粘贴内容" && <>
       <p>无法自动读取剪贴板。在下方粘贴要收藏的文字，即可预览。</p>
       <textarea ref={input} aria-label="粘贴回答" value={raw} onChange={e=>write(e.target.value)}
@@ -515,8 +518,8 @@ function IntakeDialog({data,source,save,view,plan,seed,summary,close}:Props & {s
     {message && <div role="status" className="zs-result">{message}</div>}
     {problem && <div role="alert">{problem}</div>}
     <footer>
-      <small>{busy?"正在处理…":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"入库后可加密同步"}</small>
-      <button disabled={busy} onClick={close}>取消</button>
+      <small>{busy?"正在处理…":tab==="资料授权"?"关闭窗口不会提前撤销授权":draft?.plan?"下一步可调整任务层级":tab==="历史文件"&&!draft?"已选 "+picked.length+" 条":"入库后可加密同步"}</small>
+      <button disabled={busy} onClick={close}>{tab==="资料授权"?"关闭":"取消"}</button>
       {draft?<button className="primary" disabled={busy||!draft.title.trim()||askAppend&&!target||count>2048} onClick={send}>
         {draft.plan?"预览任务":target?"确认追加":"保存到知识笔记"}<ArrowRight/></button>:
        (tab==="高级"||tab==="粘贴内容")?<button className="primary" disabled={!raw.trim()} onClick={()=>parse(raw)}>预览<ArrowRight/></button>:

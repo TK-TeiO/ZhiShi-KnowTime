@@ -2,13 +2,36 @@
   display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:6px 0;
 }
 .rv-practice > header {justify-content:space-between}
-.rv-practice > div b {padding:6px 10px; background:var(--soft); border-radius:8px}
-.rv-practice > button {
+.rv-practice .pr-proof summary {
   display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;
-  gap:12px; width:100%; text-align:left; padding:10px 0; border-top:1px solid var(--edge);
+  gap:12px; cursor:pointer; width:100%; text-align:left; padding:12px 0; border-top:1px solid var(--edge);
 }
-.rv-practice :is(strong,span){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.rv-practice > button small {color:var(--green)}
+.pr-proof summary :is(strong,span){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pr-proof summary small,.pr-next button {color:var(--green)}
+.pr-proof p {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;margin:6px 0}
+.pr-proof>div,.pr-next {padding:12px;border-radius:10px;background:var(--soft);margin-bottom:8px}
+.pr-proof footer {display:flex;flex-wrap:wrap;gap:6px;padding:8px 0}
+.pr-proof footer button {overflow-wrap:anywhere;white-space:normal;text-align:left}
+.rv-practice .pr-ratings {gap:6px;margin:14px 0}
+.pr-ratings button {background:var(--soft);padding:7px 12px}
+.pr-ratings button[aria-pressed=true] {background:var(--mint);color:var(--green)}
+.pr-booking {margin:auto;width:min(540px,94vw);max-height:90dvh;padding:22px;border:1px solid var(--edge);border-radius:16px;background:var(--surface);color:var(--ink);text-align:left}
+.pr-booking::backdrop {background:#14213265}
+.pr-booking :is(header,footer,.pr-choice,.pr-time) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pr-booking :is(h2,b,footer small) {margin-right:auto}
+.pr-booking h2 {display:flex;gap:7px;align-items:center}
+.pr-booking fieldset {border:0;margin:0;padding:0;min-width:0}
+.pr-booking fieldset>label,.pr-time label {display:grid;min-width:0;gap:5px;font-size:13px}
+.pr-booking :is(select,input:not([type=checkbox])) {width:100%;border:1px solid var(--edge);border-radius:8px;min-width:0;padding:8px;color:inherit;background:var(--surface)}
+.pr-booking .pr-time {align-items:end;margin:10px 0}
+.pr-time label {flex:1}
+.pr-choice {margin-top:12px}
+.pr-questions,.pr-agenda {max-height:22vh;overflow:auto;display:grid;gap:6px;padding:10px;background:var(--soft);border-radius:10px}
+.pr-agenda {max-height:105px}
+.pr-questions label {display:flex;gap:10px;align-items:center;padding:6px;cursor:pointer;overflow-wrap:anywhere}
+.pr-questions small {margin-left:auto;flex:none}
+.pr-booking footer {margin-top:18px}
+.pr-booking [role=alert] {color:var(--red,#b03824)}
 main > .review.rv-page {
   max-width: 1320px;
   gap: 16px;

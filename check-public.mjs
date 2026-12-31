@@ -37,6 +37,7 @@ const approved = new Set([
   "test/flow.mjs",
   "test/desktop.mjs",
   "test/textbook.mjs",
+  "test/material-access.mjs",
   "test/qwen.mjs",
   "test/dictation.mjs",
   "noteSync.test.mjs",

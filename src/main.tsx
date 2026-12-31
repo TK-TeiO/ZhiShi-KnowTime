@@ -148,6 +148,7 @@ import "./appearance.css";
 import "./speech.css";
 import { ReviewStats } from "./ReviewStats";
 import { PracticeReview } from "./PracticeReview";
+import {addReview,clockAt,reviewLinks,type PlanRequest} from "./practicePlan";
 import {
   LiveCompanion,
   LivePetButton,
@@ -378,6 +379,7 @@ function App({ initial }: { initial: Data }) {
   const unfiled = useRef(false);
   unfiled.current = !!(basket.items.length || basket.idea.trim() || basket.busy);
   const [examples, showExamples] = useState(false);
+  const [reviewJump,jumpReview]=useState<import("./schedule").Slot>();
   const [status, report] = useState("已保存在本机"),
     [page, setPage] = useState(0),
     [now, tick] = useState(Date.now()),
@@ -455,6 +457,7 @@ function App({ initial }: { initial: Data }) {
   }, [page, page === 3 ? settingsPage : null]);
   function go(next: number, after?: () => void, website = false) {
     const enter = () => {
+      if(next!==4)jumpReview(undefined);
       if (next !== notesPage) setClipVisit("");
       if (next === booksPage) mountBooks(true);
       setWebWide(false);
@@ -482,6 +485,21 @@ function App({ initial }: { initial: Data }) {
   const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[];anchor?:string}>();
   const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
   const [exerciseQueue,setExerciseQueue]=useState<string[]>();
+  const todayReviews=React.useMemo(()=>reviewLinks(d,partnerBook,today),
+    [d.notes,d.items,d.schedule,d.bookPractice,partnerBook,today]);
+  async function arrangeReview(input:PlanRequest){
+    while(saves.pending)await saves.pending;
+    const prior=ref.current;
+    if(saves.blocked||studyingBook(prior)!==input.bookId)throw Error("当前计划或保存状态已变化，请重新打开复盘。");
+    const next=addReview(prior,input,date());
+    patch(next);
+    while(saves.pending)await saves.pending;
+    if(saves.blocked){
+      if(ref.current.schedule===next.schedule&&ref.current.bookPractice===next.bookPractice)
+        patch({schedule:prior.schedule,bookPractice:prior.bookPractice});
+      throw Error("未能保存复习安排，请检查本机存储状态。");
+    }
+  }
   const {exerciseDue,resumeQuestion}=React.useMemo(()=>{
     if(!d.bookPractice?.length)return {exerciseDue:[],resumeQuestion:undefined};
     const rows=practiceMap(d.bookPractice,partnerBook);
@@ -1358,7 +1376,8 @@ function App({ initial }: { initial: Data }) {
             />
           )}
           {page === 4 && (
-            <Week d={d} patch={patch} now={now} all={all} startTask={begin} />
+            <Week d={d} patch={patch} now={now} all={all} startTask={begin} jump={reviewJump}
+              practice={ids=>go(booksPage,()=>setExerciseQueue(ids))}/>
           )}
           {page === 0 && (
             <div className="columns">
@@ -1444,6 +1463,10 @@ function App({ initial }: { initial: Data }) {
                       <b>{d.notes.filter((n) => n.day === today).length}</b>
                     </div>
                   </div>
+                  {todayReviews.map(({slot,ids,task})=><button key={slot.id} className="mr-today" title={task}
+                    onClick={()=>go(booksPage,()=>setExerciseQueue(ids))}>
+                    <CalendarDays/>{clockAt(slot.start)} 复习 <b>{task.slice(0,12)} · {ids.length} 题</b>
+                  </button>)}
                   {resumeQuestion&&<button className="mr-today" onClick={()=>go(booksPage,()=>setExerciseQueue([resumeQuestion.id]))}>
                     <PenLine/>{resumeQuestion.checked?"继续自评":"继续做题"} <b title={resumeQuestion.title}>{resumeQuestion.title.slice(0,16)}</b>
                   </button>}
@@ -1542,7 +1565,7 @@ function App({ initial }: { initial: Data }) {
               website={website}
               selectWebsite={site => { setWebsite(site); rememberWebsite(site); }}
               basket={<>
-                <IntakeButton token={key} web={webMode} website={website} undo={undoIntake}
+                <IntakeButton token={key} web={webMode} website={website} undo={undoIntake} arrange={arrangeReview}
                   addPieces={pieces=>{if(basket.busy)throw Error("摘录篮正在处理，请稍后重试。");basket.add(pieces);}}
                   data={d} source={websites[website].source} save={saveIntake}
                   view={id=>go(notesPage,()=>{setClipVisit(id);basket.show(false);})}
@@ -1656,7 +1679,9 @@ function App({ initial }: { initial: Data }) {
                 items={d.items}
                 onDay={selectDay}
               />
-              <PracticeReview notes={d.notes} records={d.bookPractice??emptyRecords} today={today}
+              <PracticeReview key={partnerBook+today} data={d} today={today} arrange={arrangeReview}
+                book={source=>go(booksPage,()=>{hideBookPanel(false);setBookJump({...source})})}
+                calendar={()=>go(4,()=>jumpReview(reviewLinks(d,partnerBook,shift(today,1))[0]?.slot))}
                 bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"}
                 begin={ids=>go(booksPage,()=>setExerciseQueue(ids))}/>
               <section className="rv-details" id="dailyDetails">

@@ -65,7 +65,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
     if(modified&&!finished&&hasAnswer(draft)&&!(await ask({title:"更改练习题面？",subject:note.document!.title,
       message:"保存后会清空当前文字和手写草稿，重置复习间隔。过往作答仍可在核对后查看。",action:"更改并清空草稿"})))return;
     if(modified||finished){set(emptyTrial);reveal(false);resetPad(i=>i+1)}
-    saveRecord({...current,setup:clean,...(modified?{step:0,due:undefined,draft:undefined}:{})});
+    saveRecord({...current,setup:clean,...(modified?{step:0,due:undefined,draft:undefined,reviewSlots:undefined}:{})});
     change(clean);edit(false);warn("");finish(false);
   }
   function grade(value:Rating){
@@ -121,7 +121,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
         {editing?<><h3>提示与解答</h3>
           <label>第一步提示<textarea placeholder="只写一个突破口，可留空" maxLength={1000} value={setup.hint} onChange={e=>change({...setup,hint:e.target.value})}/></label>
           <label>参考答案与解析<textarea placeholder="核对后才显示，也可留空并自行对照原文" maxLength={6000} value={setup.answer} onChange={e=>change({...setup,answer:e.target.value})}/></label>
-          <p>{current.setup?"更改题干、答案或题图会清空本次草稿，重置复习间隔。已提交的记录会保留。":"建议先核对再开始，后续重练会直接显示题目。"}</p>
+          <p>{current.setup?"更改题干、答案或题图会清空本次草稿，重置复习间隔并解除题目与周历的关联。保留时段和已提交记录。":"建议先核对再开始，后续重练会直接显示题目。"}</p>
           <div className="ex-buttons">
             <button onClick={()=>{if(!current.setup)return leave();change(current.setup);edit(false);warn("")}}>取消</button>
             <button className="tb-cta" onClick={()=>void saveSetup()}>保存并练习</button>

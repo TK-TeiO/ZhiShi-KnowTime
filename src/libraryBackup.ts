@@ -133,7 +133,7 @@ const questionImage={photo:str,visible:(v:unknown)=>{const n=count(v);check(n>=1
     check(areas.length<=maxCovers&&areas.every(validArea));return areas;
   })};
 const bookPractice=fields({
-  bookId:id,noteId:id,total:count,step:count,due:optional(day),
+  bookId:id,noteId:id,total:count,step:count,due:optional(day),reviewSlots:optional(list(id)),
   setup:optional(fields({year:str,number:str,topic:str,question:str,hint:str,answer:str,...questionImage,
     more:optional(v=>{const images=list(fields(questionImage))(v);check(images.length<maxImages);return images})})),
   draft:optional(fields(trialFields)),

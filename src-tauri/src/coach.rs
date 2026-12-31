@@ -9,6 +9,10 @@ use std::{
 
 #[path = "note_inbox.rs"]
 pub mod inbox;
+#[path = "material_access.rs"]
+pub mod materials;
+#[path = "study_sources.rs"]
+mod sources;
 #[path = "coach_mcp.rs"]
 mod mcp;
 #[path = "coach_report.rs"]

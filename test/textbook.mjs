@@ -129,6 +129,7 @@ await mkdir(out,{recursive:true});
 const clips=process.argv.includes("--clips"),state=fixture();
 const practice=clips&&process.argv.includes("--practice");
 const pad=practice&&process.argv.includes("--workpad");
+const evidence=practice&&process.argv.includes("--evidence");
 const keepExample=clips&&process.argv.includes("--keep-example");
 const extra=Buffer.from("# 页面置换\n\nLRU 在命中时更新最近访问顺序，FIFO 仍按装入顺序置换。");
 if(clips)state.notes.push({id:"previous",day:state.notes[0].day,kind:"知识笔记",text:"旧摘录",document:{
@@ -138,6 +139,7 @@ if(practice){
   const {shift}=await import("../src/model.ts");
   const {practiceMap,recordTrial}=await import("../src/bookPractice.ts");
   const today=state.notes[0].day,note=state.notes.find(n=>n.id==="previous");
+  if(evidence)state.schedule=[{id:"occupied",day:shift(today,1),task:"demo4",start:1140,end:1170,weekly:true}];
   Object.assign(note.document,{tags:["练习题"],title:"FIFO · 命中会改变次序吗？"});
   note.text="命中已经装入的页面，不改变 FIFO 队列的顺序。";
   const setup={year:"",number:"自编练习",topic:"FIFO",question:"按 FIFO，命中已经装入的页面时，需要把它移到队尾吗？",
@@ -286,7 +288,8 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
        await dialog().getByLabel("错因或下次提醒").fill("误用了 FIFO，LRU 命中后要更新次序。");
        await click("需要重练");await btn("结束练习").waitFor();
        await shot("19 练习复盘");await click("结束练习");
-       await click("总结回顾");await page.locator(".rv-practice").getByText(/误用了 FIFO/).waitFor();
+       await click("总结回顾");await page.locator(".rv-practice summary").filter({hasText:"误用了 FIFO"}).waitFor();
+       if(evidence)await (await import("./material-access.mjs")).exerciseAccess(page,library,read,shot);
        await click("重练待巩固的 1 题");await dialog().getByLabel("我的作答").waitFor();
        assert.equal(await dialog().getByLabel("我的作答").inputValue(),"");
        if(pad){
@@ -311,7 +314,7 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      }finally{db.close()}
      if(keepExample){
        // Only the self-authored migration copy, before it ever starts a WebView.
-       const dest=join(out,pad?"408 手写演算体验":practice?"408 题集重练体验":"408 跨页错题体验");
+       const dest=join(out,evidence?"408 授权与复盘体验":pad?"408 手写演算体验":practice?"408 题集重练体验":"408 跨页错题体验");
        await mkdir(dest);
        await cp(join(library,"知时学习迁移副本"),dest,{recursive:true,force:false,errorOnExist:true});
        console.log("已保留独立体验副本",dest);return;
@@ -321,6 +324,14 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      await page.locator(".tb-index h3").filter({hasText:title}).waitFor();
      await shot("17 迁移后题集");
      if(practice){
+       if(evidence){
+         await click("总结回顾");await btn("查看周历").waitFor();
+         await click("知识问答");await click("打开 MCP 收件箱");await click("资料授权");
+         await page.locator(".ma-empty").waitFor();
+         assert.equal(await page.locator(".ma-session").count(),0);
+         assert.equal(await page.locator(".ma").getByText(/本机访问记录/).count(),0);
+         console.log("复习时段随迁移保留，连接授权不随迁移保留");return;
+       }
        await page.getByLabel("练习进度").selectOption("retry");
        await page.getByLabel("题目年份").selectOption("2026");
        await page.getByLabel("筛选资料笔记").fill("误用了 FIFO");

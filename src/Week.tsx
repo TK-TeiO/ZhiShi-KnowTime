@@ -49,6 +49,8 @@ import "./week.css";
 import { dragTime, instances, recurring, revise, type Scope } from "./weekly";
 import { WeekTemplates, ScopePicker, scopeText } from "./WeekTemplates";
 import { ask } from "./PromptHost";
+import {reviewLinks} from "./practicePlan";
+import {studyingBook} from "./growth";
 
 type Props = {
   d: Data;
@@ -56,6 +58,8 @@ type Props = {
   now: number;
   all: Log[];
   startTask: (task: string) => void;
+  jump?:Slot;
+  practice:(ids:string[])=>void;
 };
 
 const time = (m: number) => pad(Math.floor(m / 60) % 24) + ":" + pad(m % 60);
@@ -108,11 +112,17 @@ function visibleTasks(tasks: ReturnType<typeof choices>, folded: Set<string>) {
   });
 }
 
-export function Week({ d, patch, now, all, startTask }: Props) {
+export function Week({ d, patch, now, all, startTask, jump, practice }: Props) {
   const local = new Date(now);
   const minute = local.getHours() * 60 + local.getMinutes();
   const today = axisDay(date(local), minute);
-  const [anchor, setAnchor] = useState("");
+  const [anchor, setAnchor] = useState(jump?axisDay(jump.day,jump.start):"");
+  const focusCard=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!jump)return;
+    const id=requestAnimationFrame(()=>focusCard.current?.scrollIntoView({block:"center",inline:"nearest"}));
+    return ()=>cancelAnimationFrame(id);
+  },[jump]);
   const [compare, setCompare] = useState(false);
   const [detail, inspect] = useState("");
   const [planClosed, closePlan] = useState(false);
@@ -121,6 +131,9 @@ export function Week({ d, patch, now, all, startTask }: Props) {
   const setClosed = compare ? closeCompare : closePlan;
   const [selected, select] = useState("");
   const [editing, edit] = useState<Slot | null>(null);
+  const currentBook=studyingBook(d);
+  const linked=useMemo(()=>editing?.id?reviewLinks(d,currentBook,editing.day).find(r=>r.slot.id===editing.id)?.ids:undefined,
+    [editing,currentBook,d.items,d.notes,d.bookPractice,d.schedule]);
   const tasks = useMemo(() => choices(d.items), [d.items]);
   const [folded, setFolded] = useState(readFolds);
   const branches = useMemo(() => tasks.filter(t => t.branch).map(t => t.item.id), [tasks]);
@@ -257,6 +270,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
     return (
       <div
         key={s.id}
+        ref={s.id===jump?.id&&part.head?focusCard:undefined}
         style={style}
         className={
           "wk-card" +
@@ -566,6 +580,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       {editing && (
         <Editor
           initial={editing}
+          practice={linked&&<button type="button" onClick={()=>practice(linked)}>打开关联练习 · {linked.length} 题</button>}
           original={original}
           tasks={tasks}
           slots={slots}
@@ -582,6 +597,7 @@ export function Week({ d, patch, now, all, startTask }: Props) {
 }
 
 function Editor({
+  practice,
   original,
   initial,
   tasks,
@@ -591,6 +607,7 @@ function Editor({
   remove,
 }: {
   initial: Slot;
+  practice?:React.ReactNode;
   original?: Slot;
   tasks: ReturnType<typeof choices>;
   slots: Slot[];
@@ -646,6 +663,7 @@ function Editor({
             <X />
           </button>
         </header>
+        {practice}
         <label>
           计划任务
           <select

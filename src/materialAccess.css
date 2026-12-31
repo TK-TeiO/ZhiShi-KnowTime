@@ -1,0 +1,30 @@
+.ma {display:grid;gap:10px;min-width:0;grid-template-columns:minmax(0,1fr);scroll-margin:12px}
+.ma fieldset {border:0;margin:0;padding:0;min-width:0}
+.ma strong,.ma label,.ma-tabs,.ma-range {display:flex;align-items:center;gap:8px}
+.ma .ma-tabs {padding:4px;gap:3px;background:var(--soft);border-radius:10px}
+.ma .ma-tabs button {flex:1;justify-content:center;padding:7px 4px}
+.ma .ma-tabs button[aria-pressed=true] {font-weight:600;background:var(--surface);color:var(--green);box-shadow:0 1px 4px #0001}
+.ma .ma-session,.ma-empty {background:var(--soft);padding:9px 12px;border-radius:10px}
+.ma-empty {color:var(--muted);font-size:13px}
+.ma-session b {letter-spacing:1px;font-variant-numeric:tabular-nums}
+.ma-session details {margin:0}
+.ma button[aria-pressed=true] {background:var(--mint)}
+.ma .zs-row button.primary {background:var(--green);color:white}
+.ma .zs-row select {width:auto;max-width:45%;padding:7px 10px}
+.ma .zs-row input[type=search] {flex:1}
+.ma-options,.ma-preview {max-height:clamp(166px,32vh,370px);overflow:auto;border:1px solid var(--edge);border-radius:11px;overscroll-behavior:contain}
+.ma-options>div+div,.ma-preview details+details {border-top:1px solid var(--edge)}
+.ma-options>div:has(input:checked) {background:var(--mint)}
+.ma-options label,.ma-options>p,.ma-preview details {margin:0;padding:10px 12px}
+.ma-options label {cursor:pointer;gap:12px}
+.ma-options input[type=checkbox],.ma-check input {accent-color:var(--green);width:16px;height:16px;flex:none}
+.ma-options small {display:block;margin-top:4px}
+.ma .ma-child,.ma .ma-range {padding-left:40px;font-size:13px}
+.ma .ma-range label {padding:2px 0}
+.ma .ma-range input[type=number] {width:84px;padding:6px}
+.ma-preview details>div {margin-top:10px}
+.ma-preview pre {overflow-wrap:anywhere;white-space:pre-wrap}
+.ma .ma-check {padding:8px 0}
+.ma p[role=alert] {color:var(--red,#b03824)}
+.ma p[role=status] {color:var(--green)}
+@media(max-width:620px){.zs-inbox nav{gap:10px;flex-wrap:wrap}.ma .ma-range{padding-left:10px;flex-wrap:wrap}}

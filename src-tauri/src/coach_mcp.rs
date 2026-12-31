@@ -139,7 +139,8 @@ fn dispatch(
 
 pub fn serve_mode(input: impl BufRead, output: impl Write, notes: bool) -> io::Result<()> {
     if notes {
-        run(input, output, Mode::Notes, super::inbox::query)
+        let session=super::materials::Session::default();
+        run(input, output, Mode::Notes, |name,args|session.query(name,args))
     } else {
         serve(input, output, super::query)
     }
@@ -208,7 +209,7 @@ mod tests {
             )
             .unwrap();
             let catalog = list["result"]["tools"].as_array().unwrap();
-            assert_eq!(catalog.len(), if notes { 7 } else { 4 });
+            assert_eq!(catalog.len(), if notes { 11 } else { 4 });
             assert_eq!(
                 catalog
                     .iter()
@@ -225,6 +226,10 @@ mod tests {
                     "append_note",
                     "create_plan",
                     "search_notes",
+                    "request_material_access",
+                    "search_materials",
+                    "read_material",
+                    "propose_review",
                 ]
             };
             for name in denied {

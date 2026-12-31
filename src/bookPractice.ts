@@ -25,6 +25,7 @@ export type Trial=TrialDraft&{day:string;rating:Rating;version:string};
 export type PracticeRecord={
   bookId:string;noteId:string;setup?:QuestionSetup;draft?:TrialDraft;
   attempts:Trial[];total:number;step:number;due?:string;
+  reviewSlots?:string[];
 };
 export type PracticeProps={
   bookId:string;bookName:string;today:string;records:PracticeRecord[];

@@ -636,6 +636,7 @@ fn main() {
             coach::coach_settings,
             coach::coach_preview,
             coach::inbox::note_inbox,
+            coach::materials::material_access,
             coach::inbox::chat_note_draft,
             mcp_setup::note_mcp_setup,
             save,

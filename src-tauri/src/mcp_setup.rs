@@ -91,25 +91,14 @@ async fn check(exe: &Path) -> Result<&'static str, &'static str> {
     let mut replies = serde_json::Deserializer::from_slice(&result.stdout).into_iter::<Value>();
     let init = replies.next().and_then(Result::ok).ok_or(CHECK_ERROR)?;
     let catalog = replies.next().and_then(Result::ok).ok_or(CHECK_ERROR)?;
-    let tools = catalog["result"]["tools"].as_array().ok_or(CHECK_ERROR)?;
     if init["id"] != 1
         || !init["result"]["capabilities"]["tools"].is_object()
         || catalog["id"] != 2
-        || ![
-            "create_note",
-            "append_note",
-            "create_plan",
-            "search_notes",
-            "get_draft_status",
-            "get_study_summary",
-            "get_focus_history",
-        ]
-        .iter()
-        .all(|name| tools.iter().any(|t| t["name"] == *name))
+        || catalog["result"]["tools"] != crate::coach::inbox::tools()
     {
         return Err(CHECK_ERROR);
     }
-    Ok("知时服务握手成功，已列出 7 个工具。未检查外部客户端或写入草稿。")
+    Ok("知时服务握手成功，工具目录完整。未检查外部客户端、授予资料权限或写入草稿。")
 }
 
 #[tauri::command]
