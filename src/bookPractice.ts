@@ -1,5 +1,6 @@
 import {type Entry} from "./model.ts";
-import {sources} from "./bookRef.ts";
+import {sources,type Area} from "./bookRef.ts";
+import type {Stroke} from "./ink.ts";
 import {noteTags} from "./noteSearch.ts";
 import {exerciseTags} from "./bookExcerpt.ts";
 import {revisionOf} from "./noteLayout.ts";
@@ -7,11 +8,19 @@ import {reviewTiming} from "./recall.ts";
 
 export const ratings=["独立完成","借助提示","需要重练"] as const;
 export type Rating=typeof ratings[number];
-export type QuestionSetup={
+export type QuestionImage={photo:string;visible:number;covers?:Area[]};
+export const maxImages=10,maxCovers=20;
+export type QuestionSetup=QuestionImage&{
   year:string;number:string;topic:string;question:string;hint:string;answer:string;
-  photo:string;visible:number;
+  more?:QuestionImage[];
 };
-export type TrialDraft={work:string;cause:string;helped:boolean;checked:boolean};
+export type TrialDraft={work:string;cause:string;helped:boolean;checked:boolean;ink?:Stroke[][];sheet?:number};
+export function hasAnswer(draft:TrialDraft){
+  return !!draft.work.trim()||!!draft.ink?.some(page=>page.length);
+}
+export function questionImages({photo,visible,covers,more}:QuestionSetup){
+  return photo?[{photo,visible,covers},...more??[]]:[];
+}
 export type Trial=TrialDraft&{day:string;rating:Rating;version:string};
 export type PracticeRecord={
   bookId:string;noteId:string;setup?:QuestionSetup;draft?:TrialDraft;
@@ -62,7 +71,11 @@ export function suggestedSetup(note:Entry):QuestionSetup{
     answer:(split[1]??"").trim().slice(0,6000),hint:"",photo:photoIds(note)[0]??"",visible:100};
 }
 export function setupVersion(setup:QuestionSetup){
-  return revisionOf(JSON.stringify([setup.question,setup.photo,setup.visible,setup.answer]));
+  // Keep the former revision when a single image only uses the original crop.
+  const key:unknown[]=[setup.question,setup.photo,setup.visible,setup.answer];
+  if(setup.covers?.length||setup.more?.length)key.push(questionImages(setup).map(p=>
+    [p.photo,p.visible,(p.covers??[]).map(a=>[a.x,a.y,a.w,a.h])]));
+  return revisionOf(JSON.stringify(key));
 }
 export function latestTrial(row:PracticeRecord|undefined){
   const trial=row?.attempts[0];
@@ -70,7 +83,7 @@ export function latestTrial(row:PracticeRecord|undefined){
 }
 export function recordTrial(row:PracticeRecord,day:string,rating:Rating):PracticeRecord{
   const draft=row.draft;
-  if(!row.setup||!draft||!draft.work.trim()||!draft.checked)throw Error("请先写下答案并核对。");
+  if(!row.setup||!draft||!hasAnswer(draft)||!draft.checked)throw Error("请先写下答案并核对。");
   if(rating==="独立完成"&&draft.helped)throw Error("本次使用了提示，请按实际情况自评。");
   if(rating==="需要重练"&&!draft.cause.trim())throw Error("请写一句下次要注意的地方。");
   const trial={...draft,day,rating,version:setupVersion(row.setup)};

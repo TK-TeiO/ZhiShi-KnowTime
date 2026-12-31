@@ -128,6 +128,7 @@ async function samples(page){
 await mkdir(out,{recursive:true});
 const clips=process.argv.includes("--clips"),state=fixture();
 const practice=clips&&process.argv.includes("--practice");
+const pad=practice&&process.argv.includes("--workpad");
 const keepExample=clips&&process.argv.includes("--keep-example");
 const extra=Buffer.from("# 页面置换\n\nLRU 在命中时更新最近访问顺序，FIFO 仍按装入顺序置换。");
 if(clips)state.notes.push({id:"previous",day:state.notes[0].day,kind:"知识笔记",text:"旧摘录",document:{
@@ -153,6 +154,24 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
  const btn=name=>page.getByRole("button",{name,exact:typeof name==="string"}).first();
  const click=name=>btn(name).click();
  const shot=name=>page.screenshot({path:join(out,name+".png")});
+ async function stroke(target,points){
+   await target.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+   const area=await target.boundingBox();
+   for(const [i,[x,y]] of points.entries()){
+     await page.mouse.move(area.x+area.width*x,area.y+area.height*y,{steps:i?3:1});
+     if(!i)await page.mouse.down();
+   }
+   await page.mouse.up();
+ }
+ async function drawFrames(){
+   const paper=page.getByLabel("手写演算区");
+   await stroke(paper,[[.1,.13],[.89,.13],[.89,.45],[.1,.45],[.1,.13]]);
+   for(const x of [.36,.63])await stroke(paper,[[x,.13],[x,.45]]);
+   await stroke(paper,[[.185,.24],[.22,.2],[.22,.38]]);
+   await stroke(paper,[[.44,.235],[.47,.2],[.53,.21],[.54,.25],[.445,.38],[.55,.38]]);
+   await stroke(paper,[[.71,.21],[.78,.2],[.8,.24],[.75,.29],[.8,.32],[.79,.37],[.71,.38]]);
+   await click("红笔");await stroke(paper,[[.22,.69],[.22,.5],[.19,.55],[.22,.5],[.25,.55]]);
+ }
  const open=async(restored=false)=>{
    page=await start(undefined,false,restored);page.setDefaultTimeout(8500);
    page.on("pageerror",e=>console.error(e.message.slice(0,200)));
@@ -191,7 +210,11 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      await page.getByLabel("保留手写和荧光笔").check();
      assert.ok(original!==await image.getAttribute("src"));
      await shot("11 框选题图");await click("暂存本段");await click("上一页");
-     await btn("摘录 / 提问").click();await page.getByLabel("教材摘录").fill("命中后要更新最近访问顺序。");
+     if(pad){
+       await click("框选摘录");await stroke(page.locator(".tb-select"),[[.03,.02],[.52,.19]]);
+       await page.getByAltText("框选原图").first().waitFor();
+     }else await btn("摘录 / 提问").click();
+     await page.getByLabel("教材摘录").fill("命中后要更新最近访问顺序。");
      await page.getByLabel("摘录标题").fill(title);await page.getByLabel("导图分区").fill("408/页面置换");
      await page.getByLabel("我的理解",{exact:true}).fill("错因：命中后忘了更新访问顺序。");
      await page.getByLabel("题目类型").selectOption("错题");
@@ -223,16 +246,42 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
          ["第一步提示","命中也会改变最近使用次序。"],["参考答案与解析","淘汰 2。再次命中 1 后，由旧到新为 2、3、1。"]]){
          await dialog().getByRole("textbox",{name}).fill(value);
        }
-       await dialog().getByRole("slider").press("Home");
-       for(let i=0;i<3;i++)await dialog().getByRole("slider").press("PageUp");
+       if(pad){
+         await click("追加题图");
+         const mask=dialog().getByLabel("框选答案遮挡区").first();
+         await stroke(mask,[[.34,.32],[.66,.7]]);
+         await stroke(mask,[[.055,.70],[.63,.9]]);
+         await click("撤销遮挡");await stroke(mask,[[.055,.70],[.63,.9]]);
+         await click("上移");
+       }else{
+         await dialog().getByRole("slider").press("Home");
+         for(let i=0;i<3;i++)await dialog().getByRole("slider").press("PageUp");
+       }
        await click("保存并练习");
        const work="我把最早装入的 1 换出。";
-       await dialog().getByLabel("我的作答").fill(work);await click("退出练习");
-       await open();await click("我的题集");await click("继续作答");
+       await dialog().getByLabel("我的作答").fill(work);
+       if(pad){
+         await click("手写演算");await drawFrames();
+         await click("撤销手写");await click("重做手写");await click("加一页");
+         await stroke(page.getByLabel("手写演算区"),[[.18,.26],[.23,.2],[.23,.44]]);
+         await click("清空本页");await click("撤销手写");
+       }
+       await click("退出练习");await open();
+       if(pad){
+         await click("今日专注");await click(/继续做题/);
+         await dialog().getByText("演算纸 2 / 2").waitFor();
+         assert.equal(await dialog().locator(".ex-paper path").count(),1);
+         await click("上一张草稿");
+         assert.equal(await dialog().locator(".ex-paper path").count(),7);
+         assert.equal(await dialog().locator(".ex-masks span").count(),2);
+         assert.equal(await dialog().getByAltText("练习题图").count(),2);
+         await shot("22 跨页题与手写");
+       }else{await click("我的题集");await click("继续作答")}
        assert.equal(await dialog().getByLabel("我的作答").inputValue(),work);
        assert.equal(await dialog().getByText(/淘汰 2。/).count(),0);
        await shot("18 独立练习");await click("提示一步");await click("核对答案");
        await dialog().getByText(/淘汰 2。/).waitFor();
+       if(pad)assert.equal(await dialog().locator(".ex-masks span").count(),0);
        assert.ok(await btn("独立完成").isDisabled());
        await dialog().getByLabel("错因或下次提醒").fill("误用了 FIFO，LRU 命中后要更新次序。");
        await click("需要重练");await btn("结束练习").waitFor();
@@ -240,6 +289,10 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
        await click("总结回顾");await page.locator(".rv-practice").getByText(/误用了 FIFO/).waitFor();
        await click("重练待巩固的 1 题");await dialog().getByLabel("我的作答").waitFor();
        assert.equal(await dialog().getByLabel("我的作答").inputValue(),"");
+       if(pad){
+         await click("手写演算");await drawFrames();
+         assert.ok(await btn("核对答案").isEnabled());
+       }
        await click("退出练习");await click("今日专注");await btn(/题集重练/).waitFor();
        await shot("21 首页重练");await click(/题集重练/);
        await dialog().getByText(/按 FIFO，命中/).waitFor();await click("退出练习");
@@ -258,7 +311,7 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      }finally{db.close()}
      if(keepExample){
        // Only the self-authored migration copy, before it ever starts a WebView.
-       const dest=join(out,practice?"408 题集重练体验":"408 跨页错题体验");
+       const dest=join(out,pad?"408 手写演算体验":practice?"408 题集重练体验":"408 跨页错题体验");
        await mkdir(dest);
        await cp(join(library,"知时学习迁移副本"),dest,{recursive:true,force:false,errorOnExist:true});
        console.log("已保留独立体验副本",dest);return;
@@ -271,7 +324,15 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
        await page.getByLabel("练习进度").selectOption("retry");
        await page.getByLabel("题目年份").selectOption("2026");
        await page.getByLabel("筛选资料笔记").fill("误用了 FIFO");
-       await click("重新练习");
+       await click(pad?"继续作答":"重新练习");
+       if(pad){
+         assert.equal(await page.locator(".ex-paper path").count(),7);
+         assert.equal(await page.locator(".ex-masks span").count(),2);
+         await click("核对答案");await page.locator(".ex-history summary").click();
+         await page.locator(".ex-history .ex-paper").waitFor();
+         await click("独立完成");await btn("结束练习").waitFor();
+         await click("再练一次");assert.equal(await page.locator(".ex-paper path").count(),0);
+       }
        await page.locator(".ex-ref").first().click();await page.locator(".tb-region").waitFor();
        await click("练习");await page.getByLabel("查找关联题").fill("LRU");
        await page.locator(".ex-related").getByText("本页已关联").waitFor();

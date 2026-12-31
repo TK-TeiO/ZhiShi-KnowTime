@@ -1,29 +1,16 @@
-import {useEffect,useRef,useState,type PointerEvent} from "react";
+import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Eraser,Hand,Highlighter,PenLine,Redo2,Undo2} from "lucide-react";
 import {data} from "./textbooks";
 
+import {colors,markers,type Stroke} from "./ink";
+import {InkSurface} from "./InkSurface";
 type Tool="读"|"笔"|"标"|"擦";
-type Point=[number,number];
-type Stroke={points:Point[];color:string;marker:boolean};
-const colors=["#265ccb","#c43f32","#128363","#252934"];
-const markers=["#ffda30","#80e6ad","#fd92bd","#79c7ff"];
 const saved=new Map<string,Promise<void>>();
 const pending=new Map<string,Stroke[]>();
 export async function flushInk(){
   await Promise.all(saved.values());
   if(pending.size)throw Error("还有手写批注未保存，请先回到对应页重试。");
-}
-function path(points:Point[],ratio:number){
-  return "M"+points.map(([x,y])=>x+" "+y*ratio).join(" L")+(points.length===1?" l.01 0":"");
-}
-function near([x,y]:Point,stroke:Stroke,ratio:number){
-  return stroke.points.some(([a,b],i)=>{
-    const [u,v]=stroke.points[Math.max(0,i-1)];
-    const dx=a-u,dy=(b-v)*ratio,px=x-u,py=(y-v)*ratio;
-    const fraction=Math.min(1,Math.max(0,(px*dx+py*dy)/(dx*dx+dy*dy||1)));
-    return Math.hypot(px-fraction*dx,py-fraction*dy)<(stroke.marker?20:10);
-  });
 }
 export function useInk(id:string,n:number,clipping=false,exitClip?:()=>void){
   const [bar,setBar]=useState<HTMLDivElement|null>(null);
@@ -41,7 +28,6 @@ function InkPage({id,n,bar,tool,select,color,choose,changed}:{
   const key=id+"-"+n,svg=useRef<SVGSVGElement>(null);
   const [ratio,resize]=useState(1),[lines,show]=useState<Stroke[]>([]),[ready,enable]=useState(false);
   const [status,say]=useState(""),undo=useRef<Stroke[][]>([]),redo=useRef<Stroke[][]>([]);
-  const drag=useRef<{pointer:number;original:Stroke[];result:Stroke[];stroke:Stroke;erase:boolean}|null>(null);
   const live=useRef(false);
   useEffect(()=>{
     let disposed=false;live.current=true;
@@ -71,30 +57,9 @@ function InkPage({id,n,bar,tool,select,color,choose,changed}:{
     const prior=source.current.pop();
     if(prior){target.current.push(lines);persist(prior)}
   }
-  function move(e:PointerEvent<SVGSVGElement>){
-    const d=drag.current;
-    if(!d||d.pointer!==e.pointerId)return;
-    const rect=e.currentTarget.getBoundingClientRect();
-    const pos=(v:number)=>Math.round(Math.min(1,Math.max(0,v))*10000)/10;
-    const point:Point=[pos((e.clientX-rect.left)/rect.width),pos((e.clientY-rect.top)/rect.height)];
-    if(d.erase){
-      const rest=d.result.filter(l=>!near(point,l,ratio));
-      if(rest.length!==d.result.length)d.result=rest;
-    }else{
-      const prev=d.stroke.points.at(-1);
-      if(prev&&Math.hypot(prev[0]-point[0],(prev[1]-point[1])*ratio)<.6)return;
-      d.stroke.points.push(point);
-      d.result=[...d.original,d.stroke];
-    }
-    show(d.result);
-  }
-  function end(e:PointerEvent<SVGSVGElement>){
-    const d=drag.current;
-    if(!d||d.pointer!==e.pointerId)return;
-    drag.current=null;
-    if(d.result===d.original)return;
-    undo.current.push(d.original);if(undo.current.length>50)undo.current.shift();redo.current=[];
-    persist(d.result);
+  function commit(next:Stroke[]){
+    undo.current.push(lines);if(undo.current.length>50)undo.current.shift();redo.current=[];
+    persist(next);
   }
   const tools=[["读","阅读",Hand],["笔","画笔",PenLine],["标","荧光笔",Highlighter],["擦","橡皮擦",Eraser]] as const;
   return <>
@@ -107,15 +72,7 @@ function InkPage({id,n,bar,tool,select,color,choose,changed}:{
       <button aria-label="重做批注" title="重做批注" disabled={!redo.current.length} onClick={()=>step(false)}><Redo2/></button>
       {status==="未保存"?<button onClick={()=>persist(lines)}>未保存 · 重试</button>:<small>{status|| (lines.length?lines.length+" 笔":"")}</small>}
     </>,bar)}
-    <svg ref={svg} aria-label="手写批注" className="tb-ink" viewBox={"0 0 1000 "+1000*ratio} preserveAspectRatio="none"
-      style={{pointerEvents:!ready||tool==="读"?"none":"auto",touchAction:"none",cursor:tool==="擦"?"cell":"crosshair"}}
-      onPointerDown={e=>{
-        if(!ready||drag.current||tool==="读"||e.button!==0&&e.button!==5)return;
-        e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);
-        drag.current={pointer:e.pointerId,original:lines,result:lines,stroke:{points:[],color,marker:tool==="标"},erase:tool==="擦"||e.button===5};move(e);
-      }} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
-      {lines.map((l,i)=><path key={i} d={path(l.points,ratio)} fill="none" stroke={l.color} strokeWidth={l.marker?24:3}
-        opacity={l.marker?.43:1} strokeLinecap="round" strokeLinejoin="round"/>)}
-    </svg>
+    <InkSurface svg={svg} label="手写批注" className="tb-ink" ratio={ratio} lines={lines}
+      tool={ready?tool:"读"} color={color} commit={commit}/>
   </>;
 }

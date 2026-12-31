@@ -41,7 +41,7 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import { makeExcerpt } from "./bookExcerpt";
-import {emptyRecords,practiceMap,readyToReview,studyQuestions,replaceRecord} from "./bookPractice";
+import {emptyRecords,hasAnswer,practiceMap,readyToReview,studyQuestions,replaceRecord} from "./bookPractice";
 import {sources as bookSources,sourceKey} from "./bookRef";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
@@ -482,11 +482,16 @@ function App({ initial }: { initial: Data }) {
   const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[];anchor?:string}>();
   const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
   const [exerciseQueue,setExerciseQueue]=useState<string[]>();
-  const exerciseDue=React.useMemo(()=>{
-    if(!d.bookPractice?.length)return [];
+  const {exerciseDue,resumeQuestion}=React.useMemo(()=>{
+    if(!d.bookPractice?.length)return {exerciseDue:[],resumeQuestion:undefined};
     const rows=practiceMap(d.bookPractice,partnerBook);
-    return studyQuestions(d.notes).map(r=>r.note.id).filter(id=>readyToReview(rows.get(id),today))
+    const questions=new Map(studyQuestions(d.notes).map(r=>[r.note.id,r.note]));
+    const exerciseDue=[...questions.keys()].filter(id=>readyToReview(rows.get(id),today))
       .sort((a,b)=>rows.get(a)!.due!.localeCompare(rows.get(b)!.due!));
+    const recent=[...rows.values()].find(row=>row.draft&&hasAnswer(row.draft)&&questions.has(row.noteId));
+    const resumeQuestion=recent&&{id:recent.noteId,checked:recent.draft?.checked,
+      title:recent.setup?.topic||recent.setup?.number||questions.get(recent.noteId)?.document?.title||"上次的题目"};
+    return {exerciseDue,resumeQuestion};
   },[d.notes,d.bookPractice,partnerBook,today]);
   const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
   const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
@@ -1439,6 +1444,9 @@ function App({ initial }: { initial: Data }) {
                       <b>{d.notes.filter((n) => n.day === today).length}</b>
                     </div>
                   </div>
+                  {resumeQuestion&&<button className="mr-today" onClick={()=>go(booksPage,()=>setExerciseQueue([resumeQuestion.id]))}>
+                    <PenLine/>{resumeQuestion.checked?"继续自评":"继续做题"} <b title={resumeQuestion.title}>{resumeQuestion.title.slice(0,16)}</b>
+                  </button>}
                   {!!exerciseDue.length&&<button className="mr-today" onClick={()=>go(booksPage,()=>setExerciseQueue(exerciseDue))}>
                     <BookOpen/>题集重练 <b>到期 {exerciseDue.length} 题</b>
                   </button>}

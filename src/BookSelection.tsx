@@ -36,7 +36,7 @@ export function cropPage(source:HTMLCanvasElement,area:Area,runs:Run[]){
   const inkImage=output.toDataURL("image/png");
   return {image,inkImage:inkImage===image?undefined:inkImage,text:prose(selected).slice(0,6000)};
 }
-export function BookSelection({choose}:{choose:(a:Area)=>void}){
+export function BookSelection({choose,label="拖动框选资料"}:{choose:(a:Area)=>void;label?:string}){
   const start=useRef<{id:number;x:number;y:number}|null>(null);
   const [area,set]=useState<Area>();
   function box(e:PointerEvent<HTMLDivElement>){
@@ -45,7 +45,7 @@ export function BookSelection({choose}:{choose:(a:Area)=>void}){
     const q=position(e);
     return {x:Math.min(p.x,q.x),y:Math.min(p.y,q.y),w:Math.abs(p.x-q.x),h:Math.abs(p.y-q.y)};
   }
-  return <div className="tb-select" aria-label="拖动框选资料" onPointerDown={e=>{
+  return <div className="tb-select" aria-label={label} onPointerDown={e=>{
     if(start.current||e.button!==0)return;
     e.preventDefault();start.current={id:e.pointerId,...position(e)};
     e.currentTarget.setPointerCapture(e.pointerId);

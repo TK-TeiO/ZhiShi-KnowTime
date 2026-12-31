@@ -1,6 +1,7 @@
 import type { Data, Entry, Item } from "./model";
-import {readBookRef} from "./bookRef.ts";
-import {ratings} from "./bookPractice.ts";
+import {readBookRef,validArea} from "./bookRef.ts";
+import {ratings,maxImages,maxCovers} from "./bookPractice.ts";
+import {colors,markers,inkSize,maxSheets,maxPoints,maxStrokes,type Point} from "./ink.ts";
 import { checkedProgress, image } from "./noteFormat.ts";
 import { readBoard } from "./noteBoard.ts";
 import { readExcerpt } from "./excerpts.ts";
@@ -111,11 +112,30 @@ const message=fields({
   knowledge:optional(fields({tags:strings,points:strings,source:oneOf("ai","local","manual")})),
   evidence:optional(fields({strict:bool,refs:list(locator),excerpts:optional(list(v=>v===null?null:fields(span)(v)))})),
 });
-const trialFields={work:str,cause:str,helped:bool,checked:bool};
+function inkPages(v:unknown){
+  const pages=list(list(fields({color:oneOf(...colors,...markers),marker:bool,points: (raw:unknown)=>{
+    const points=list((point):Point=>{
+      check(Array.isArray(point)&&point.length===2);
+      const x=num(point[0]),y=num(point[1]);check(x>=0&&x<=1000&&y>=0&&y<=1000);
+      return [x,y];
+    })(raw);
+    check(points.length>0);return points;
+  }})))(v);
+  const {strokes,points}=inkSize(pages);
+  check(pages.length<=maxSheets&&strokes<=maxStrokes&&points<=maxPoints);
+  return pages;
+}
+const trialFields={work:str,cause:str,helped:bool,checked:bool,ink:optional(inkPages),
+  sheet:optional(v=>{const n=count(v);check(n<maxSheets);return n})};
+const questionImage={photo:str,visible:(v:unknown)=>{const n=count(v);check(n>=1&&n<=100);return n},
+  covers:optional(v=>{
+    const areas=list(fields({x:num,y:num,w:num,h:num}))(v);
+    check(areas.length<=maxCovers&&areas.every(validArea));return areas;
+  })};
 const bookPractice=fields({
   bookId:id,noteId:id,total:count,step:count,due:optional(day),
-  setup:optional(fields({year:str,number:str,topic:str,question:str,hint:str,answer:str,photo:str,
-    visible:v=>{const n=count(v);check(n>=1&&n<=100);return n;}})),
+  setup:optional(fields({year:str,number:str,topic:str,question:str,hint:str,answer:str,...questionImage,
+    more:optional(v=>{const images=list(fields(questionImage))(v);check(images.length<maxImages);return images})})),
   draft:optional(fields(trialFields)),
   attempts:list(fields({...trialFields,day,rating:oneOf(...ratings),version:str})),
 });

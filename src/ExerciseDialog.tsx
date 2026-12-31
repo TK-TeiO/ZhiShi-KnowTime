@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from "react";
 import {ArrowRight,BookOpen,Check,ChevronRight,Lightbulb,RotateCcw,X} from "lucide-react";
 import {ask} from "./PromptHost";
-import {emptyTrial,photoIds,recordTrial,ratings,setupVersion,suggestedSetup,
+import {emptyTrial,photoIds,hasAnswer,questionImages,recordTrial,ratings,setupVersion,suggestedSetup,
   type PracticeProps,type QuestionRow,type PracticeRecord,type QuestionSetup,type TrialDraft,type Rating} from "./bookPractice";
 import type {BookRef} from "./bookRef";
 import "./exercise.css";
@@ -11,12 +11,8 @@ type Props=PracticeProps&{
   original:(ref:BookRef)=>void;visit:()=>void;hint:(text:string)=>void;
 };
 
-function Picture({src,visible}:{src:string;visible:number}){
-  const [ratio,set]=useState(0);
-  return <div className="ex-picture" style={{aspectRatio:ratio?String(ratio*100/visible):undefined,height:ratio?undefined:0}}>
-    <img src={src} alt="练习题图" onLoad={e=>set(e.currentTarget.naturalWidth/e.currentTarget.naturalHeight)}/>
-  </div>;
-}
+import {ExercisePad} from "./ExercisePad";
+import {ExercisePictures} from "./ExercisePictures";
 
 export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next}:Props){
   const {note,refs}=row;
@@ -32,6 +28,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
   const [finished,finish]=useState(false);
   const [tip,reveal]=useState(false),[error,warn]=useState("");
   const [draft,set]=useState(current.draft??emptyTrial);
+  const [writing,write]=useState(!!current.draft?.ink?.length),[padId,resetPad]=useState(0);
   const pending=useRef<PracticeRecord|null>(null);
   const timer=useRef<ReturnType<typeof setTimeout>>(undefined);
   function flush(){
@@ -56,16 +53,18 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
     pending.current=null;clearTimeout(timer.current);
     forgetRecord(note.id);close();
   }
-  const photos=photoIds(note),src=photos.includes(setup.photo)?note.document?.assets?.[setup.photo]:undefined;
-  const invalidImage=!!setup.photo&&!src;
+  const photos=photoIds(note),images=questionImages(setup);
+  const invalidImage=images.some(p=>!photos.includes(p.photo));
   const last=current.attempts[0];
-  function saveSetup(){
+  async function saveSetup(){
     const clean={...setup,question:setup.question.trim(),answer:setup.answer.trim(),topic:setup.topic.trim(),number:setup.number.trim()};
     const modified=!!current.setup&&setupVersion(current.setup)!==setupVersion(clean);
-    if(!clean.question&&!src)return warn("请填写题干或选择一张题图。");
+    if(!clean.question&&!images.length)return warn("请填写题干或选择一张题图。");
     if(clean.year&&!/^\d{4}$/.test(clean.year))return warn("年份请填写四位数字，或留空。");
     if(invalidImage)return warn("题图已变化，请重新选择。");
-    if(modified||finished){set(emptyTrial);reveal(false)}
+    if(modified&&!finished&&hasAnswer(draft)&&!(await ask({title:"更改练习题面？",subject:note.document!.title,
+      message:"保存后会清空当前文字和手写草稿，重置复习间隔。过往作答仍可在核对后查看。",action:"更改并清空草稿"})))return;
+    if(modified||finished){set(emptyTrial);reveal(false);resetPad(i=>i+1)}
     saveRecord({...current,setup:clean,...(modified?{step:0,due:undefined,draft:undefined}:{})});
     change(clean);edit(false);warn("");finish(false);
   }
@@ -78,9 +77,9 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
     }catch(e){warn(String(e))}
   }
   async function retry(){
-    if(!finished&&draft.work&&!(await ask({title:"重新作答？",subject:note.document!.title,
+    if(!finished&&hasAnswer(draft)&&!(await ask({title:"重新作答？",subject:note.document!.title,
       message:"清空这次未提交的草稿，保留以往练习记录。",action:"重新作答"})))return;
-    update(emptyTrial,true);finish(false);reveal(false);
+    update({...emptyTrial,ink:undefined,sheet:undefined},true);resetPad(i=>i+1);finish(false);reveal(false);
   }
   function takeHint(){
     update({helped:true},true);
@@ -99,13 +98,9 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           <div className="ex-meta">{([["year","年份"],["number","题号 / 小问"],["topic","知识点"]] as const).map(([field,label])=>
             <label key={field}>{label}<input value={setup[field]} maxLength={field==="year"?4:60} onChange={e=>change({...setup,[field]:e.target.value})}/></label>)}</div>
           <label>练习题干<textarea value={setup.question} maxLength={6000} onChange={e=>change({...setup,question:e.target.value})}/></label>
-          {!!(photos.length||setup.photo)&&<label>题图<select value={setup.photo} onChange={e=>change({...setup,photo:e.target.value,visible:100})}>
-            <option value="">不显示题图</option>{photos.map((id,i)=><option key={id} value={id}>第 {i+1} 张 · {refs.find(r=>r.anchor==="photo:"+id)?.label}</option>)}
-          </select></label>}
-          {src&&<label>作答时显示图片上方 {setup.visible}%<input type="range" min="1" max="100" value={setup.visible} onChange={e=>change({...setup,visible:+e.target.value})}/></label>}
         </>:<><h3>题目</h3><div className="ex-prose">{setup.question}</div></>}
         {invalidImage&&<p role="alert">笔记中的题图已变化，请编辑题目并重新选择。</p>}
-        {src&&<Picture key={setup.photo} src={src} visible={editing||!draft.checked?setup.visible:100}/>}
+        <ExercisePictures row={row} photos={photos} setup={setup} reveal={!editing&&draft.checked} change={editing?change:undefined}/>
         {!editing&&<>
           <div className="ex-buttons">
             <button onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();edit(true);warn("")}}>编辑题目</button>
@@ -113,7 +108,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
             {!draft.checked&&setup.question&&<button onClick={takeHint}>去问答要提示<ArrowRight/></button>}
           </div>
           {tip&&<div className="ex-callout ex-prose">{setup.hint}</div>}
-          {!draft.checked&&setup.question&&<small>去问答只预填题干文字和推导，由你确认发送，按借助提示记录。</small>}
+          {!draft.checked&&setup.question&&<small>去问答只预填题干和推导文字，不带题图和手写。由你确认发送，按借助提示记录。</small>}
           {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose">{setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}</div></div>}
           <h3>资料出处</h3>
           {refs.map((ref,i)=><button key={i} className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();original(ref)}}>
@@ -129,7 +124,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           <p>{current.setup?"更改题干、答案或题图会清空本次草稿，重置复习间隔。已提交的记录会保留。":"建议先核对再开始，后续重练会直接显示题目。"}</p>
           <div className="ex-buttons">
             <button onClick={()=>{if(!current.setup)return leave();change(current.setup);edit(false);warn("")}}>取消</button>
-            <button className="tb-cta" onClick={saveSetup}>保存并练习</button>
+            <button className="tb-cta" onClick={()=>void saveSetup()}>保存并练习</button>
             {current.setup&&<button className="danger" onClick={()=>void forget()}>清除本题练习数据</button>}
           </div>
         </>:<>
@@ -141,11 +136,18 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
               <button onClick={leave}>结束练习</button></div>
           </>:<>
             <h3>我的作答 <small>{draft.helped?"已借助提示":"草稿自动保存"}</small></h3>
-            <textarea aria-label="我的作答" placeholder="先写下思路、计算过程或最终答案…" className="ex-work" maxLength={6000}
+            {!draft.checked&&<div className="ex-tools"><button aria-pressed={!writing} onClick={()=>write(false)}>文字作答</button>
+              <button aria-pressed={writing} onClick={()=>write(true)}>手写演算</button>
+              <small>{writing?"可用鼠标或手写笔":"切换保留文字和笔迹"}</small></div>}
+            <div hidden={draft.checked?!draft.ink?.some(p=>p.length):!writing}>
+              {(writing||draft.ink?.length)?<ExercisePad key={padId} pages={draft.ink} initial={draft.sheet}
+                save={draft.checked?undefined:(ink,sheet)=>update({ink,sheet},true)}/>:null}
+            </div>
+            <textarea hidden={!draft.checked?writing:!draft.work.trim()} aria-label="我的作答" placeholder="先写下思路、计算过程或最终答案…" className="ex-work" maxLength={6000}
               value={draft.work} readOnly={draft.checked} onChange={e=>update({work:e.target.value})} onBlur={flush}/>
             {!draft.checked?<div className="ex-buttons">
-              <button disabled={!draft.work&&!draft.helped} onClick={()=>void retry()}>清空重做</button>
-              <button className="tb-cta" disabled={!draft.work.trim()||invalidImage} onClick={()=>update({checked:true},true)}>核对答案</button>
+              <button disabled={!hasAnswer(draft)&&!draft.helped} onClick={()=>void retry()}>清空重做</button>
+              <button className="tb-cta" disabled={!hasAnswer(draft)||invalidImage} onClick={()=>update({checked:true},true)}>核对答案</button>
             </div>:<>
               <label>错因或下次提醒<textarea placeholder="例如：命中后忘了更新最近访问顺序" value={draft.cause} maxLength={1200} onChange={e=>update({cause:e.target.value})} onBlur={flush}/></label>
               <p>按实际表现自评，选「需要重练」时请记一句错因。自评不自动授勋。</p>
@@ -156,6 +158,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           {!!last&&(draft.checked||finished)&&<details className="ex-history" open={finished}><summary>练习记录 · 最近 {current.attempts.length} 次</summary>
             {current.attempts.map((a,i)=><div key={i}><b>{a.day} · {a.rating}</b>
               {a.version!==setupVersion(setup)&&<small> · 旧题面</small>}<p className="ex-prose">{a.work}</p>
+              {a.ink?.some(p=>p.length)&&<ExercisePad pages={a.ink}/>}
               {a.cause&&<div className="ex-prose">{a.cause}</div>}</div>)}</details>}
         </>}
         {error&&<p role="alert">{error}</p>}
