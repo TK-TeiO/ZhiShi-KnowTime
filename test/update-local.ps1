@@ -53,6 +53,19 @@ try{
     Assert-Original
     Write-Output 'PASS 拒绝错误哈希和占用更新'
 
+    $cargo=Join-Path $base '.tools\desktop-build\debug\zhishi.exe'
+    [void][IO.Directory]::CreateDirectory((Split-Path $cargo))
+    New-Item -ItemType HardLink -Path $cargo -Target $candidate | Out-Null
+    try{
+        Assert-Failure {Invoke-Trial} '更新路径包含链接'
+        Assert-Failure { & $script -Candidate $cargo -Hash ('0'*64) } '哈希不匹配'
+        $held=[IO.File]::Open($primary,'Open','ReadWrite','None')
+        try{Assert-Failure { & $script -Candidate $cargo -Hash $digest -WaitSeconds 0 } '仍被占用'}finally{$held.Dispose()}
+        Assert-Trial (!(Get-ChildItem -LiteralPath (Join-Path $base '.tools') -Filter 'candidate-*.exe')) '快照未清理'
+        Assert-Original
+    }finally{Remove-Item -LiteralPath $cargo}
+    Write-Output 'PASS 仅接收固定 Cargo 构建硬链接，校验并清理普通文件快照'
+
     [IO.File]::WriteAllText($script,$template.Replace('32MB','[long]::MaxValue - 1GB'))
     Assert-Failure {Invoke-Trial} '空间不足'
     Assert-Original

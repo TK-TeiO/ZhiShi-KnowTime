@@ -178,6 +178,7 @@ function Assert-UpdateSpace([long]$newSize) {
     if($free -lt $need){throw "空间不足。更新和备份至少需要 $need 字节，当前可用 $free 字节。"}
 }
 
+$snapshot=$null
 $guard=[IO.File]::Open($lockFile,'OpenOrCreate','ReadWrite','None')
 try{
     # 先检查上次中断，即使新候选已丢失，也能单独运行 -RecoverOnly。
@@ -196,10 +197,19 @@ try{
     if($RecoverOnly){Write-Output '没有需要恢复的更新。';return}
 
     $source=(Resolve-Path -LiteralPath $Candidate).Path
+    # Cargo 可将产物硬链接至 deps。只读固定构建产物，校验独立快照后再安装。
+    $cargoPath=Join-Path $root '.tools\desktop-build\debug\zhishi.exe'
+    if($source -eq $cargoPath -and (Get-Item -LiteralPath $source -Force).LinkType -eq 'HardLink'){
+        Assert-LocalPath (Split-Path $source)
+        $copy=Join-Path $root ('.tools\candidate-'+[guid]::NewGuid().ToString('N')+'.exe')
+        [IO.File]::Copy($source,$copy,$false)
+        $snapshot=$copy
+        $source=$snapshot
+    }
     Assert-LocalPath $source
     if(!$source.StartsWith((Join-Path $root '.tools\'),[StringComparison]::OrdinalIgnoreCase) -or
        $source.StartsWith($area+'\',[StringComparison]::OrdinalIgnoreCase) -or
-       (Split-Path $source -Leaf) -ne 'zhishi.exe' -or (Get-FileHash -LiteralPath $source).Hash -ne $Hash){
+       (!$snapshot -and (Split-Path $source -Leaf) -ne 'zhishi.exe') -or (Get-FileHash -LiteralPath $source).Hash -ne $Hash){
         throw '候选文件路径或哈希不匹配'
     }
     $version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw -Encoding UTF8|ConvertFrom-Json).version
@@ -267,4 +277,7 @@ try{
     try{[IO.File]::Move($active,(Join-Path $folder 'result.json'))}
     catch{Write-Warning '更新已完成，下次运行时将重试归档。'}
     Write-Output "知时 $version 更新成功，两份程序哈希、权限及 Windows 启动检查通过。"
-}finally{$guard.Dispose()}
+}finally{
+    $guard.Dispose()
+    if($snapshot){Remove-Item -LiteralPath $snapshot -ErrorAction Continue}
+}
