@@ -9,6 +9,16 @@
 .proof-source,.proof-copy{display:flex;min-width:0;min-height:0;flex-direction:column;padding:14px 18px 18px}
 .proof-source{background:var(--soft);border-right:1px solid var(--edge)}
 .proof-bar{justify-content:space-between;min-height:34px}
+.proof-layout,.proof-cut,.tb .tb-proof .proof-cut label{display:flex;gap:5px;align-items:center}
+.proof-layout{border:1px solid var(--edge);background:var(--surface);padding:2px;border-radius:10px}
+.proof-cut{margin-top:10px;flex-wrap:wrap}
+.tb .tb-proof .proof-cut label{flex:1;min-width:130px;white-space:nowrap}
+.tb .tb-proof .proof-cut input{flex:1;padding:0;accent-color:var(--green)}
+.tb .tb-proof .proof-cut button{font-size:13px;padding:5px 9px}
+.tb .tb-proof .proof-source>small{padding-top:8px}
+.proof-divider{position:absolute;top:0;bottom:0;border-left:2px dashed #b26212;pointer-events:none}
+.tb .tb-proof .proof-image .proof-target{position:absolute;border-radius:2px;background:transparent;padding:0;min-height:0;min-width:0;cursor:text}
+.tb .tb-proof .proof-image .proof-target:hover{background:#16806b12;outline:1px solid #16806b}
 .proof-symbols{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
 .tb .proof-symbols button{padding:4px 8px;min-width:28px;min-height:29px;background:var(--soft);font-size:14px;border-radius:6px}
 .tb .proof-symbols button:hover{box-shadow:inset 0 0 0 1px var(--green)}
@@ -20,7 +30,7 @@
 .proof-highlight{position:absolute;outline:2px solid #16806b;outline-offset:3px;background:#1baf7d14;pointer-events:none}
 .proof-row{display:flex;align-items:flex-start;gap:8px;border:1px solid transparent;border-bottom-color:var(--edge);padding:6px;margin:2px 0}
 .proof-row[data-active=true]{border-color:#379b84;border-radius:9px;background:#1595740c}
-.tb .tb-proof .proof-row label{display:flex;align-items:center;min-width:38px;gap:6px;cursor:pointer;padding:9px 0;font-variant-numeric:tabular-nums}
+.tb .tb-proof .proof-row label{display:flex;align-items:center;min-width:38px;gap:6px;cursor:pointer;padding:9px 0;font-variant-numeric:tabular-nums;white-space:nowrap}
 .tb .tb-proof .proof-row input{width:15px;height:15px;accent-color:#167461;margin:0}
 .tb .tb-proof .proof-row textarea{height:auto;field-sizing:content;min-height:37px;max-height:168px;resize:vertical;flex:1;line-height:1.5;padding:7px;border-color:transparent;background:transparent;font-size:14px}
 .tb .tb-proof .proof-row textarea:focus{background:var(--surface)}

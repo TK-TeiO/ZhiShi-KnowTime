@@ -58,7 +58,7 @@ export function BookExcerptPanel({source,chapter,image,inkImage,text,edit,ask,re
       {inkImage&&<label className="tb-keep"><input type="checkbox" checked={ink} onChange={e=>usePen(e.target.checked)}/>保留手写和荧光笔</label>}
       <div className="tb-row"><button onClick={redraw}>重新框选</button><button onClick={clear}>取消框选</button></div>
       <button disabled={busy} onClick={()=>showProof(true)}>用 Windows 识别选区</button>
-      {proof&&<SelectionProof image={image} title={source.label||"框选摘录"} existing={text} close={()=>showProof(false)}
+      {proof&&<SelectionProof key={sourceKey(source)} image={image} title={source.label||"框选摘录"} existing={text} close={()=>showProof(false)}
         accept={value=>{undo(text);edit(value);showProof(false)}}/>}
       {previous!==undefined&&<button onClick={()=>{edit(previous);undo(undefined)}}>撤销识别文字</button>}
     </>}

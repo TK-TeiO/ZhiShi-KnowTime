@@ -7,22 +7,27 @@ import {fixture} from "./flow.mjs";
 import {setTimeout as wait} from "node:timers/promises";
 
 const expected=["自编例题 计算机组成原理","页大小为 4096 字节","64 + 128 = 192","2¹⁰ × 4 = 4096","x² + y² = 25","3.5 ÷ 0.5 = 7","a₁ + a₂ ≤ 16"];
-const out=resolve("测试输出/选区校对",new Date().toISOString().replace(/\D/g,""));
+const columns=process.argv.includes("--columns");
+const heading=columns?"双栏校对":"选区校对";
+const out=resolve("测试输出",heading,new Date().toISOString().replace(/\D/g,""));
 await mkdir(out,{recursive:true});
 const keep=process.argv.includes("--keep-example");
 async function paper(p){
-  const jpeg=await p.evaluate(lines=>{
+  const jpeg=await p.evaluate(({lines,columns})=>{
     const c=document.createElement("canvas");c.width=1400;c.height=1200;
     const g=c.getContext("2d");
     g.fillStyle="white";g.fillRect(0,0,c.width,c.height);
     g.fillStyle="#172b39";
     lines.forEach((line,i)=>{
-      g.font=i<2?'50px "Microsoft YaHei"':'56px "Cambria Math", serif';
+      g.font=columns?'37px "Microsoft YaHei"':i<2?'50px "Microsoft YaHei"':'56px "Cambria Math", serif';
       g.fillText(line,125,120+i*95);
     });
+    if(columns){
+      ["自编例题  存储容量","有 32 个页面","每页 4096 字节","总容量是多少？","请写出计算过程"].forEach((line,i)=>g.fillText(line,770,120+i*95));
+    }
     g.font='38px "Microsoft YaHei"';g.fillText("未选区域 987654321",125,1050);
     return c.toDataURL("image/jpeg",.97).split(",")[1];
-  },expected);
+  },{lines:expected,columns});
   const bytes=Buffer.from(jpeg,"base64").toString("latin1");
   const paint="q 700 0 0 600 0 0 cm /Scan Do Q";
   const objects=[
@@ -77,6 +82,61 @@ try{
       if(!await fields.count())throw Error(await proof.innerText());
     };
     try{
+      if(columns){
+        await review();
+        await fields.first().fill("保留原稿");await click("选取第 1 行");
+        await click("手动分栏");
+        const range=proof.getByRole("slider",{name:"分栏位置"});
+        await range.press("ArrowRight");await range.press("ArrowRight");
+        assert.equal(await range.inputValue(),"52");
+        assert.ok(await btnDisabled(proof,"写入摘录"));
+        await shot("01 分栏预览");
+        await click("分栏识别");
+        await proof.locator(".proof-row").filter({hasText:"右栏"}).first().waitFor();
+        const labels=await proof.locator(".proof-row label").allTextContents();
+        const left=labels.findIndex(s=>s.startsWith("右栏"));
+        assert.ok(left>=2&&labels.length-left>=2);
+        assert.ok(labels.slice(0,left).every(s=>s.startsWith("左栏")));
+        assert.ok(labels.slice(left).every(s=>s.startsWith("右栏")));
+        const values=await fields.evaluateAll(list=>list.map(n=>n.value));
+        result.left=values.slice(0,left);result.right=values.slice(left);
+        assert.match(normalize(result.left.join("")),/128/);
+        assert.match(normalize(result.right.join("")),/32/);
+        assert.doesNotMatch(normalize(result.right.join("")),/128|987654321/);
+        const region=proof.locator(".proof-highlight");
+        const x=()=>region.evaluate(el=>parseFloat(el.style.left));
+        assert.ok(await x()<52);
+        await click("定位第 "+(left+1)+" 行");
+        assert.ok(await x()>52);
+        assert.ok(await fields.nth(left).evaluate(el=>el===document.activeElement));
+        await shot("02 原图定位");
+        await click("放大原图");assert.ok(await x()>52);await click("适应宽度");
+        await click("取消全选");await click("选取第 1 行");await click("选取第 "+(left+1)+" 行");
+        const title="虚构示例 · 双栏教材校对";
+        const question="每页 4096 字节",more="有 32 个页面，总容量是多少？";
+        await fields.first().fill(question);await fields.nth(left).fill(more);
+        await click("调整分栏");await range.press("End");await proof.getByRole("button",{name:"取消",exact:true}).click();
+        assert.equal(await fields.nth(left).inputValue(),more);
+        await click("整块");assert.equal(await fields.first().inputValue(),"保留原稿");
+        assert.ok(!await proof.getByLabel("选取第 1 行",{exact:true}).isChecked());
+        await click("手动分栏");assert.equal(await range.inputValue(),"52");
+        await click("查看分栏结果");assert.equal(await fields.first().inputValue(),question);
+        await shot("03 选取两行");
+        await click("写入摘录");assert.equal(await excerpt.inputValue(),question+"\n"+more);
+        assert.equal(await p.getByAltText("框选原图",{exact:true}).getAttribute("src"),original);
+        result.checks.push("52% 分栏、左右顺序、原图双向定位、缩放、取消调整、整块和分栏各自保留修改与勾选");
+        await p.getByLabel("摘录标题").fill(title);
+        await click("创建笔记草稿");await click("保存笔记");
+        const note=d=>d.notes.find(n=>n.document?.title===title);
+        await saved(d=>!!note(d));
+        await enter();await click("知识笔记");await p.locator(".kn-list b").filter({hasText:title}).first().click();
+        assert.ok(note(read()).text.includes(question)&&note(read()).text.includes(more));
+        assert.ok(Object.values(note(read()).document.assets).includes(original));
+        await shot("04 重开笔记");
+        await p.getByRole("button",{name:/回到资料原文/}).first().click();
+        await p.locator(".tb-region").waitFor();
+        result.checks.push("合并选中行、保留完整原图、重开笔记、回到原文");
+      }else{
       await excerpt.fill("之前的摘录");
       await review();
       const actual=await fields.evaluateAll(list=>list.map(n=>n.value));
@@ -85,6 +145,12 @@ try{
       console.log(JSON.stringify({actual,matches:result.matches}));
       assert.ok(actual.length>=2);
       assert.ok(!normalize(actual.join("")).includes("987654321"));
+      await click("手动分栏");
+      await proof.getByRole("slider",{name:"分栏位置"}).press("End");
+      await click("分栏识别");
+      await proof.getByRole("alert").filter({hasText:"右栏未识别到文字"}).waitFor();
+      await click("整块");assert.equal(await fields.first().inputValue(),actual[0]);
+      result.checks.push("空白右栏提示与返回整块");
       await fields.nth(1).focus();
       await shot("01 识别结果");
       const first=await proof.locator(".proof-highlight").getAttribute("style");
@@ -150,6 +216,7 @@ try{
       await shot("03 重开回原图");
       await click("识别本页");await p.getByRole("button",{name:"重新识别",exact:true}).waitFor({timeout:20000});
       result.checks.push("题库和笔记保存校正结果与完整选区图片、重开回原页、整页 OCR");
+      }
       if(keep){
         await click("书架");await click("备份与迁移");await click("选择文件夹");
         await p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:25000});
@@ -159,7 +226,7 @@ try{
     }catch(e){await shot("定位问题");throw e}
   });
 }finally{
-  console.log("测试输出/选区校对/"+out.split(/[\\/]/).at(-1));
+  console.log("测试输出/"+heading+"/"+out.split(/[\\/]/).at(-1));
   await writeFile(join(out,"实测.json"),JSON.stringify(result,null,2));
 }
 function btnDisabled(scope,name){return scope.getByRole("button",{name,exact:true}).isDisabled()}
