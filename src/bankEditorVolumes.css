@@ -1,0 +1,15 @@
+.qb .qb-release-note { display:grid; gap:6px; margin:0 0 14px }
+.tb .qb .qb-volume-source {
+  display:flex; align-items:center; flex-wrap:wrap; gap:12px 16px;
+  background:var(--mint); border-radius:12px; padding:12px 16px;
+}
+.qb .qb-volume-source label { display:grid; gap:5px; flex:0 1 280px; min-width:0 }
+.qb .qb-volume-source .qb-grow { min-width:min(100%,215px) }
+.tb .qb .qb-volume-source small { display:block; margin:4px 0 }
+.qb .qb-volume-source b { color:var(--green) }
+.qb .qb-volume-filter label { display:flex; align-items:center; gap:10px; max-width:100%; white-space:nowrap }
+.tb .qb .qb-volume-filter select { width:245px; text-overflow:ellipsis }
+.qb .qb-volume-row { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(75px,.5fr) minmax(0,1fr); gap:12px }
+@media(max-width:760px){
+  .qb .qb-volume-row { grid-template-columns:minmax(0,1fr) }
+}

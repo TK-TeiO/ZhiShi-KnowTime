@@ -24,7 +24,9 @@ export function paperTime(p:Paper,now:number){
 export function paperSummary(bank:Bank,p:Paper,records:PracticeRecord[],day:string){
   if(!p.submitted||p.bankId!==bank.id)throw Error("请先交卷。");
   const problems=new Map(bank.questions.map(q=>[problemKey(bank,q),q]));
-  const report:Report={id:p.id,bookId:p.bookId,bankId:bank.id,title:bank.title,day,minutes:p.minutes,
+  const volumes=new Set(p.answers.map(a=>problems.get(a.key)?.volume??""));
+  const label=volumes.size===1?[...volumes][0]:"跨卷模拟";
+  const report:Report={id:p.id,bookId:p.bookId,bankId:bank.id,title:label?bank.title+" · "+label:bank.title,day,minutes:p.minutes,
     seconds:paperTime(p,p.submitted).elapsed,total:p.answers.length,independent:0,helped:0,retry:0,blank:0,written:0};
   const additions:PracticeRecord[]=[];
   const done=new Set<string>();

@@ -10,6 +10,7 @@ import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply} from
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
 import {localOnly} from "./excerpts";
 import {ProblemText} from "./ProblemText";
+import "./bankEditorVolumes.css";
 
 type Props={
   questions:PracticeIndex["questions"];journal:PracticeIndex["journal"];
@@ -17,6 +18,8 @@ type Props={
   update:(d:BankDraft)=>void;back:()=>void;discard:()=>void;
 };
 const message=(e:unknown)=>e instanceof Error?e.message:"操作失败，请重试。";
+const volumeOf=(p:Problem|Batch)=>p.volume?.trim()||"";
+const displayVolume=(name:string)=>name||"未分卷";
 async function imageData(file:File){
   if(file.size>8*1024*1024||!/^image\/(png|jpeg|webp)$/.test(file.type))throw Error("请选 8 MiB 以内的 PNG、JPEG 或 WebP 图片。");
   const bitmap=await createImageBitmap(file);
@@ -32,8 +35,10 @@ async function imageData(file:File){
 }
 export function BankEditor({draft,books,update,token,commit,back,discard,questions,journal}:Props){
   const {bank,pending,answers}=draft,qs=bank.questions;
-  const [stage,show]=useState(qs.length&&!pending.some(b=>!b.done)?"校对题目":"导入原文");
-  const [at,select]=useState(0),[only,filter]=useState(false);
+  const volume=draft.volume?.trim()||"";
+  const [stage,show]=useState(qs.length&&!draft.input?.trim()&&!pending.some(b=>!b.done)?"校对题目":"导入原文");
+  const [selected,select]=useState(0),[only,filter]=useState(false);
+  const [scope,view]=useState<string|null>(volume&&qs.some(q=>volumeOf(q)===volume)?volume:null);
   const [bookId,choose]=useState(books[0]?.id??""),[from,first]=useState(1),[to,last]=useState(1);
   const [error,warn]=useState(""),[info,say]=useState(""),[busy,lock]=useState(false);
   const [sending,send]=useState(false);
@@ -47,7 +52,28 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const book=books.find(b=>b.id===bookId);
   const issues=useMemo(()=>flags(qs),[qs]);
   const todo=pending.filter(p=>!p.done);
+  const volumeLocked=!!(todo.length||answers.trim()||draft.input?.trim()||clips.length);
+  const volumes=useMemo(()=>{
+    const count=new Map<string,number>();
+    for(const p of qs)count.set(volumeOf(p),(count.get(volumeOf(p))??0)+1);
+    return count;
+  },[qs]);
+  const currentScope=scope!==null&&volumes.has(scope)?scope:null;
+  const scoped=qs.map((_,i)=>i).filter(i=>currentScope===null||volumeOf(qs[i])===currentScope);
+  const flagged=scoped.filter(i=>issues[i].length);
+  // Keep a corrected question on screen until the user chooses another one.
+  const visible=only?scoped.filter(i=>i===selected||issues[i].length):scoped;
+  const at=visible.includes(selected)?selected:visible[0]??-1;
+  const position=visible.indexOf(at);
   const q=qs[at];
+  const side=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const list=side.current,button=list?.querySelector("button[aria-pressed=true]");
+    if(!list||!button)return;
+    const box=list.getBoundingClientRect(),active=button.getBoundingClientRect();
+    if(active.top<box.top)list.scrollTop+=active.top-box.top;
+    else if(active.bottom>box.bottom)list.scrollTop+=active.bottom-box.bottom;
+  },[stage,at,only,currentScope]);
   useEffect(()=>()=>active.current?.abort(),[]);
   function change(delta:Partial<BankDraft>){
     warn("");say("");update({...draft,...delta});
@@ -56,9 +82,28 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   function replace(delta:Partial<Problem>){
     modify({questions:qs.map((p,i)=>i===at?{...p,...delta}:p)});
   }
+  function review(index:number,name:string|null){
+    view(name);select(index);filter(false);show("校对题目");
+  }
+  function assignUnnamed(){
+    const first=qs.findIndex(p=>!volumeOf(p));
+    if(!volume||first<0||volumeLocked)return;
+    change({bank:{...bank,questions:qs.map(p=>volumeOf(p)?p:{...p,volume})},
+      pending:pending.map(b=>volumeOf(b)?b:{...b,volume})});
+    review(first,volume);
+    say("已将 "+volumes.get("")+" 道未分卷的题归入「"+volume+"」。请核对本卷题号。");
+  }
+  async function clearAnswers(){
+    if(await ask({title:"清空本卷答案表？",subject:displayVolume(volume),
+      message:"已填到各题的答案会保留，未匹配的答案表内容会清除。",action:"确认清空答案表",danger:true}))change({answers:""});
+  }
+  async function clearCompleted(){
+    if(await ask({title:"移除已处理的原文？",message:"可腾出草稿容量继续导入。保留整理好的题目、答案、出处和未处理批次，移除后无法在草稿中对照这些原文。",
+      action:"移除已处理原文",danger:true}))change({pending:todo});
+  }
   function append(list:Problem[]){
     if(qs.length+list.length>1000)return warn("请将超过 1000 题的内容分库保存。");
-    modify({questions:[...qs,...list]});select(qs.length);show("校对题目");filter(false);
+    modify({questions:[...qs,...list.map(p=>({...p,volume:volume||undefined}))]});review(qs.length,volume);
   }
   function takeClips(){
     const items=available.filter(r=>clips.includes(r.note.id)).map(r=>{
@@ -77,7 +122,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     if(!rows.length)throw Error("没有可读取的文字，请检查原文或先在书架完成索引。");
     if(rows.length+pending.length>1000||[...pending,...rows].reduce((n,v)=>n+v.raw.length,0)>120000)
       throw Error("每次最多整理 12 万字。请先完成这一卷。");
-    change({pending:[...pending,...rows],...(consumeInput?{input:""}:{})});
+    change({pending:[...pending,...rows.map(b=>({...b,volume:volume||undefined}))],...(consumeInput?{input:""}:{})});
   }
   async function readPages(key:boolean){
     if(!book||!Number.isInteger(from)||!Number.isInteger(to)||from<1||to<from||to>book.pages||to-from>=30)
@@ -104,7 +149,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   }
   async function process(ai:boolean){
     const batches=pending.slice();
-    if(draft.input?.trim())batches.push(...makeBatches(draft.input));
+    if(draft.input?.trim())batches.push(...makeBatches(draft.input).map(b=>({...b,volume:volume||undefined})));
     const left=batches.filter(b=>!b.done);
     if(!left.length)throw Error("请先填入原文。");
     if(batches.length>1000||batches.reduce((s,b)=>s+b.raw.length,0)>120000)throw Error("请分卷处理，每次最多 12 万字。");
@@ -139,14 +184,16 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
         if(ai)progress();
       }
       if(!ai)progress();
-      show("校对题目");select(qs.length);filter(false);
+      review(qs.length,volumeOf(next[qs.length]));
       say("整理出 "+(next.length-qs.length)+" 道题。请对照原题检查公式、题号、选项和答案。");
     }finally{active.current=undefined;send(false)}
   }
   function pair(){
-    const {next,count,skipped}=pairAnswers(qs,answers);
-    modify({questions:next});show("校对题目");
-    say("按唯一题号匹配 "+count+" 题，未匹配 "+skipped+" 条。请核对结果。已有答案不会覆盖。");
+    const first=qs.findIndex(p=>volumeOf(p)===volume);
+    if(first<0)return warn("「"+displayVolume(volume)+"」中还没有题目。请先拆题，或检查导入卷名。");
+    const {next,count,skipped}=pairAnswers(qs,answers,volume);
+    modify({questions:next});review(first,volume);
+    say("「"+displayVolume(volume)+"」按唯一题号匹配 "+count+" 题，未匹配 "+skipped+" 条。已有答案不会覆盖。请核对后清空答案表再换卷。");
   }
   function split(){
     const pos=text.current?.selectionStart??0;
@@ -154,12 +201,12 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     if(qs.length>=1000)return warn("题库已满。");
     const list=qs.slice();
     list.splice(at,1,{...q,question:q.question.slice(0,pos).trim()},
-      {...blankProblem(),source:q.source,question:q.question.slice(pos).trim(),ai:q.ai});
+      {...blankProblem(),volume:q.volume,source:q.source,question:q.question.slice(pos).trim(),ai:q.ai});
     modify({questions:list});select(at+1);filter(false);say("已拆分。原答案和题图保留在前一题，请核对。");
   }
   function merge(){
     const b=qs[at+1];
-    if(!b)return;
+    if(!b||volumeOf(q)!==volumeOf(b)||visible[position+1]!==at+1)return;
     if(q.picture&&b.picture)return warn("两题都有图片，请先单独保存或调整图片。");
     const join=(a:string,b:string)=>[a,b].filter(Boolean).join("\n");
     const list=qs.slice();
@@ -185,6 +232,23 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
         <label>年份（可选）<input value={bank.year} maxLength={4} onChange={e=>modify({year:e.target.value})}/></label>
         <label>整理者（可选）<input maxLength={60} value={bank.author} onChange={e=>modify({author:e.target.value})}/></label>
       </div>
+      <label className="qb-release-note">版本说明（可选，随题库公开）
+        <input aria-label="版本说明" value={bank.revisionNote??""} maxLength={400} placeholder="例如新增 2024 年卷，修正 2023 年卷第 8 题答案"
+          onChange={e=>modify({revisionNote:e.target.value})}/>
+      </label>
+      <div className="qb-volume-source">
+        <label>导入卷名（可选）
+          <input aria-label="导入卷名" list="qb-volume-options" value={draft.volume??""} maxLength={60} disabled={volumeLocked}
+            placeholder="例如 2024 年 · 408" onChange={e=>change({volume:e.target.value})}/>
+        </label>
+        <datalist id="qb-volume-options">{Array.from(volumes.keys()).filter(Boolean).map(name=><option key={name} value={name}/>)}</datalist>
+        <div className="qb-grow">
+          <b>新增题目和答案表 → {displayVolume(volume)}</b>
+          <small>{volumeLocked?"请先处理本卷原文、所选摘题和答案表，再换卷。":"可输入新卷名或选择已有卷。修改此处不会移动已整理的题目。"}</small>
+        </div>
+        {answers.trim()&&<button onClick={()=>void clearAnswers()}>清空答案表</button>}
+        {volume&&volumes.has("")&&!volumeLocked&&<><small>未分卷 {volumes.get("")} 题</small><button onClick={assignUnnamed}>归入当前卷</button></>}
+      </div>
       <div className="qb-line qb-nav">{["导入原文","校对题目"].map((s,i)=><button key={s} aria-pressed={stage===s} onClick={()=>show(s)}>{i+1}　{s}</button>)}
         <span className="qb-grow"/><button onClick={()=>append([blankProblem()])}><Plus/>手动加题</button>
       </div>
@@ -197,7 +261,8 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             const file=e.target.files?.[0];e.target.value="";if(file)void run(()=>readFile(file,false));
           }}/></label>
           {!!draft.input?.trim()&&<button onClick={()=>void run(async()=>addBatches(makeBatches(draft.input!),true))}>加入待处理</button>}</div>
-          {pending.map((b,i)=><details key={i}><summary>第 {i+1} 批 · {b.done?"已处理":"待处理"} · {b.ref?.label||b.raw.length+" 字"}</summary>
+          {pending.some(b=>b.done)&&<button onClick={()=>void clearCompleted()}>移除已处理原文</button>}
+          {pending.map((b,i)=><details key={i}><summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批 · {b.done?"已处理":"待处理"} · {b.ref?.label||b.raw.length+" 字"}</summary>
             <pre>{b.raw}</pre>
             {!b.done&&<button onClick={()=>change({pending:pending.filter((_,j)=>i!==j)})}>移除这批</button>}
           </details>)}
@@ -209,6 +274,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             <button disabled={!clips.length} onClick={takeClips}>加入所选 {clips.length} 题</button>
           </details>}
           <details open={!!answers}><summary>单独匹配答案表</summary>
+            <p>只匹配「{displayVolume(volume)}」内唯一的题号。换卷前请先核对已填答案并清空答案表。</p>
             <textarea aria-label="答案表" value={answers} maxLength={60000} rows={4} onChange={e=>change({answers:e.target.value})} placeholder={"每行一题，拆题后再匹配\n1. A\n2. B"}/>
             <div className="qb-line">
               <label className="qb-file">追加答案文件<input type="file" accept=".txt,.md" onChange={e=>{
@@ -238,29 +304,50 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           </div>
         </div>
       </div>:<>
-        <div className="qb-line">
-          <button aria-pressed={only} onClick={()=>filter(!only)}>只看待核对 · {issues.filter(row=>row.length).length}</button>
-          {answers.trim()&&<button disabled={!qs.length} onClick={pair}>按题号匹配</button>}
-          <small>共 {qs.length} 题，{qs.filter(p=>!!p.answer.trim()).length} 题有答案。可保留无答案题自评。</small>
+        <div className="qb-line qb-volume-filter">
+          {Array.from(volumes.keys()).some(Boolean)&&<label>按卷校对
+            <select aria-label="按卷校对" value={currentScope===null?"":currentScope||" "} onChange={e=>{
+              const name=e.target.value?e.target.value.trim():null;
+              review(name===null?0:qs.findIndex(p=>volumeOf(p)===name),name);
+            }}>
+              <option value="">全部试卷 · {qs.length} 题</option>
+              {Array.from(volumes,([name,n])=><option key={name} value={name||" "}>{displayVolume(name)} · {n} 题</option>)}
+            </select>
+          </label>}
+          <button aria-pressed={only} disabled={!flagged.length&&!only} onClick={()=>{
+            if(!only&&!flagged.includes(at))select(flagged[0]);
+            filter(!only);
+          }}>只看待核对 · {flagged.length}</button>
+          {answers.trim()&&<button disabled={!qs.length} onClick={pair} title={"仅匹配"+displayVolume(volume)}>按题号匹配</button>}
+          <small>共 {scoped.length} 题，{scoped.filter(i=>!!qs[i].answer.trim()).length} 题有答案。可保留无答案题自评。</small>
         </div>
         <div className="qb-review">
-          <div className="qb-side">{qs.map((item,i)=>only&&!issues[i].length?null:<button key={item.id} aria-pressed={i===at} onClick={()=>select(i)}>
-            <b>{item.number||i+1}　{item.topic||item.question.slice(0,25)||"未填题干"}</b><small>{issues[i].join(" · ")||"已填答案"}</small>
+          <div className="qb-side" ref={side}>{visible.map(i=><button key={qs[i].id} aria-pressed={i===at} onClick={()=>select(i)}>
+            {currentScope===null&&volumes.size>1&&<small>{displayVolume(volumeOf(qs[i]))}</small>}
+            <b>{qs[i].number||i+1}　{qs[i].topic||qs[i].question.slice(0,25)||"未填题干"}</b><small>{issues[i].join(" · ")||"已填答案"}</small>
           </button>)}</div>
-          {!q?<p>点「手动加题」录入，或先从原文拆题。</p>:<div className="qb-panel" key={q.id}>
+          {!q?<p>{qs.length?"本组没有待核对题目。":"点「手动加题」录入，或先从原文拆题。"}</p>:<div className="qb-panel" key={q.id}>
             <div className="qb-line">
-              <button disabled={!at} onClick={()=>select(at-1)}>上一题</button><strong>{at+1} / {qs.length}</strong>
-              <button disabled={at+1===qs.length} onClick={()=>select(at+1)}>下一题</button>
-              <span className="qb-grow"/><button onClick={split}>从光标拆开</button><button disabled={!qs[at+1]} onClick={merge}>合并下一题</button>
+              <button disabled={!position} onClick={()=>select(visible[position-1])}>上一题</button><strong>{position+1} / {visible.length}</strong>
+              <button disabled={position+1===visible.length} onClick={()=>select(visible[position+1])}>下一题</button>
+              <span className="qb-grow"/><button onClick={split}>从光标拆开</button>
+              <button disabled={visible[position+1]!==at+1||volumeOf(qs[at+1])!==volumeOf(q)} title="只能合并同卷且相邻的题目" onClick={merge}>合并下一题</button>
               <button aria-label="移除当前题" onClick={async()=>{
                 if(await ask({title:"从草稿移除当前题？",message:"已安装的版本在确认入库前不变。",action:"移除"})){
-                  modify({questions:qs.filter((_,i)=>i!==at)});select(Math.max(0,at-1));
+                  modify({questions:qs.filter((_,i)=>i!==at)});
+                  select(position?visible[position-1]:(visible[1]??1)-1);
+                  if(visible.length===1)filter(false);
                 }
               }}><Trash2/></button>
             </div>
             {q.source&&<p>来自 {q.source.label}</p>}
-            {pending.length>0&&<details><summary>对照试题原文</summary>{pending.map((b,i)=><pre key={i}>{b.raw}</pre>)}</details>}
-            <div className="qb-two"><label>题号<input value={q.number} maxLength={60} onChange={e=>replace({number:e.target.value})}/></label>
+            {pending.length>0&&<details><summary>对照试题原文</summary>{pending.map((b,i)=><details key={i} open={volumeOf(b)===volumeOf(q)}>
+              <summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批</summary><pre>{b.raw}</pre>
+            </details>)}</details>}
+            <div className="qb-volume-row"><label>本题卷名<input aria-label="本题卷名" list="qb-volume-options" placeholder="未分卷" value={q.volume??""} maxLength={60} onChange={e=>{
+              view(null);select(at);replace({volume:e.target.value});
+            }}/></label>
+            <label>题号<input value={q.number} maxLength={60} onChange={e=>replace({number:e.target.value})}/></label>
             <label>考点<input value={q.topic} maxLength={60} onChange={e=>replace({topic:e.target.value})}/></label></div>
             <label>题干和选项<textarea ref={text} rows={5} maxLength={6000} value={q.question} onChange={e=>replace({question:e.target.value})}/></label>
             {/\$|\\\(|\\\[/.test(q.question)&&<pre><ProblemText text={q.question}/></pre>}

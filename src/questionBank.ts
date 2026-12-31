@@ -5,13 +5,16 @@ import type {QuestionRow,QuestionSetup} from "./bookPractice";
 
 export type Problem={
   id:string;number:string;topic:string;question:string;answer:string;hint:string;
-  picture?:string;source?:BookRef;ai?:true;
+  picture?:string;source?:BookRef;ai?:true;volume?:string;
 };
 export type Bank={
   id:string;title:string;year:string;author:string;edition:number;questions:Problem[];
+  revisionNote?:string;
+  // Local undo only. Never include this snapshot in a draft or published file.
+  previous?:Bank;
 };
-export type Batch={raw:string;ref?:BookRef;done?:true};
-export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string};
+export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string};
+export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string};
 export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft};
 export const limit=16*1024*1024;
 export const blankProblem=():Problem=>({id:crypto.randomUUID(),number:"",topic:"",question:"",answer:"",hint:""});
@@ -31,7 +34,10 @@ function id(v:unknown){
   const value=field(v,64);
   ensure(/^[a-zA-Z0-9_-]{1,64}$/.test(value));return value;
 }
-function image(v:unknown){
+function image(v:unknown,index:number){
+  try{return checkedImage(v)}catch{throw Error("第 "+(index+1)+" 题的题图无效，请重新添加 PNG 图片。")}
+}
+function checkedImage(v:unknown){
   const data=field(v,2_800_000);
   ensure(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(data),"仅支持内嵌的 PNG 题图。");
   const header=atob(data.slice(22,54));
@@ -58,24 +64,36 @@ function projectBank(input:unknown,local:boolean,draft=false):Bank{
     ensure(draft||question.trim()||q.picture,"第 "+(i+1)+" 题缺少题干或图片。");
     return {id:id(q.id),number:field(q.number,60),topic:field(q.topic,60),question,
       answer:field(q.answer,6000),hint:field(q.hint,1000),
-      picture:q.picture===undefined?undefined:image(q.picture),ai:q.ai===true?true:undefined,
+      volume:q.volume===undefined?undefined:(draft?field(q.volume,60):field(q.volume,60).trim()||undefined),
+      picture:q.picture===undefined?undefined:image(q.picture,i),ai:q.ai===true?true:undefined,
       source:local?source(q.source):undefined};
   });
   ensure(new Set(questions.map(q=>q.id)).size===questions.length,"题库内出现重复编号。");
-  const bank={id:id(raw.id),title,author,year,edition,questions};
+  const revisionNote=raw.revisionNote===undefined?undefined:field(raw.revisionNote,400).trim()||undefined;
+  const bank={id:id(raw.id),title,author,year,edition,questions,revisionNote};
   ensure(new TextEncoder().encode(JSON.stringify(bank)).length<=limit-128,"单份题库不能超过 16 MiB，请拆分题库。");
   return bank;
 }
-export const savedBank=(v:unknown)=>projectBank(v,true);
+export function savedBank(v:unknown):Bank{
+  const bank=projectBank(v,true),snapshot=object(v).previous;
+  if(snapshot!==undefined){
+    const previous=projectBank(snapshot,true);
+    ensure(previous.id===bank.id,"上一版与当前题库不匹配。");
+    bank.previous=previous;
+  }
+  return bank;
+}
 export function savedDraft(value:unknown):BankDraft{
   const v=object(value);
   ensure(Array.isArray(v.pending)&&v.pending.length<=1000);
   return {bank:projectBank(v.bank,true,true),answers:field(v.answers,60000),
+    volume:v.volume===undefined?undefined:field(v.volume,60),
     input:v.input===undefined?undefined:field(v.input,120000),
     origin:v.origin===undefined?undefined:field(v.origin,128),
     pending:v.pending.map(item=>{
       const b=object(item);
-      return {raw:field(b.raw,120000),ref:source(b.ref),done:b.done===true?true:undefined};
+      return {raw:field(b.raw,120000),ref:source(b.ref),done:b.done===true?true:undefined,
+        volume:b.volume===undefined?undefined:field(b.volume,60)};
     })};
 }
 export function bankFile(bank:Bank){
@@ -102,16 +120,19 @@ export function problemKey(bank:Bank,q:Problem){
 export function bankRows(banks?:Bank[]):QuestionRow[]{
   return (banks??[]).flatMap(bank=>bank.questions.map((q,i)=>{
     const refs=q.source?[q.source]:[],photo=q.picture?"figure":"";
-    const title=bank.title+" · "+(q.number||"第 "+(i+1)+" 题");
+    const label=[bank.title,q.volume].filter(Boolean).join(" · ");
+    const title=label+" · "+(q.number||"第 "+(i+1)+" 题");
     const note:Entry={id:problemKey(bank,q),kind:"题库练习",day:"",text:q.question,
       document:{title,section:bank.title,version:1,pages:[],assets:q.picture?{figure:q.picture}:undefined}};
     const initial:QuestionSetup={number:q.number,topic:q.topic,year:bank.year,question:q.question,
       answer:q.answer,hint:q.hint,photo,visible:100};
-    return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:bank.title,ai:q.ai};
+    return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:label,ai:q.ai};
   }));
 }
 export function install(banks:Bank[],bank:Bank){
-  const next=savedBank(bank);
+  const next=projectBank(bank,true);
+  const prior=banks.find(b=>b.id===bank.id);
+  if(prior)next.previous={...prior,previous:undefined};
   return [next,...banks.filter(b=>b.id!==next.id)];
 }
 export function changes(old:Bank,next:Bank){
@@ -120,7 +141,7 @@ export function changes(old:Bank,next:Bank){
   for(const q of next.questions){
     const prev=before.get(q.id);
     if(!prev)added++;
-    else if(problemKey(old,prev)!==problemKey(next,q)||q.topic!==prev.topic||q.hint!==prev.hint||q.number!==prev.number)edited++;
+    else if(problemKey(old,prev)!==problemKey(next,q)||q.topic!==prev.topic||q.hint!==prev.hint||q.number!==prev.number||q.volume!==prev.volume||q.ai!==prev.ai)edited++;
     before.delete(q.id);
   }
   return {added,edited,removed:before.size};

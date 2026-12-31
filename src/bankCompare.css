@@ -1,0 +1,35 @@
+.tb .qb .qb-comparison {
+  margin:14px 0;
+  border:1px solid var(--edge);
+  padding:14px 16px;
+  border-radius:12px;
+  min-width:0;
+}
+.tb .qb .qb-comparison>strong,.tb .qb .qb-comparison summary {color:var(--green)}
+.tb .qb .qb-comparison summary {padding:10px 0 0}
+.tb .qb .qb-comparison select {width:auto;flex:1;min-width:120px}
+.tb .qb .qb-comparison-pair {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));
+  gap:12px;
+  max-height:50vh;
+  overflow:auto;
+  user-select:text;
+}
+.tb .qb .qb-comparison-side {
+  padding:12px 14px;
+  border:1px solid var(--edge);
+  border-radius:10px;
+  min-width:0;
+  line-height:1.65;
+}
+.tb .qb .qb-comparison-side b {
+  display:block;
+  width:fit-content;
+  margin:10px 0 4px;
+  color:var(--muted);
+  font-size:13px;
+}
+.tb .qb .qb-comparison-side b[data-changed=true] {color:var(--green);background:var(--mint);border-radius:4px;padding:1px 6px}
+.tb .qb .qb-comparison-side>div {white-space:pre-wrap;overflow-x:auto}
+.tb .qb .qb-comparison-side img {max-width:100%;max-height:300px;object-fit:contain}

@@ -27,20 +27,23 @@ export function localQuestions(batch:Batch):Problem[]{
   else if(rows[0].offset)rows[0].body=batch.raw.slice(0,rows[0].offset).trim()+"\n"+rows[0].body;
   return rows.map(row=>{
     const m=/^(?:[ \t]*(?:【(?:参考)?答案】|(?:参考)?答案\s*[:：]))[ \t]*/m.exec(row.body);
-    return {...blankProblem(),number:row.num,question:(m?row.body.slice(0,m.index):row.body).trim(),
+    return {...blankProblem(),volume:batch.volume,number:row.num,question:(m?row.body.slice(0,m.index):row.body).trim(),
       answer:m?row.body.slice(m.index+m[0].length).trim():"",source:batch.ref};
   });
 }
-export function pairAnswers(questions:Problem[],raw:string){
+const numericKey=(n:string)=>n.trim().match(/^(?:第\s*)?(\d+)(?:\s*题)?$/)?.[1];
+export function pairAnswers(questions:Problem[],raw:string,volume=""){
   const answers=numbered(raw);
-  const number=(n:string)=>n.trim().match(/^(?:第\s*)?(\d+)(?:\s*题)?$/)?.[1];
-  const keys=questions.map(q=>number(q.number));
+  // The unnamed volume is a real scope, never a fallback across all years.
+  const keys=questions.map(q=>(q.volume?.trim()||"")===volume.trim()?numericKey(q.number):undefined);
+  const counts=new Map<string,number>();
+  for(const key of keys)if(key)counts.set(key,(counts.get(key)??0)+1);
   const byNumber=new Map<string,string>();
   for(const a of answers)byNumber.set(a.num,byNumber.has(a.num)?"":a.body);
   let count=0;
   const next=questions.map((q,i)=>{
     const key=keys[i],answer=key&&byNumber.get(key);
-    if(!key||!answer||answer.length>6000||q.answer.trim()||keys.indexOf(key)!==keys.lastIndexOf(key))return q;
+    if(!key||!answer||answer.length>6000||q.answer.trim()||counts.get(key)!==1)return q;
     count++;
     return {...q,answer};
   });
@@ -62,20 +65,24 @@ export function parseReply(reply:string,batch:Batch):Problem[]{
     const question=read(item.question,6000),answer=read(item.answer??"",6000);
     if(!question)throw Error("缺少题干。");
     // Never trust a model to provide a source, asset, record id or invented key.
-    return {...blankProblem(),number:read(item.number??"",60),topic:read(item.topic??"",60),question,
+    return {...blankProblem(),volume:batch.volume,number:read(item.number??"",60),topic:read(item.topic??"",60),question,
       answer:answer&&batch.raw.split(/(?:【(?:参考)?答案】|(?:参考)?答案\s*[:：])\s*/u).slice(1)
         .some(part=>part.trimStart().startsWith(answer))?answer:"",ai:true,source:batch.ref};
   });
 }
 export function flags(questions:Problem[]){
   const counts=new Map<string,number>();
-  for(const q of questions)counts.set(q.number.trim(),(counts.get(q.number.trim())||0)+1);
+  const previous=new Map<string,string>();
+  const keys=questions.map(q=>JSON.stringify([q.volume?.trim()||"",numericKey(q.number)??q.number.trim()]));
+  for(const key of keys)counts.set(key,(counts.get(key)??0)+1);
   return questions.map((q,i)=>{
+    const volume=q.volume?.trim()||"",num=numericKey(q.number),last=previous.get(volume);
     const issues=[];
     if(!q.question.trim()&&!q.picture)issues.push("缺题干");
     if(!q.number.trim())issues.push("无题号");
-    else if(counts.get(q.number.trim())!>1)issues.push("重号");
-    if(i&&/^\d+$/.test(q.number)&&/^\d+$/.test(questions[i-1].number)&&+q.number>+questions[i-1].number+1)issues.push("跳号");
+    else if(counts.get(keys[i])!>1)issues.push("重号");
+    if(num&&last&&+num>+last+1)issues.push("跳号");
+    if(num)previous.set(volume,num);
     if(!q.answer.trim())issues.push("缺答案");
     if(!q.picture&&/如图|下图|见图|图示/.test(q.question))issues.push("核对题图");
     if(q.ai)issues.push("AI 整理");

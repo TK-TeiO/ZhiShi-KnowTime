@@ -78,7 +78,7 @@ export function BankPaper({paper:p,bank,bookName,records,reports,papers,update,c
         {done&&remaining>=0&&<button onClick={()=>jump(remaining)}>跳到待核对题</button>}
       </div>
       {q?<div className="qb-panel" key={a.key}>
-        <div className="qb-line"><strong>第 {p.cursor+1} 题</strong><small>{q.number&&"原题号 "+q.number}</small>
+        <div className="qb-line"><strong>第 {p.cursor+1} 题</strong><small>{q.volume}　{q.number&&"原题号 "+q.number}</small>
           <span className="qb-grow"/>{!done&&<button aria-pressed={a.marked} onClick={()=>change({marked:!a.marked})}><Flag/>{a.marked?"取消标记":"标记检查"}</button>}</div>
         <pre><ProblemText text={q.question}/></pre>{q.picture&&<img alt="模拟题图" src={q.picture}/>}
         <label>本题作答<textarea rows={5} readOnly={done} maxLength={6000} value={a.work} onChange={e=>change({work:e.target.value})}/></label>

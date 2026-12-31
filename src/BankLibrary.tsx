@@ -10,6 +10,10 @@ import {type Book} from "./textbooks";
 import {bankFile,blankBank,changes,install,limit,parseBank,problemKey,savedBank,type Bank,type BankDraft,type BankChanges} from "./questionBank";
 import {example} from "./bankImport";
 import {BankEditor} from "./BankEditor";
+import {BankPreview} from "./BankPreview";
+import {ProblemText} from "./ProblemText";
+import {verifyBankImages} from "./bankImages";
+import {collectVolumes,extractVolume,volumeList} from "./bankVolumes";
 import "./banks.css";
 
 export type BankProps={
@@ -20,11 +24,16 @@ type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const countAnswers=(b:Bank)=>b.questions.filter(q=>q.answer.trim()).length;
 function short(b:Bank){
-  return [b.author||"未署名",b.year,b.questions.length+" 题",countAnswers(b)+" 份答案","第 "+b.edition+" 版"].filter(Boolean).join(" · ");
+  const n=volumeList(b).length;
+  return [b.author||"未署名",b.year,n>1?n+" 卷":"",b.questions.length+" 题",countAnswers(b)+" 份答案","第 "+b.edition+" 版"].filter(Boolean).join(" · ");
 }
-function download(bank:Bank){
+async function download(bank:Bank){
+  for(const value of [bank.id,bank.title,bank.author,bank.revisionNote])if(value)checkSecrets(value);
+  for(const q of bank.questions){
+    for(const value of [q.id,q.volume,q.number,q.topic,q.question,q.hint,q.answer])if(value)checkSecrets(value);
+  }
   const raw=bankFile(bank);
-  checkSecrets(raw);
+  await verifyBankImages(bank);
   const url=URL.createObjectURL(new Blob([raw],{type:"application/octet-stream"}));
   const a=document.createElement("a");
   a.download=(bank.title.replace(/[\\/:*?"<>|]/g," ").trim().slice(0,80)||"知时题库")+".zqb";
@@ -51,35 +60,48 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   const history=reports.filter(r=>r.bankId===id&&r.bookId===bookId);
   const inUse=(bid:string)=>papers.some(p=>p.bankId===bid);
   const old=incoming&&banks.find(b=>b.id===incoming.id);
-  const diff=old&&incoming&&changes(old,incoming);
+  const [volume,chooseVolume]=useState<string|null>(null),[selection,chooseBanks]=useState<string[]|null>(null);
+  const volumes=useMemo(()=>bank?volumeList(bank):[],[bank]);
+  const rollback=!!old&&old.previous===incoming&&!!incoming;
+  const blocked=old&&(inUse(old.id)?"该题库还有未结束的模拟，结束后才可替换。":
+    bankDraft?.bank.id===old.id?"这份题库正在编辑，请先完成或放弃整理。":"")||"";
   const rows=useMemo(()=>bank?.questions.map((q,i)=>{
     const key=problemKey(bank,q);
     const record=journal.get(key),latest=latestTrial(record);
     return {q,i,key,latest,draft:!!record?.draft,due:readyToReview(record,today)};
   })??[],[bank,journal,today]);
-  const groups=useMemo(()=>topicGroups(rows),[rows]);
-  const visible=rows.filter(({q,draft,due,latest})=>
+  const scoped=useMemo(()=>volume===null?rows:rows.filter(({q})=>(q.volume??"")===volume),[volume,rows]);
+  const groups=useMemo(()=>topicGroups(scoped),[scoped]);
+  const visible=scoped.filter(({q,draft,due,latest})=>
     (!topic||(q.topic.trim()||"未标考点")===topic)&&
-    [q.number,q.topic,q.question].join(" ").toLowerCase().includes(query.trim().toLowerCase())&&
+    [q.volume,q.number,q.topic,q.question].join(" ").toLowerCase().includes(query.trim().toLowerCase())&&
     (filter==="全部"||filter==="未做"&&!latest||filter==="待巩固"&&latest&&latest.rating!=="独立完成"||
      filter==="到期"&&due||filter==="有草稿"&&draft||filter==="无答案"&&!q.answer.trim()));
   const ids=visible.map(r=>r.key);
   const sample=Math.min(ids.length,Math.max(0,Math.floor(count)));
   function clear(){warn("");say("")}
   function go(value=""){
-    setTopic("");enter(false);configure(false);
+    setTopic("");enter(false);configure(false);chooseVolume(null);chooseBanks(null);
     open(value);edit(false);preview(undefined);clear();pick("全部");find("");more(30);
+  }
+  function combine(){
+    if(!selection||bankDraft)return;
+    try{
+      const bank=collectVolumes(selection.map(id=>banks.find(b=>b.id===id)!));
+      updateBank({bankDraft:{bank,pending:[],answers:""}});chooseBanks(null);clear();edit(true);
+    }catch(e){warn(errorText(e))}
   }
   function create(b?:Bank){
     clear();
     if(bankDraft){warn("有一份整理草稿。请先继续整理或放弃它，再创建另一份。");return}
-    updateBank({bankDraft:{bank:b?{...b,edition:b.edition+1}:blankBank(),pending:[],answers:"",origin:b?.id}});
+    updateBank({bankDraft:{bank:b?{...b,previous:undefined,revisionNote:undefined,edition:b.edition+1}:blankBank(),pending:[],answers:"",origin:b?.id}});
     edit(true);
   }
   async function commit(){
     if(!bankDraft)return;
     if(inUse(bankDraft.bank.id))throw Error("还有未结束的模拟。请先在对应计划中交卷并完成自评，或放弃模拟。");
     const next=savedBank(bankDraft.bank);
+    await verifyBankImages(next);
     const remaining=bankDraft.pending.some(b=>!b.done)||bankDraft.input?.trim();
     if(remaining)throw Error("还有未处理的原文，请先拆题或移除待处理内容。");
     const previous=banks.find(b=>b.id===next.id);
@@ -88,7 +110,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     if(previous){
       const diff=changes(previous,next);
       if(!await ask({title:"更新这份题库？",subject:next.title,
-        message:"新增 "+diff.added+" 道，修改 "+diff.edited+" 道，移除 "+diff.removed+" 道。题干、答案或图片变化后重新计算进度，旧作答保留。",action:"应用更新"}))return;
+        message:"新增 "+diff.added+" 道，修改 "+diff.edited+" 道，移除 "+diff.removed+" 道。题干、答案或图片变化后重新计算进度，旧作答保留。可切回本次修改前的版本，更早的版本请另存文件。",action:"应用更新"}))return;
     }
     updateBank({questionBanks:install(banks,next),bankDraft:undefined});
     go(next.id);say("已加入我的题库。可直接练习，或导出给其他人。");
@@ -105,6 +127,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       const raw=file?new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer()):
         await call<string>("download_question_bank",{address:url.trim()});
       const bank=parseBank(raw);
+      await verifyBankImages(bank);
       preview(bank);link("");
     }catch(e){warn(e instanceof TypeError?"文件无法读取，请选择 .zqb 题库。":errorText(e))}
     finally{lock(false)}
@@ -112,25 +135,25 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   async function share(b:Bank){
     clear();
     if(!await ask({title:"导出可分享的题库？",subject:b.title,
-      message:"包含全部 "+b.questions.length+" 道题的题干、题图、提示、答案、考点和署名。请确认内容允许分享，文字和图片里没有隐私。不含原始试卷、作答、手写或账号配置。",
+      message:"包含全部 "+b.questions.length+" 道题的题干、题图、提示、答案、考点、卷名、版本说明和署名。请确认内容允许分享，文字和图片里没有隐私。不含原始试卷、作答、手写或账号配置。",
       action:"导出题库"}))return;
-    try{download(b);say("已请求保存 .zqb 文件，请查看下载位置。")}catch(e){warn(errorText(e))}
+    try{await download(b);say("已请求保存 .zqb 文件，请查看下载位置。")}catch(e){warn(errorText(e))}
   }
   function accept(next:Bank){
     if(inUse(next.id))return warn("该题库有未完成的模拟，请先结束模拟或另存副本。");
     if(bankDraft?.bank.id===next.id)return warn("该题库正在编辑，请先完成或放弃整理。");
     try{
       const previous=banks.find(b=>b.id===next.id);
-      if(previous){
+      if(previous&&!rollback){
         const known=new Map(previous.questions.map(q=>[problemKey(previous,q),q.source]));
         next={...next,questions:next.questions.map(q=>({...q,source:known.get(problemKey(next,q))}))};
       }
       updateBank({questionBanks:install(banks,next)});go(next.id);
-      say("题库已安装到本机，可以离线练习。");
+      say(rollback?"已切回第 "+next.edition+" 版。可再次切换版本。":"题库已安装到本机，可以离线练习。");
     }catch(e){warn(errorText(e))}
   }
   async function remove(b:Bank){
-    if(await ask({title:"移除这份题库？",subject:b.title,message:"题库内容将从本机移除，请先导出自建题库。保留已有作答和周历时段，重装同一份题库可恢复未改题目的关联。",action:"确认移除",danger:true})){
+    if(await ask({title:"移除这份题库？",subject:b.title,message:"当前题库和本机保留的上一版将一起移除，请先导出需要的版本。保留已有作答和周历时段，重装同一份题库可恢复未改题目的关联。",action:"确认移除",danger:true})){
       updateBank({questionBanks:banks.filter(x=>x.id!==b.id)});go();
     }
   }
@@ -148,34 +171,34 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     {notice&&<p role="status">{notice}</p>}{problem&&<p role="alert">{problem}</p>}
     {editing&&bankDraft?<BankEditor draft={bankDraft} books={books} questions={questions} journal={journal} token={token} commit={commit}
       update={bankDraft=>updateBank({bankDraft})} discard={()=>void discard()} back={()=>go()}/>:
-    incoming?<div className="qb-panel">
-      <div className="qb-line"><button onClick={()=>go()}><ArrowLeft/>返回题库</button><strong>安装前预览</strong></div>
-      <h2>{incoming.title}</h2><p>{short(incoming)} · {incoming.questions.filter(q=>q.picture).length} 张题图</p>
-      {old&&diff&&<p role="alert">本机有同编号题库「{old.title}」第 {old.edition} 版。新增 {diff.added} 题，修改 {diff.edited} 题，移除 {diff.removed} 题。替换后旧作答保留，题干、题图或答案不同的题需重新练习。</p>}
-      <div className="qb-line">
-        <button className="tb-cta" disabled={!!old&&bankFile(old)===bankFile(incoming)} onClick={()=>accept(incoming)}>
-          {old?bankFile(old)===bankFile(incoming)?"相同版本已安装":"确认替换":"安装到我的题库"}</button>
-        {old&&<button onClick={()=>accept({...incoming,id:crypto.randomUUID(),title:(incoming.title.slice(0,94)+"（副本）")})}>另存副本</button>}
-        <button onClick={()=>void share(incoming)}>保存题库文件</button>
-      </div>
-      <p>整理者和版本由文件提供，请核对来源。仅保存题目内容，安装不调用 AI。</p>
-      <div className="qb-side">{incoming.questions.map((q,i)=><details key={q.id}>
-        <summary>{q.number||i+1}　{q.topic}　{q.question.slice(0,65)||"图片题"}</summary>
-        <pre>{q.question}</pre>{q.picture&&<img loading="lazy" src={q.picture} alt="题库预览"/>}
-        <pre>{q.hint&&"提示　"+q.hint+"\n"}参考答案　{q.answer||"缺答案"}{q.ai?" · AI 整理":""}</pre>
-      </details>)}</div>
+    incoming?<div><BankPreview bank={incoming} old={old} journal={journal} blocked={blocked} rollback={rollback}
+      back={()=>go(rollback?id:"")} accept={accept} share={share}/>
     </div>:bank?<>
       <div className="qb-line">
         <button onClick={()=>go()}><ArrowLeft/>全部题库</button>
         <span className="qb-grow"/>
+        {bank.previous&&<button onClick={()=>{clear();preview(bank.previous)}}>切换版本</button>}
         <button onClick={()=>bankDraft?.origin===bank.id?edit(true):create(bank)}>{bankDraft?.origin===bank.id?"继续整理":"编辑题库"}</button>
         <button onClick={()=>void share(bank)}><Download/>导出分享</button>
         <button disabled={bankDraft?.bank.id===bank.id||inUse(bank.id)} onClick={()=>void remove(bank)}>移除题库</button>
       </div>
       <h2>{bank.title}</h2><p>{short(bank)}</p>
+      {bank.revisionNote&&<p>版本说明　{bank.revisionNote}</p>}
+      {volumes.some(v=>v.name)&&<div className="qb-line qb-volumes">
+        <label>按卷练习
+          <select aria-label="按卷练习" value={volume===null?"":volumes.findIndex(v=>v.name===volume)} onChange={e=>{
+            chooseVolume(e.target.value===""?null:volumes[+e.target.value].name);
+            setTopic("");find("");pick("全部");more(30);configure(false);
+          }}>
+            <option value="">全部试卷 · {rows.length} 题</option>
+            {volumes.map((v,i)=><option key={v.name} value={i}>{v.name||"未分卷"} · {v.total} 题 · {v.answered} 份答案</option>)}
+          </select>
+        </label>
+        {volumes.length>1&&volume!==null&&<button onClick={()=>void share(extractVolume(bank,volume))}><Download/>单独导出本卷</button>}
+      </div>}
       <div className="qb-banner">
-        <div><strong>{bookName} · 已练 {rows.filter(r=>r.latest).length} / {rows.length} 题</strong>
-          <p>按本计划最近一次自评统计，{rows.filter(r=>r.latest?.rating==="独立完成").length} 题独立完成。</p></div>
+        <div><strong>{bookName} · {volume!==null&&(volume||"未分卷")+" · "}已练 {scoped.filter(r=>r.latest).length} / {scoped.length} 题</strong>
+          <p>按本计划最近一次自评统计，{scoped.filter(r=>r.latest?.rating==="独立完成").length} 题独立完成。</p></div>
         <div className="qb-line">
           <input type="number" aria-label="抽题数量" min={1} max={Math.max(1,ids.length)} value={sample||""} onChange={e=>amount(+e.target.value)}/>
           <button disabled={!ids.length||!Number.isInteger(count)||count<1} onClick={()=>play(randomSample(ids,count))}><Shuffle/>随机练 {Math.min(ids.length,Math.max(0,Math.floor(count)))} 题</button>
@@ -197,7 +220,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       </div>}
       {inUse(id)&&!paper&&<p>其他计划书有未完成的模拟，请先结束再更新或移除本题库。</p>}
       {!!history.length&&<details><summary>模拟记录 · {history.length} 场　最近一次独立完成 {history[0].independent} / {history[0].total} 题</summary>
-        {history.map(r=><p key={r.id}>{r.day}　用时 {Math.floor(r.seconds/60)} 分 {r.seconds%60} 秒 · 共 {r.total} 题 · 独立 {r.independent} · 借助提示 {r.helped} · 重练 {r.retry} · 未答 {r.blank}</p>)}
+        {history.map(r=><p key={r.id}>{r.title}　{r.day}　用时 {Math.floor(r.seconds/60)} 分 {r.seconds%60} 秒 · 共 {r.total} 题 · 独立 {r.independent} · 借助提示 {r.helped} · 重练 {r.retry} · 未答 {r.blank}</p>)}
       </details>}
       <details><summary>考点进度 · {groups.length} 组</summary>
         <p>按本计划最近一次自评汇总，进度条表示独立完成题数占本组总题数的比例。点击考点筛题。</p>
@@ -212,18 +235,28 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
         <small>{ids.length} 题</small>
       </div>
       {visible.slice(0,max).map(({q,key,i,latest,draft,due})=><button className="qb-problem" key={key} onClick={()=>play([key])}>
-        <span>{q.number||i+1}</span><b>{q.topic||"综合"}</b><span>{q.question||"图片题"}</span>
+        <span>{q.number||i+1}</span><b>{volume===null&&q.volume&&<small>{q.volume}</small>}{q.topic||"综合"}</b><span><ProblemText text={q.question||"图片题"}/></span>
         <small>{draft?"继续作答":due?"到期重练":latest?.rating||"未做"}</small><ChevronRight/></button>)}
       {max<ids.length&&<button onClick={()=>more(max+30)}>再看 30 题</button>}
       {!ids.length&&<p>当前筛选下没有题目。</p>}
     </>:<>
       <div className="qb-line qb-heading">
         <h3>我的题库　<small>{banks.length} 份</small></h3><span className="qb-grow"/>
+        {banks.length>1&&!bankDraft&&<button disabled={busy||locked} aria-pressed={!!selection} onClick={()=>{clear();chooseBanks(selection?null:[])}}>合订题库</button>}
         <label className="qb-file"><FileInput/>导入题库<input type="file" disabled={busy||locked} aria-label="导入题库文件" accept=".zqb,.json" onChange={e=>{
           const f=e.target.files?.[0];e.target.value="";if(f)void read(f);
         }}/></label>
         <button className="tb-cta" disabled={busy||locked} onClick={()=>bankDraft?edit(true):create()}><Plus/>{bankDraft?"继续整理":"创建题库"}</button>
       </div>
+      {selection&&<div className="qb-panel">
+        <h3>按选择顺序合为一套新题库</h3>
+        <p>用题库名区分各卷。只复制可分享的题目，原库和个人进度保持独立。入库前请核对署名和卷名。</p>
+        <div className="qb-line">{banks.map(b=><button key={b.id} aria-pressed={selection.includes(b.id)} onClick={()=>{
+          clear();chooseBanks(selection.includes(b.id)?selection.filter(id=>id!==b.id):[...selection,b.id]);
+        }}>{selection.includes(b.id)?(selection.indexOf(b.id)+1)+" · ":""}{b.title}（{b.questions.length} 题）</button>)}</div>
+        <div className="qb-line"><button className="tb-cta" disabled={selection.length<2} onClick={combine}>生成合订草稿</button>
+          <button onClick={()=>{clear();chooseBanks(null)}}>取消合订</button></div>
+      </div>}
       {bankDraft&&<div className="qb-banner"><div><strong>整理草稿 · {bankDraft.bank.title||"未命名"}</strong><p>已整理 {bankDraft.bank.questions.length} 道，待处理 {bankDraft.pending.filter(b=>!b.done).length} 批。原文与修改保存在本机。</p></div>
         <button onClick={()=>void discard()}>放弃草稿</button></div>}
       {!banks.length&&!bankDraft&&<div className="qb-banner"><LibraryBig/><div className="qb-grow">
