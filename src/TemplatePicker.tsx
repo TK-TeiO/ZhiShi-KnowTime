@@ -3,7 +3,7 @@ import type {Data,Entry,Item} from "./model";
 import {readableNote} from "./noteTree";
 import {fullPhoto,photoData,richTree,type CropBox} from "./richBlocks";
 import {PhotoView} from "./PhotoCrop";
-import {draftText,maxPictures,shareableNote,shareNote,sharePlan,type SharedTemplate} from "./sharedTemplates";
+import {draftText,maxPictures,planTitle,shareableNote,shareNote,sharePlan,type SharedTemplate} from "./sharedTemplates";
 import "./templatePicker.css";
 
 type Change=(t:SharedTemplate|undefined)=>void;
@@ -110,7 +110,7 @@ export function TemplatePicker({d,kind,onChange}:Props){
   </div>;
 }
 function EditCopy({items,plan,note,onChange}:{items:Item[];plan?:Item;note?:Entry;onChange:Change}){
-  const [title,setTitle]=useState(()=>plan?.name??(note?readableNote(note).document.title:""));
+  const [title,setTitle]=useState(()=>plan?planTitle(plan):note?readableNote(note).document.title:"");
   const [text,write]=useState(()=>note?draftText(note.text):"");
   const pages=note?.document?.pages??[];
   const [page,choose]=useState(0);

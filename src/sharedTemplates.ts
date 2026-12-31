@@ -136,11 +136,20 @@ function freeTitle(base:string,used:Set<string>,max:number){
   }
 }
 
+// Only undo a suffix created by this importer. Never guess from a user's title.
+export function planTitle(item:Item){
+  const original=item.sharedPlanTitle;
+  const suffix=item.name.match(/（副本(?:[2-9]|[1-9]\d+)?）$/)?.[0];
+  return original && suffix && original.slice(0,120-suffix.length)+suffix===item.name
+    ? original : item.name;
+}
+
 export function templatePatch(d:Data,value:SharedTemplate):Partial<Data>{
   const t=parseTemplate(templateFile(value));
   if(t.kind==="plan"){
     const name=freeTitle(t.title,new Set(d.items.filter(i=>!i.parent).map(i=>i.name)),120);
     const root:Item={id:uid(),name,parent:"",target:t.target,due:"",done:false};
+    if(name!==t.title)root.sharedPlanTitle=t.title;
     const rows=t.rows.map(r=>({id:uid(),name:r.name,level:r.level,minutes:String(r.target),due:""}));
     return {items:[...d.items,root,...(rows.length?importItems(rows,root.id):[])]};
   }

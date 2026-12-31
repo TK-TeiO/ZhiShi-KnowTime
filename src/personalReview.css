@@ -1,0 +1,18 @@
+.rv-personal{margin-top:16px;border-top:1px solid var(--edge);padding:18px 0 14px}
+.rv-personal-head,.rv-personal-head label,.rv-time-note,.rv-time-parts small{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rv-personal-head{gap:10px 22px}
+.rv-personal-head strong{font-size:clamp(24px,2.2vw,33px);line-height:1.15;display:block;margin-top:5px;color:var(--green)}
+.rv-personal-head :is(small,span,label),.rv-time-parts small,.rv-time-note{font-size:13px;color:var(--muted)}
+.rv-personal-head label{margin-left:auto;min-width:0;max-width:100%}
+.rv-personal-head select{max-width:min(54vw,310px);padding:7px 10px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:8px;font:inherit}
+.rv-time-strip{display:flex;background:var(--soft);border-radius:6px;overflow:hidden;margin:16px 0 12px;height:10px}
+.rv-time-parts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0 14px}
+.rv-time-parts svg{width:16px;height:16px}
+.rv-time-parts b{display:block;margin-top:5px;font-size:18px}
+.rv-time-note{align-items:baseline;justify-content:space-between;line-height:1.6}
+.rv-time-note details[open]{flex-basis:100%}
+.rv-time-note summary{cursor:pointer;color:var(--green)}
+.rv-time-note p{margin:5px 0}
+.rv-overview>.rv-ranking{border:0;border-top:1px solid var(--edge);background:transparent;box-shadow:none;border-radius:0;padding:13px 0 0}
+.rv-overview>header>small{color:var(--muted)}
+@media(max-width:760px){.rv-time-parts{grid-template-columns:1fr 1fr}.rv-personal-head label{margin-left:0}}

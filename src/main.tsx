@@ -147,6 +147,7 @@ import "./companions.css";
 import "./appearance.css";
 import "./speech.css";
 import { ReviewStats } from "./ReviewStats";
+import { flushActivity } from "./useActivityTime";
 import { PracticeReview } from "./PracticeReview";
 import {addReview,clockAt,reviewLinks,type PlanRequest} from "./practicePlan";
 import {
@@ -212,6 +213,7 @@ function persist(data: Data) {
 }
 const recallPending = () => !!document.querySelector(':is(.mr-dialog,.growth-dialog)[open][data-pending="true"]');
 window.onbeforeunload = (e) => {
+  flushActivity();
   if (
     (!native && recallPending() && !discarding) ||
     saves.pending ||
@@ -760,6 +762,7 @@ function App({ initial }: { initial: Data }) {
     let closing = false;
     if (native)
       getCurrentWindow().onCloseRequested(async (e) => {
+        flushActivity();
         if (
           closing ||
           saves.blocked ||
@@ -1672,6 +1675,8 @@ function App({ initial }: { initial: Data }) {
           {page === 2 && (
             <div className="review rv-page">
               <ReviewStats
+                activity={d.activityTime}
+                bookId={partnerBook}
                 schedule={d.schedule ?? []}
                 now={now}
                 busy={busy}

@@ -27,6 +27,8 @@ import {
   type Log,
 } from "./model";
 import { FocusWeek } from "./FocusWeek";
+import { PersonalReview } from "./PersonalReview";
+import type { ActivitySpan } from "./activityTime";
 import {
   calendarLogs,
   periodRange,
@@ -233,6 +235,8 @@ function Breakdown({
 }
 
 type Props = {
+  activity?: ActivitySpan[];
+  bookId: string;
   today: string;
   day: string;
   schedule: Slot[];
@@ -245,6 +249,8 @@ type Props = {
   onDay: (day: string, scroll?: boolean) => void;
 };
 function ReviewStatsContent({
+  activity,
+  bookId,
   today,
   day,
   all,
@@ -285,7 +291,7 @@ function ReviewStatsContent({
         <header>
           <h2>
             <CalendarRange />
-            专注概览
+            个人回顾
           </h2>
           <div className="rv-filters" role="group" aria-label="统计范围">
             {periods.map(([id, text]) => (
@@ -332,10 +338,14 @@ function ReviewStatsContent({
               {problem}
             </span>
           ) : (
-            <span>共 {stats!.count} 天 · 日均含未计时的日期</span>
+            <span>共 {stats!.count} 天 · 日均含未学习的日期</span>
           )}
         </div>
-        {stats && (
+        {stats && <PersonalReview activity={activity} logs={all} items={items} bookId={bookId} range={range} days={stats.count}/>}
+      </section>
+      {stats && (
+        <section className="rv-overview">
+          <header><h2><Timer/>专注概览</h2><small>全部计划书 · 仅统计专注计时</small></header>
           <div className="rv-kpis">
             {[
               {
@@ -384,8 +394,8 @@ function ReviewStatsContent({
               </div>
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
       {stats && (
         <div className="rv-pair">
           <Trend stats={stats} day={day} select={drill} key={display(range)} />
