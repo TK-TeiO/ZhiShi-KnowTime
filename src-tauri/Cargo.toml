@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.81.0"
+version="0.82.0"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -36,6 +36,10 @@ opt-level=3
 [profile.dev.package.crc32fast]
 opt-level=3
 [profile.dev.package.sha2]
+opt-level=3
+
+# Trial builds parse and serialize image-bearing study libraries locally.
+[profile.dev.package.serde_json]
 opt-level=3
 
 [features]

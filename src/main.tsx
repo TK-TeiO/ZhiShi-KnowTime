@@ -56,7 +56,7 @@ import {applyBatch,emptyShelf,updateShelf,type NoteChange} from "./noteOrganize"
 import { useGitHubNotes, LibraryPanel } from "./GitHubNotes";
 import { Examples } from "./SmartExamples";
 import { collectPages } from "./studyPages";
-import { snapshotQueue } from "./snapshotQueue";
+import { compactNotes, snapshotQueue } from "./snapshotQueue";
 import { Notebook } from "./Notebook";
 import { PlanImport } from "./PlanImport";
 import {
@@ -193,7 +193,10 @@ let discarding = false;
 let updateStatus = (v: string) => {};
 const saves = snapshotQueue<Data>(
   async (body) => {
-    revision = await call<number>("save", { revision, body,notesChanged:body.notes!==committedNotes });
+    const entries=native&&compactNotes(body.notes,committedNotes);
+    revision = entries
+      ? await call<number>("save_compact",{revision,body:{...body,notes:entries}})
+      : await call<number>("save", { revision, body,notesChanged:body.notes!==committedNotes });
     committedNotes=body.notes;
   },
   () => updateStatus("已保存在本机"),

@@ -114,7 +114,17 @@ export function searchPreview(note:Entry,q:Query){
   for(const value of fields){
     if(!value)continue;
     const plain=plainProse(value).replace(/\s+/g," ");
-    const at=plain.toLowerCase().indexOf(q.text.toLowerCase());
-    if(at>=0)return plain.slice(Math.max(0,at-75),at+q.text.length+135);
+    const needle=q.text.toLowerCase(),at=plain.toLowerCase().indexOf(needle);
+    if(at<0)continue;
+    // Keep a direct formula match. Otherwise start after the last formula
+    // instead of clipping its LaTeX source into the search-result snippet.
+    let start=Math.max(0,at-75),end=at+q.text.length+135;
+    for(const match of plain.matchAll(/\$\$[\s\S]*?\$\$/g)){
+      const from=match.index!,to=from+match[0].length;
+      if(from>=end)break;
+      if(to<=at)start=Math.max(start,to);
+      else if(from>=at+q.text.length)end=from;
+    }
+    return plain.slice(start,end).trim();
   }
 }

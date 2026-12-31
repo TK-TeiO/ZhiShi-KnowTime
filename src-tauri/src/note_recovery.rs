@@ -78,13 +78,9 @@ fn notes(body: &Value) -> HashMap<&str, &Value> {
 
 // Called inside the same revision-checked transaction as the main write.
 // Compare to the actual last commit, even when the JS write queue coalesced edits.
-pub fn archive(db: &Connection, body: &Value) -> R<()> {
+pub fn archive(db: &Connection, prior: &Value, body: &Value) -> R<()> {
     init(db)?;
-    let raw: String = db
-        .query_row("SELECT body FROM journal WHERE id=1", [], |r| r.get(0))
-        .map_err(err)?;
-    let prior: Value = serde_json::from_str(&raw).map_err(err)?;
-    let old = notes(&prior);
+    let old = notes(prior);
     let new = notes(body);
     let mut added = false;
     for (id, note) in &old {

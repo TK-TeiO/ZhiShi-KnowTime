@@ -2494,7 +2494,17 @@ test("回放只取所选片段的帧，切到近六秒不混入旧帧", () => {
   assert.deepEqual(media.select(21000, 30), []);
 });
 
-import { snapshotQueue } from "./src/snapshotQueue.ts";
+import { compactNotes, snapshotQueue } from "./src/snapshotQueue.ts";
+
+test("桌面存盘只复用上次成功写入的原笔记，重排和未写完的修改不能丢",()=>{
+  const a={id:"a",text:"旧"},b={id:"b",text:"保留"},changed={...a,text:"修改"};
+  const old=[a,b],newer=[b,changed];
+  assert.equal(compactNotes(newer),undefined);
+  assert.equal(compactNotes([changed],old),undefined);
+  assert.deepEqual(compactNotes(newer,old),[[1,"b"],changed]);
+  assert.deepEqual(compactNotes(newer,newer),[[0,"b"],[1,"a"]]);
+  assert.deepEqual(newer,[b,{id:"a",text:"修改"}]);
+});
 
 test("整库保存只写入正在处理和最新的快照，关闭等待最后一次确认", async () => {
   const writes = [];

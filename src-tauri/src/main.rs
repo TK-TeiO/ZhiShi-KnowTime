@@ -53,14 +53,45 @@ fn data_dir() -> std::io::Result<PathBuf> {
 pub static STORAGE_GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
 fn save_to(c: &Connection, revision: i64, body: Value) -> R<i64> {
-    save_snapshot(c,revision,body,true)
+    save_snapshot(c,revision,body,true,false)
 }
-fn save_snapshot(c:&Connection, revision:i64, body:Value, notes_changed:bool)->R<i64>{
+// Compact entries are [previous array index, stable id]. They never reach disk.
+fn resolve_notes(body: &mut Value, prior: &Value) -> R<bool> {
+    let invalid = "无法对照上次保存的笔记，已停止写入。";
+    let old = prior["notes"].as_array().ok_or(invalid)?;
+    let next = body["notes"].as_array_mut().ok_or(invalid)?;
+    let mut changed = old.len() != next.len();
+    for (i, entry) in next.iter_mut().enumerate() {
+        if entry.is_object() {
+            changed = true;
+            continue;
+        }
+        let pair = entry.as_array().filter(|p| p.len() == 2).ok_or(invalid)?;
+        let index = pair[0].as_u64().and_then(|n| usize::try_from(n).ok()).ok_or(invalid)?;
+        let id = pair[1].as_str().filter(|s| !s.is_empty()).ok_or(invalid)?;
+        let note = old.get(index).filter(|n| n["id"].as_str() == Some(id)).ok_or(invalid)?;
+        changed |= index != i;
+        *entry = note.clone();
+    }
+    Ok(changed)
+}
+fn save_snapshot(c:&Connection, revision:i64, mut body:Value, notes_changed:bool, compact:bool)->R<i64>{
     if !body.is_object() {
         return Err("无效数据".into());
     }
     let tx = c.unchecked_transaction().map_err(err)?;
-    if notes_changed { note_recovery::archive(&tx,&body)?; }
+    if notes_changed || compact {
+        let (actual, raw): (i64, String) = tx.query_row(
+            "SELECT revision,body FROM journal WHERE id=1", [], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).map_err(err)?;
+        if actual != revision {
+            return Err("另一个窗口已保存更改。请先导出当前记录，再重新打开。".into());
+        }
+        let prior = serde_json::from_str(&raw).map_err(err)?;
+        if !compact || resolve_notes(&mut body, &prior)? {
+            note_recovery::archive(&tx, &prior, &body)?;
+        }
+    }
     let count = tx
         .execute(
             "UPDATE journal SET revision=revision+1,body=? WHERE id=1 AND revision=?",
@@ -77,7 +108,13 @@ fn save_snapshot(c:&Connection, revision:i64, body:Value, notes_changed:bool)->R
 fn save(revision: i64, body: Value, notes_changed: Option<bool>) -> R<i64> {
     let _guard = STORAGE_GATE.lock().map_err(err)?;
     let _file = storage::lock()?;
-    save_snapshot(&storage::db()?, revision, body,notes_changed.unwrap_or(true))
+    save_snapshot(&storage::db()?, revision, body,notes_changed.unwrap_or(true),false)
+}
+#[tauri::command]
+async fn save_compact(revision: i64, body: Value) -> R<i64> {
+    let _guard = STORAGE_GATE.lock().map_err(err)?;
+    let _file = storage::lock()?;
+    save_snapshot(&storage::db()?, revision, body, true, true)
 }
 #[tauri::command]
 fn load() -> R<Value> {
@@ -642,6 +679,7 @@ fn main() {
             coach::inbox::chat_note_draft,
             mcp_setup::note_mcp_setup,
             save,
+            save_compact,
             note_recovery::note_recovery,
             load,
             companion,
@@ -782,6 +820,36 @@ mod tests {
             assert_eq!(codex_status().await, "ready");
             test_codex(None).await.unwrap();
         });
+    }
+    #[test]
+    fn persistence_compact_notes() {
+        let c = open(std::path::Path::new(":memory:")).unwrap();
+        let a = json!({"id":"a","kind":"知识笔记","text":"甲","document":{"picture":"原图"}});
+        let b = json!({"id":"b","kind":"知识笔记","text":"乙"});
+        save_to(&c, 0, json!({"notes":[a,b]})).unwrap();
+        let save_refs = |rev, refs| save_snapshot(&c, rev, json!({"notes":refs,"noteShelf":{"recent":["b"]}}), true, true);
+        let both = json!([[0,"a"],[1,"b"]]);
+        assert_eq!(save_refs(1, both.clone()).unwrap(), 2);
+        assert!(save_refs(1, both).is_err());
+        for malformed in [json!([[0,"b"]]),json!([[2,"a"]]),json!([null]),json!([[0]])] {
+            assert!(save_refs(2, malformed).is_err());
+        }
+        let read = || -> Value {
+            let raw:String = c.query_row("SELECT body FROM journal",[],|r| r.get(0)).unwrap();
+            serde_json::from_str(&raw).unwrap()
+        };
+        assert_eq!(read(),json!({"notes":[a,b],"noteShelf":{"recent":["b"]}}));
+        let mut edited = b.clone();
+        edited["text"] = json!("乙改");
+        assert_eq!(save_refs(2,json!([edited,[0,"a"]])).unwrap(),3);
+        assert_eq!(read()["notes"],json!([edited,a]));
+        assert_eq!(save_refs(3,json!([[0,"b"]])).unwrap(),4);
+        assert_eq!(read()["notes"],json!([edited]));
+        for (kind, note) in [("version",b),("trash",a)] {
+            let raw:String = c.query_row("SELECT content FROM note_recovery WHERE kind=?",[kind],|r| r.get(0)).unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(),note);
+        }
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM note_recovery",[],|r|r.get::<_,i64>(0)).unwrap(),2);
     }
     #[test]
     fn persistence() {

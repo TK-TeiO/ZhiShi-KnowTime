@@ -1,3 +1,18 @@
+// The queue still keeps complete snapshots. Only the desktop transport uses
+// references to entries in the last acknowledged revision, never a queued write.
+export function compactNotes<T extends {id:string}>(notes:T[],prior?:T[]){
+  if(!prior?.length||!notes.length||notes.some(n=>!n||typeof n.id!=="string"||!n.id))return;
+  const positions=new Map(prior.map((n,i)=>[n,i]));
+  let reused=false;
+  const entries=notes.map(n=>{
+    const index=positions.get(n);
+    if(index===undefined)return n;
+    reused=true;
+    return [index,n.id] as const;
+  });
+  return reused?entries:undefined;
+}
+
 // Only complete, immutable snapshots belong here. A newer one includes all
 // earlier edits, so there is no need to serialize intermediate copies.
 export function snapshotQueue<T extends object>(
