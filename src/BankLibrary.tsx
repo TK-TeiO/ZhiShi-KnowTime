@@ -11,6 +11,7 @@ import {type Book} from "./textbooks";
 import {bankFile,blankBank,changes,install,limit,parseBank,problemKey,savedBank,type Bank,type BankDraft,type BankChanges} from "./questionBank";
 import {example,sourceMap} from "./bankImport";
 import {BankEditor} from "./BankEditor";
+import {reviewedEdition} from "./bankProgress";
 import {BankPreview} from "./BankPreview";
 import {ProblemText} from "./ProblemText";
 import {verifyBankImages} from "./bankImages";
@@ -103,10 +104,21 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     const parked=b&&parkedBanks.find(d=>d.bank.id===b.id);
     activate(parked??{bank:b?{...b,previous:undefined,revisionNote:undefined,edition:b.edition+1}:blankBank(),pending:[],answers:"",origin:b?.id});
   }
-  async function commit(){
+  async function commit(partial=false){
     if(!bankDraft)return;
     if(bankDraft.corrections?.length)throw Error("还有待处理的纠错单，请采纳或略过后再入库。");
     if(inUse(bankDraft.bank.id))throw Error("还有未结束的模拟。请先在对应计划中交卷并完成自评，或放弃模拟。");
+    if(partial){
+      const prior=banks.find(b=>b.id===bankDraft.bank.id);
+      const {edition,working,chosen,diff}=reviewedEdition(bankDraft,prior);
+      await verifyBankImages(edition);
+      if(!await ask({title:"先将已核对的题目入库？",subject:edition.title+" · 第 "+edition.edition+" 版",
+        message:"新增 "+diff.added+" 题，更新 "+diff.edited+" 题，本版共 "+edition.questions.length+" 题。题库名称、署名与版本说明随本版保存。其余题目的修改、未处理原文和答案表留在完整草稿里。"+(prior?"已安装的未核对题仍沿用上一版。只保留最近一版供回退。":""),
+        detail:<pre className="qb-proof">{chosen.map(q=>(q.volume||"未分卷")+" · "+(q.number||"未编号")+"　"+(q.question.slice(0,64)||"题图")).join("\n")}</pre>,
+        action:"入库并保留草稿"}))return;
+      updateBank({questionBanks:install(banks,edition),bankDraft:working});
+      go(edition.id);say("已可练习。点「继续整理」可回到完整草稿。");return;
+    }
     const next=savedBank(bankDraft.bank);
     await verifyBankImages(next);
     const remaining=bankDraft.pending.some(b=>!b.done)||bankDraft.input?.trim();
@@ -273,7 +285,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
         <div className="qb-line"><button className="tb-cta" disabled={selection.length<2} onClick={combine}>生成合订草稿</button>
           <button onClick={()=>{clear();chooseBanks(null)}}>取消合订</button></div>
       </div>}
-      {bankDraft&&<div className="qb-banner"><div><strong>整理草稿 · {bankDraft.bank.title||"未命名"}</strong><p>已整理 {bankDraft.bank.questions.length} 道，待处理 {bankDraft.pending.filter(b=>!b.done).length} 批。原文与修改保存在本机。</p></div>
+      {bankDraft&&<div className="qb-banner"><div><strong>整理草稿 · {bankDraft.bank.title||"未命名"}</strong><p>已整理 {bankDraft.bank.questions.length} 道，已核对 {bankDraft.reviewed?.length??0} 道，待处理 {bankDraft.pending.filter(b=>!b.done).length} 批。{bankDraft.pending.some(b=>b.failed)&&"含整理失败的批次，可单独重试。"}原文与修改保存在本机。</p></div>
         <div className="qb-line"><button onClick={()=>activate()}>暂存草稿</button>
           <button onClick={()=>create()}>另建题库</button>
           <button onClick={()=>void discard()}>放弃草稿</button></div></div>}

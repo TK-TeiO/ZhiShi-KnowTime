@@ -15,9 +15,13 @@ export type Bank={
   previous?:Bank;
 };
 // Row -1 refers to the whole batch when no single source question can be identified.
+export type BatchLink={id:string;row:number;
+  list?:{itemId?:string;topic?:string;ai?:true;addedQuestion?:true;addedAnswer?:true}};
+// Offsets into the original, newline-normalized lead. Never copy a second version of the text.
+export type EdgeRange={question?:[number,number];answer?:[number,number]};
 // New imports only. Row zero is a separate unnumbered fragment when edge is set.
-export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string;links?:{id:string;row:number}[];ai?:true;
-  edge?:"open"|"skip"|"question"|"answer"};
+export type Batch={raw:string;ref?:BookRef;done?:true;failed?:true;volume?:string;links?:BatchLink[];ai?:true;
+  edge?:"open"|"skip"|"question"|"answer";edgeRange?:EdgeRange};
 export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[];reviewed?:string[]};
 export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
 export const limit=16*1024*1024;
@@ -102,6 +106,30 @@ export function savedBank(v:unknown):Bank{
   }
   return bank;
 }
+function listItem(value:unknown,ids:Set<string>):BatchLink["list"]{
+  if(!value||typeof value!=="object"||Array.isArray(value))return;
+  const v=object(value),itemId=v.itemId===undefined?undefined:id(v.itemId);
+  if(itemId&&ids.has(itemId))return;
+  return {itemId,topic:v.topic===undefined?undefined:field(v.topic,60),
+    ai:v.ai===true?true:undefined,addedQuestion:v.addedQuestion===true?true:undefined,
+    addedAnswer:v.addedAnswer===true?true:undefined};
+}
+export function checkedEdgeRange(value:unknown,text:string):EdgeRange{
+  const v=object(value);
+  const splitsCharacter=(n:number)=>/[\uD800-\uDBFF]/.test(text.charAt(n-1))&&/[\uDC00-\uDFFF]/.test(text.charAt(n));
+  function read(span:unknown):[number,number]|undefined{
+    if(span===undefined)return;
+    ensure(Array.isArray(span)&&span.length===2&&span.every(Number.isInteger));
+    const [start,end]=span;
+    ensure(start>=0&&end>start&&end<=text.length&&!splitsCharacter(start)&&!splitsCharacter(end)
+      &&text.slice(start,end).trim(),"请在页首原文中选取有效文字。");
+    return [start,end];
+  }
+  const question=read(v.question),answer=read(v.answer);
+  ensure(question||answer,"请先选择要接入题干或答案的文字。");
+  ensure(!question||!answer||question[1]<=answer[0]||answer[1]<=question[0],"题干和答案不能选中同一段文字，请重新选择。");
+  return {question,answer};
+}
 export function savedDraft(value:unknown):BankDraft{
   const v=object(value);
   ensure(Array.isArray(v.pending)&&v.pending.length<=1000);
@@ -115,11 +143,13 @@ export function savedDraft(value:unknown):BankDraft{
     input:v.input===undefined?undefined:field(v.input,120000),
     origin:v.origin===undefined?undefined:field(v.origin,128),
     pending:v.pending.map((item):Batch=>{
-      const b=object(item);
+      const b=object(item),raw=field(b.raw,120000);
       const links=b.done===true&&Array.isArray(b.links)?b.links.filter(l=>l&&ids.has(l.id)&&Number.isInteger(l.row)&&l.row>=-1&&l.row<1000)
-        .map(l=>({id:l.id as string,row:l.row as number})):undefined;
-      return {raw:field(b.raw,120000),ref:source(b.ref),done:b.done===true?true:undefined,
+        .map((l):BatchLink=>({id:l.id,row:l.row,list:l.row>0?listItem(l.list,ids):undefined})):undefined;
+      return {raw,ref:source(b.ref),done:b.done===true?true:undefined,failed:b.done!==true&&b.failed===true?true:undefined,
         links,ai:b.ai===true?true:undefined,
+        edgeRange:b.done===true&&(b.edge==="open"||b.edge==="question")&&b.edgeRange!==undefined
+          ?checkedEdgeRange(b.edgeRange,raw.replace(/\r\n?/g,"\n").trim()):undefined,
         edge:b.edge==="open"||b.edge==="skip"||b.edge==="question"||b.edge==="answer"?b.edge:undefined,
         volume:b.volume===undefined?undefined:field(b.volume,60)};
     })};

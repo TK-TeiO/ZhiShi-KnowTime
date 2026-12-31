@@ -1,0 +1,4 @@
+.qb .qb-numbering[open] {padding:0 14px 10px;border-radius:10px;background:var(--soft);border:0}
+.qb .qb-numbering summary {color:var(--green)}
+.qb .qb-numbering>div {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;margin-top:9px}
+.qb .qb-numbering pre {flex:1 1 260px;margin:0;min-width:0;max-height:6em}

@@ -4,7 +4,7 @@ import {blankProblem,type Problem,type Bank,type Batch} from "./questionBank.ts"
 const heading=/^[ \t]*(?:第\s*(\d{1,4})\s*题[.．、:：]?|(\d{1,4})\s*[．.、:：)）](?!\d))[ \t]*/gm;
 function numbered(text:string){
   const all=[...text.matchAll(heading)];
-  return all.map((h,i)=>({num:h[1]||h[2],offset:h.index!,body:text.slice(h.index!+h[0].length,all[i+1]?.index).trim()}));
+  return all.map((h,i)=>({num:h[1]||h[2],marker:h[0],offset:h.index!,body:text.slice(h.index!+h[0].length,all[i+1]?.index).trim()}));
 }
 export function makeBatches(raw:string,ref?:Batch["ref"]):Batch[]{
   const text=raw.replace(/\r\n?/g,"\n").trim();
@@ -42,19 +42,22 @@ export function queueBatches(pending:Batch[],rows:Batch[],volume:string){
 export function bodyText(b:Batch){
   return b.edge?b.raw.slice(numbered(b.raw)[0]?.offset??b.raw.length):b.raw;
 }
-export function localQuestions(batch:Batch):Problem[]{
+function originalRows(batch:Batch){
   const rows=numbered(batch.raw);
-  if(!rows.length)rows.push({num:"",body:batch.raw,offset:0});
+  if(!rows.length)rows.push({num:"",marker:"",body:batch.raw,offset:0});
   else if(rows[0].offset){
     const lead=batch.raw.slice(0,rows[0].offset).trim();
-    if(batch.edge)rows.unshift({num:"",body:lead,offset:0});
+    if(batch.edge)rows.unshift({num:"",marker:"",body:lead,offset:0});
     else rows[0].body=lead+"\n"+rows[0].body;
   }
   return rows.map(row=>{
     const m=/^(?:[ \t]*(?:【(?:参考)?答案】|(?:参考)?答案\s*[:：]))[ \t]*/m.exec(row.body);
-    return {...blankProblem(),volume:batch.volume,number:row.num,question:(m?row.body.slice(0,m.index):row.body).trim(),
-      answer:m?row.body.slice(m.index+m[0].length).trim():"",source:batch.ref};
+    return {marker:row.marker,item:{...blankProblem(),volume:batch.volume,number:row.num,question:(m?row.body.slice(0,m.index):row.body).trim(),
+      answer:m?row.body.slice(m.index+m[0].length).trim():"",source:batch.ref}};
   });
+}
+export function localQuestions(batch:Batch):Problem[]{
+  return originalRows(batch).map(row=>row.item);
 }
 const numericKey=(n:string)=>n.trim().match(/^(?:第\s*)?(\d+)(?:\s*题)?$/)?.[1];
 
@@ -128,35 +131,35 @@ export function relink(batches:Batch[],oldIds:string[],newIds:string[]){
   return batches.map(b=>{
     if(!b.links?.some(l=>oldIds.includes(l.id)))return b;
     const rows=new Set(b.links.filter(l=>oldIds.includes(l.id)).map(l=>l.row));
-    return {...b,edge:b.edge&&rows.has(0)?"open":b.edge,
+    return {...b,edge:b.edge&&rows.has(0)?"open":b.edge,edgeRange:rows.has(0)?undefined:b.edgeRange,
       links:[...b.links.filter(l=>!oldIds.includes(l.id)),...newIds.flatMap(id=>[...rows].map(row=>({id,row})))]};
   });
 }
-export type Original={batch:number;row:number;item?:Problem;raw:string};
+export type Original={batch:number;row:number;item?:Problem;marker?:string;raw:string};
 export type Edge={batch:number;item:Problem;previous?:string;joined?:string};
 export function sourceMap(pending:Batch[]){
   const byId=new Map<string,Original[]>(),missing:Original[]=[];
   const edges:Edge[]=[],last:(string|undefined)[]=[];
   pending.forEach((b,batch)=>{
     if(!b.done||!b.links)return;
-    const rows=localQuestions(b),seen=new Set<number>();
+    const rows=originalRows(b),seen=new Set<number>();
     const idsAt=(row:number)=>b.links!.filter(l=>l.row===row).map(l=>l.id);
     const tail=idsAt(rows.length-1);
     if(tail.length===1)last[batch]=tail[0];
-    if(b.edge&&rows[0]&&!rows[0].number){
+    if(b.edge&&rows[0]&&!rows[0].item.number){
       const owners=idsAt(0);
       const previous=consecutive(pending[batch-1],b)?last[batch-1]:undefined;
-      if(!owners.length)edges.push({batch,item:rows[0],previous});
+      if(!owners.length)edges.push({batch,item:rows[0].item,previous});
       else if(owners.length===1&&(b.edge==="question"||b.edge==="answer"))
-        edges.push({batch,item:rows[0],joined:owners[0]});
+        edges.push({batch,item:rows[0].item,joined:owners[0]});
     }
-    const original=(row:number):Original=>({batch,row,item:rows[row],raw:b.raw});
+    const original=(row:number):Original=>({batch,row,...rows[row],raw:b.raw});
     for(const {id,row} of b.links){
       seen.add(row);
       const list=byId.get(id)??[];
       list.push(original(row));byId.set(id,list);
     }
-    if(b.ai)rows.forEach((r,i)=>{if(!seen.has(i)&&r.number)missing.push(original(i))});
+    if(b.ai)rows.forEach((r,i)=>{if(!seen.has(i)&&r.item.number)missing.push(original(i))});
   });
   return {byId,missing,edges};
 }

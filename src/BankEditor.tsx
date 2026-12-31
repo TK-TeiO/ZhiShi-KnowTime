@@ -8,7 +8,10 @@ import {data,prose,type Book,type Run} from "./textbooks";
 import {blankProblem,figures,references,withFigures,savedDraft,type Problem,type BankDraft,type Batch} from "./questionBank";
 import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply,subproblems,linkedBatch,relink,sourceMap,answerChoices,type Original} from "./bankImport";
 import {OriginalPanel} from "./OriginalPanel";
-import {queueBatches,bodyText,hasLead} from "./bankImport";
+import {numberingOptions} from "./bankNumbering";
+import {NumberingPanel} from "./NumberingPanel";
+import {queueBatches,hasLead} from "./bankImport";
+import {workList,insertBatch} from "./bankQueue";
 import {EdgePanel,PagePreview} from "./EdgePanel";
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
 import {localOnly} from "./excerpts";
@@ -18,7 +21,7 @@ import "./bankEditorVolumes.css";
 
 type Props={
   questions:PracticeIndex["questions"];journal:PracticeIndex["journal"];
-  draft:BankDraft;token:string;books:Book[];commit:()=>Promise<void>;
+  draft:BankDraft;token:string;books:Book[];commit:(partial?:boolean)=>Promise<void>;
   update:(d:BankDraft)=>void;back:()=>void;discard:()=>void;
 };
 const message=(e:unknown)=>e instanceof Error?e.message:"操作失败，请重试。";
@@ -46,6 +49,8 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const [bookId,choose]=useState(books[0]?.id??""),[from,first]=useState(1),[to,last]=useState(1);
   const [error,warn]=useState(""),[info,say]=useState(""),[busy,lock]=useState(false);
   const [sending,send]=useState(false);
+  const [marked,markBatches]=useState<number[]>([]);
+  const failed=pending.flatMap((b,i)=>b.failed&&!b.done?[i]:[]);
   const [clips,pick]=useState<string[]>([]),[search,find]=useState("");
   const available=useMemo(()=>questions.filter(r=>!localOnly(r.note)),[questions]);
   const heading=useRef<HTMLDivElement>(null);
@@ -55,11 +60,13 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const text=useRef<HTMLTextAreaElement>(null);
   const book=books.find(b=>b.id===bookId);
   const originals=useMemo(()=>sourceMap(pending),[pending]);
+  const numbering=useMemo(()=>numberingOptions(draft,originals),[qs,originals]);
   const candidates=useMemo(()=>answerChoices(answers,volume),[answers,volume]);
   const reviewed=useMemo(()=>new Set(draft.reviewed),[draft.reviewed]);
   const issues=useMemo(()=>flags(qs).map((list,i)=>{
     const q=qs[i],refs=originals.byId.get(q.id);
     if(reviewed.has(q.id))return list.filter(s=>s==="缺题干");
+    if(numbering.get(q.id)?.suspect)list.push("疑似列表");
     const choices=candidates(q);
     if(choices.length>1)list.push("答案表有冲突");
     else if(choices.length&&q.answer&&choices[0]!==q.answer)list.push("与答案表不同");
@@ -71,7 +78,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
       if(item.answer&&item.answer!==q.answer)list.push("答案有差异");
     }
     return list;
-  }),[qs,originals,reviewed,candidates]);
+  }),[qs,originals,reviewed,candidates,numbering]);
   const todo=pending.filter(p=>!p.done);
   const volumeLocked=!!(todo.length||answers.trim()||draft.input?.trim()||clips.length);
   const volumes=useMemo(()=>{
@@ -82,6 +89,16 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const currentScope=scope!==null&&volumes.has(scope)?scope:null;
   const scoped=qs.map((_,i)=>i).filter(i=>currentScope===null||volumeOf(qs[i])===currentScope);
   const flagged=scoped.filter(i=>issues[i].length);
+  const clean=scoped.filter(i=>!issues[i].length&&!reviewed.has(qs[i].id));
+  async function markClean(){
+    if(!clean.length)return;
+    if(!await ask({title:"将这些题标为已核对？",subject:(currentScope===null?"全部试卷":displayVolume(currentScope))+" · "+clean.length+" 题",
+      message:"只包括当前范围内没有提示且尚未核对的题。请自行检查题干和答案。标记后仍可逐题撤销。",
+      detail:<pre className="qb-proof">{clean.map(i=>{const p=qs[i];return displayVolume(volumeOf(p))+" · "+p.number+"　"+(p.question||"题图")+"\n答案　"+p.answer}).join("\n\n")}</pre>,
+      action:"确认批量标记"}))return;
+    change({reviewed:[...reviewed,...clean.map(i=>qs[i].id)]});
+    say("已为 "+clean.length+" 题添加核对标记。");
+  }
   // Keep a corrected question on screen until the user chooses another one.
   const visible=only?scoped.filter(i=>i===selected||issues[i].length):scoped;
   const at=visible.includes(selected)?selected:visible[0]??-1;
@@ -124,8 +141,8 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     const links=b.links??[];
     const after=new Set(links.filter(l=>l.row>o.row).map(l=>l.id));
     const index=qs.findIndex(p=>after.has(p.id));
-    const list=qs.slice(),pos=index<0?qs.length:index;
-    list.splice(pos,0,item);
+    const list=qs.slice(),pos=index<0?insertBatch(list,pending,o.batch,[item]):index;
+    if(index>=0)list.splice(pos,0,item);
     const batches=pending.slice();
     batches[o.batch]={...b,links:[...links,{id:item.id,row:o.row}]};
     change({bank:{...bank,questions:list},pending:batches});review(pos,volumeOf(item));
@@ -153,7 +170,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   async function clearCompleted(){
     if(originals.edges.some(e=>!e.joined&&pending[e.batch].edge!=="skip"))
       return warn("还有页首文字待核对。请先到「校对题目」处理。");
-    if(await ask({title:"移除已处理的原文？",message:"可腾出草稿容量继续导入。保留整理好的题目、答案、出处和未处理批次，移除后无法在草稿中对照这些原文或撤回接续。",
+    if(await ask({title:"移除已处理的原文？",message:"可腾出草稿容量继续导入。保留整理好的题目、答案、出处和未处理批次，移除后无法对照这些原文、撤回接续或撤回列表还原。",
       action:"移除已处理原文",danger:true}))change({pending:todo});
   }
   function append(list:Problem[]){
@@ -170,7 +187,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   async function run(work:()=>Promise<void>){
     if(busy)return;
     lock(true);say("");warn("");
-    try{await work()}catch(e){warn(message(e))}
+    try{await work()}catch(e){say("");warn(message(e))}
     finally{lock(false)}
   }
   function addBatches(rows:Batch[],consumeInput=false){
@@ -202,47 +219,65 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     const raw=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());
     if(asAnswer)addAnswers(raw);else addBatches(makeBatches(raw));
   }
-  async function process(ai:boolean,one?:Batch){
-    const batches=queueBatches(pending,!one&&draft.input?.trim()?makeBatches(draft.input):[],volume);
-    const left=batches.filter(b=>!b.done&&(!one||b===one));
+  async function process(ai:boolean,selectedBatches?:number[]){
+    const batches=queueBatches(pending,!selectedBatches&&draft.input?.trim()?makeBatches(draft.input):[],volume);
+    const left=workList(batches,selectedBatches);
     if(!left.length)throw Error("请先填入原文。");
     if(batches.length>1000||batches.reduce((s,b)=>s+b.raw.length,0)>120000)throw Error("请分卷处理，每次最多 12 万字。");
     if(ai){
-      const texts=left.map(bodyText).filter(Boolean);
+      const texts=left.map(t=>t.raw).filter(Boolean);
       if(!texts.length)throw Error("这批没有题号。可在本地拆题后核对接续。若要整批发给 AI，请先加入待处理，展开该批并取消「单独核对页首」。");
       for(const raw of texts)checkSecrets(raw);
       if(!await ask({title:"发送这些试题给 AI 整理？",subject:destination(route.service),
-        message:"只发送以下 "+texts.length+" 批原文（共 "+texts.reduce((n,t)=>n+t.length,0)+" 字符）和整理指令。待核对的页首文字留在本机，不附单独答案表、个人作答或其他资料。可能产生费用。",
+        message:"只发送第 "+left.filter(t=>t.raw).map(t=>t.index+1).join("、")+" 批原文（共 "+texts.reduce((n,t)=>n+t.length,0)+" 字符）和整理指令。待核对的页首文字留在本机，不附单独答案表、个人作答或其他资料。可能产生费用。"+(texts.length>1?"格式错误会标记该批并继续，连接失败会暂停。":""),
         detail:<pre className="qb-proof">{texts.join("\n\n")}</pre>,action:"确认发送并整理"}))return;
     }
     const next=[...qs];
-    const progress=()=>update({...draft,bank:{...bank,questions:next.slice()},pending:batches.slice(),input:one?draft.input:""});
+    let firstNew=-1;
+    const failures:number[]=[];
+    const progress=()=>update({...draft,bank:{...bank,questions:next.slice()},pending:batches.slice(),input:selectedBatches?draft.input:""});
+    markBatches([]);
     progress();
     send(ai);
     try{
-      for(let i=0;i<batches.length;i++){
+      for(const [step,{index:i,raw}] of left.entries()){
         const b=batches[i];
-        if(b.done||one&&b!==one)continue;
+        if(next.length>=1000&&raw)throw Error("题库已满，请先处理容量问题。");
         let items:Problem[];
-        const raw=bodyText(b),body={...b,raw,edge:undefined};
+        const body={...b,raw,edge:undefined};
         if(!raw)items=[];
         else if(ai){
           const c=new AbortController();
           active.current=c;
-          say("正在整理第 "+(i+1)+" / "+batches.length+" 批…");
+          say("正在整理第 "+(i+1)+" 批 · 本次 "+(step+1)+" / "+left.length);
+          let output:string;
           try{
-            const output=await askNote(bankPrompt(raw),route.service,token,c);
+            output=await askNote(bankPrompt(raw),route.service,token,c);
             if(c.signal.aborted)throw Error();
+          }catch{
+            say("");
+            if(c.signal.aborted)throw Error("已停止或请求超时。未完成的批次可重新选择。");
+            batches[i]={...b,failed:true};progress();
+            throw Error("第 "+(i+1)+" 批未取得可用结果。后续请求已暂停。可只重试失败批次或改用本地拆题。");
+          }
+          try{
             items=parseReply(output,body);
             for(const item of items)checkSecrets(JSON.stringify(item));
-          }catch{throw Error((c.signal.aborted?"已停止或请求超时。":"第 "+(i+1)+" 批未取得可用结果。")+"已完成的批次保留，可重试剩余批次或改用本地拆题。")}
+          }catch{
+            batches[i]={...b,failed:true};failures.push(i+1);progress();continue;
+          }
         }else items=localQuestions(body);
-        if(next.length+items.length>1000)throw Error("题库已满，请先保存现有题目。");
-        next.push(...items);batches[i]=linkedBatch(b,items,ai&&!!raw);
+        if(next.length+items.length>1000)throw Error("题库已满，请先调整题目数量。");
+        const pos=insertBatch(next,batches,i,items);
+        if(firstNew<0&&items.length)firstNew=pos;
+        batches[i]=linkedBatch({...b,failed:undefined},items,ai&&!!raw);
         if(ai)progress();
       }
       if(!ai)progress();
-      review(next.length>qs.length?qs.length:0,volumeOf(left[0]));
+      if(failures.length){
+        say("");throw Error("第 "+failures.join("、")+" 批未取得可用结果。本次已保留 "+(next.length-qs.length)+" 道题，可只重试失败批次。");
+      }
+      review(Math.max(firstNew,0),volumeOf(batches[left[0].index]));
       say("整理出 "+(next.length-qs.length)+" 道题。请对照原题检查公式、题号、选项和答案。");
     }finally{active.current=undefined;send(false)}
   }
@@ -292,6 +327,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
       <button disabled={busy} onClick={back}><ArrowLeft/>保留草稿并返回</button>
       <span className="qb-grow"/><small>当前 {qs.length} 题 · 本机草稿</small>
       <button disabled={busy} onClick={discard}>放弃草稿</button>
+      {!!reviewed.size&&<button disabled={busy} onClick={()=>void run(()=>commit(true))}>先入库已核对题 · {reviewed.size}</button>}
       <button className="tb-cta" disabled={busy||!qs.length} onClick={()=>void run(async()=>{
         const open=originals.edges.find(e=>!e.joined&&pending[e.batch].edge!=="skip");
         if(open){review(0,volumeOf(open.item));throw Error("请先处理页首文字，再确认入库。")}
@@ -340,8 +376,22 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             const file=e.target.files?.[0];e.target.value="";if(file)void run(()=>readFile(file,false));
           }}/></label>
           {!!draft.input?.trim()&&<button onClick={()=>void run(async()=>addBatches(makeBatches(draft.input!),true))}>加入待处理</button>}</div>
-          {pending.some(b=>b.done)&&<button onClick={()=>void clearCompleted()}>移除已处理原文</button>}
-          {pending.map((b,i)=><details key={i}><summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批 · {b.done?"已处理":"待处理"} · {b.ref?.label||b.raw.length+" 字"}</summary>
+          {pending.some(b=>b.done)&&<button onClick={()=>{markBatches([]);void clearCompleted()}}>移除已处理原文</button>}
+          {(todo.length>1||failed.length>0||marked.length>0)&&<div className="qb-batch-selection">
+            <div className="qb-line"><b>已选 {marked.length} / {todo.length} 批</b>
+              <button onClick={()=>markBatches(pending.flatMap((b,i)=>b.done?[]:[i]))}>选中全部待处理</button>
+              {marked.length>0&&<button onClick={()=>markBatches([])}>取消选择</button>}
+            </div>
+            {!!failed.length&&<div className="qb-line">
+              <button onClick={()=>markBatches(failed)}>只选失败批次 · {failed.length}</button>
+              <button disabled={!!route.issue} onClick={()=>void run(()=>process(true,failed))}>预览重试失败批次</button>
+            </div>}
+            {!!marked.length&&<small>仅处理已勾选的批次。输入框里未加入的文字会保留。</small>}
+          </div>}
+          {pending.map((b,i)=><div className="qb-batch" key={i}>
+            {!b.done&&<input type="checkbox" aria-label={"选择第 "+(i+1)+" 批"} checked={marked.includes(i)}
+              onChange={e=>markBatches(e.target.checked?[...marked,i]:marked.filter(n=>n!==i))}/>}
+            <details><summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批 · {b.done?"已处理":b.failed?"整理失败":"待处理"} · {b.ref?.label||b.raw.length+" 字"}</summary>
             <pre>{b.raw}</pre>
             {!b.done&&(b.edge||hasLead(pending[i-1],b))&&<div className="qb-lead">
               <label><input type="checkbox" checked={!!b.edge} onChange={e=>change({pending:pending.map((p,j)=>j!==i?p:
@@ -349,11 +399,11 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
               <small>{b.edge?"首个题号之前的文字只留在本机，拆题后再决定是否接续。没有题号时保留整批。":"按完整原文拆题。选择 AI 整理时，预览会包含整批文字。"}</small>
             </div>}
             {!b.done&&<div className="qb-line">
-              <button onClick={()=>void run(()=>process(false,b))}>只在本机拆这批</button>
-              <button disabled={!!route.issue} onClick={()=>void run(()=>process(true,b))}>只让 AI 整理这批</button>
-              <button onClick={()=>change({pending:pending.filter((_,j)=>i!==j)})}>移除这批</button>
+              <button onClick={()=>void run(()=>process(false,[i]))}>只在本机拆这批</button>
+              <button disabled={!!route.issue} onClick={()=>void run(()=>process(true,[i]))}>只让 AI 整理这批</button>
+              <button onClick={()=>{markBatches([]);change({pending:pending.filter((_,j)=>i!==j)})}}>移除这批</button>
             </div>}
-          </details>)}
+          </details></div>)}
           {!!available.length&&<details><summary>从「我的题集」选择 · {available.length} 题</summary>
             <p>取本计划题干、题号、考点和首个出处。不会自动带入笔记解答、题图、手写和个人作答。入库前请核对文字。</p>
             <input type="search" aria-label="查找已有摘题" value={search} onChange={e=>find(e.target.value)} placeholder="按标题筛选，最多显示 40 项"/>
@@ -385,10 +435,10 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           <div className="qb-panel">
             <h3>整理方式</h3>
             <p>待处理约 {remaining} 字 · {todo.length+(draft.input?.trim()?makeBatches(draft.input).length:0)} 批。优先本地拆题，复杂排版可选 AI。已完成批次自动跳过。</p>
-            <button className="tb-cta" disabled={!remaining} onClick={()=>void run(()=>process(false))}>本地拆题</button>
+            <button className="tb-cta" disabled={!remaining} onClick={()=>void run(()=>process(false,marked.length?marked:undefined))}>{marked.length?"本地拆选中批次":"本地拆题"}</button>
             <hr/><NoteServicePicker route={route} label="整理服务" disabled={busy}/>
             <p>AI 只处理原文文字，请先核对发送范围。实际费用由所选服务计算。</p>
-            <button className="qb-ai" disabled={!remaining||!!route.issue} onClick={()=>void run(()=>process(true))}><Sparkles/>预览 AI 整理</button>
+            <button className="qb-ai" disabled={!remaining||!!route.issue} onClick={()=>void run(()=>process(true,marked.length?marked:undefined))}><Sparkles/>{marked.length?"预览 AI 整理选中批次":"预览 AI 整理"}</button>
           </div>
         </div>
       </div>:<>
@@ -406,6 +456,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             if(!only&&!flagged.includes(at))select(flagged[0]);
             filter(!only);
           }}>只看待核对 · {flagged.length}</button>
+          {clean.length>0&&!only&&<button onClick={()=>void run(markClean)}>批量核对无提示题 · {clean.length}</button>}
           {answers.trim()&&<button disabled={!qs.length} onClick={pair} title={"仅匹配"+displayVolume(volume)}>按题号匹配</button>}
           <small>共 {scoped.length} 题，{scoped.filter(i=>!!qs[i].answer.trim()).length} 题有答案。可保留无答案题自评。</small>
         </div>
@@ -442,10 +493,12 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
               }}><Trash2/></button>
             </div>
             {q.source&&<div className="qb-line">出处 {references(q).map((r,i)=><PagePreview key={i} source={r} books={books}/>)}</div>}
-            {(issues[at].length>0||reviewed.has(q.id))&&<div className="qb-line">
-              <b>{issues[at].join(" · ")||"本题已核对"}</b><span className="qb-grow"/>
+            <div className="qb-line">
+              <b>{issues[at].join(" · ")||(reviewed.has(q.id)?"本题已核对":"未发现异常提示")}</b><span className="qb-grow"/>
               <button disabled={!q.question.trim()&&!q.picture} onClick={mark}>{reviewed.has(q.id)?"撤销核对":"标为已核对"}</button>
-            </div>}
+            </div>
+            {numbering.has(q.id)&&<NumberingPanel draft={draft} id={q.id} options={numbering.get(q.id)!} run={run}
+              apply={(delta,index,msg)=>{change(delta);review(index,volumeOf(delta.bank.questions[index]));say(msg)}}/>}
             {pending.length>0&&<details><summary>{refs?.length?"查看全部批次":"对照试题原文"}</summary>{pending.map((b,i)=><details key={i} open={!refs?.length&&volumeOf(b)===volumeOf(q)}>
               <summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批</summary><pre>{b.raw}</pre>
             </details>)}</details>}
