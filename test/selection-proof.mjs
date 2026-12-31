@@ -42,6 +42,17 @@ async function paper(p){
 }
 const normalize=s=>s.replace(/\s/g,"");
 const result={expected,checks:[]};
+// Keep the test oracle independent of the reference saved by the application.
+const target={x:.04,y:.018,w:.82,h:.608};
+const neighbor={x:.53,y:.04,w:.32,h:.18};
+function checkArea(actual,expected,label){
+  assert.ok(actual,label+" 缺少选区");
+  for(const key of ["x","y","w","h"]){
+    // Allow rounding of both pointer events and the CSS box on the test page.
+    assert.ok(Math.abs(actual[key]-expected[key])<.005,
+      label+" 的 "+key+" 不符，实际 "+actual[key]+"，预期 "+expected[key]);
+  }
+}
 try{
   await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),fixture(),async(start,read,dir)=>{
     let p;
@@ -60,15 +71,32 @@ try{
     await writeFile(join(dir,"408 体验样书.pdf"),pdf);
     await writeFile(join(out,"自编扫描页.pdf"),pdf);
     await click("导入资料");
-    const crop=async()=>{
+    const crop=async({x,y,w,h}=target)=>{
       await p.locator(".tb-page canvas[aria-label='PDF 第 1 页']").waitFor();
       await click("框选摘录");
       const layer=p.locator(".tb-select");
       await layer.evaluate(el=>el.scrollIntoView({block:"start"}));
       const box=await layer.boundingBox();
-      await p.mouse.move(box.x+.04*box.width,box.y+.018*box.height);
-      await p.mouse.down();await p.mouse.move(box.x+.86*box.width,box.y+.626*box.height,{steps:6});await p.mouse.up();
+      await p.mouse.move(box.x+x*box.width,box.y+y*box.height);
+      await p.mouse.down();await p.mouse.move(box.x+(x+w)*box.width,box.y+(y+h)*box.height,{steps:6});await p.mouse.up();
       await p.getByAltText("框选原图",{exact:true}).waitFor();
+    };
+    const returnToSource=async(entry,area)=>{
+      const refs=entry.document.bookRefs;
+      assert.equal(refs?.length,1);
+      assert.equal(refs[0].page,1);
+      checkArea(refs[0].area,area,"保存的原文引用");
+      await p.getByRole("button",{name:/回到资料原文/}).first().click();
+      const canvas=p.locator(".tb-page canvas[aria-label='PDF 第 1 页']");
+      await canvas.waitFor();
+      const region=p.locator(".tb-page .tb-region");
+      await region.waitFor();
+      const actual=await region.evaluate(el=>{
+        const r=el.getBoundingClientRect(),page=el.parentElement.querySelector("canvas").getBoundingClientRect();
+        return {x:(r.x-page.x)/page.width,y:(r.y-page.y)/page.height,w:r.width/page.width,h:r.height/page.height};
+      });
+      checkArea(actual,area,"回跳高亮");
+      (result.regions??=[]).push({expected:area,saved:refs[0].area,actual});
     };
     await crop();
     const original=await p.getByAltText("框选原图",{exact:true}).getAttribute("src");
@@ -129,13 +157,26 @@ try{
         await click("创建笔记草稿");await click("保存笔记");
         const note=d=>d.notes.find(n=>n.document?.title===title);
         await saved(d=>!!note(d));
+        // A second crop of the same page catches an implementation that always
+        // restores the most recent area instead of the selected note's source.
+        await returnToSource(note(read()),target);
+        await crop(neighbor);
+        const otherTitle="虚构示例 · 同页右上角";
+        await p.getByLabel("摘录标题").fill(otherTitle);
+        await click("创建笔记草稿");await click("保存笔记");
+        const other=d=>d.notes.find(n=>n.document?.title===otherTitle);
+        await saved(d=>!!other(d));
         await enter();await click("知识笔记");await p.locator(".kn-list b").filter({hasText:title}).first().click();
+        assert.equal(other(read()).document.bookRefs[0].id,note(read()).document.bookRefs[0].id);
         assert.ok(note(read()).text.includes(question)&&note(read()).text.includes(more));
         assert.ok(Object.values(note(read()).document.assets).includes(original));
         await shot("04 重开笔记");
-        await p.getByRole("button",{name:/回到资料原文/}).first().click();
-        await p.locator(".tb-region").waitFor();
-        result.checks.push("合并选中行、保留完整原图、重开笔记、回到原文");
+        await returnToSource(note(read()),target);
+        await shot("05 重开回双栏");
+        await click("知识笔记");await p.locator(".kn-list b").filter({hasText:otherTitle}).first().click();
+        await returnToSource(other(read()),neighbor);
+        await shot("06 同页右上角");
+        result.checks.push("合并选中行、保留完整原图、重开后同页两处摘录分别核对引用和高亮坐标");
       }else{
       await excerpt.fill("之前的摘录");
       await review();
@@ -196,7 +237,7 @@ try{
       await click("合为一题加入题库草稿");
       await saved(d=>d.bankDraft?.bank.questions[0]?.question===corrected);
       const q=read().bankDraft.bank.questions[0];
-      assert.equal(q.picture,original);assert.ok(q.source.area);
+      assert.equal(q.picture,original);checkArea(q.source.area,target,"题库草稿");
       await crop();await review();await click("取消全选");await click("选取第 1 行");
       await fields.first().fill(corrected);
       await click("写入摘录");
@@ -211,8 +252,7 @@ try{
       await p.getByLabel("题库名称").waitFor();
       assert.equal(read().bankDraft.bank.questions[0].question,corrected);
       await click("知识笔记");await p.locator(".kn-list b").filter({hasText:title}).first().click();
-      await p.getByRole("button",{name:/回到资料原文/}).first().click();
-      await p.locator(".tb-region").waitFor();
+      await returnToSource(note(read()),target);
       await shot("03 重开回原图");
       await click("识别本页");await p.getByRole("button",{name:"重新识别",exact:true}).waitFor({timeout:20000});
       result.checks.push("题库和笔记保存校正结果与完整选区图片、重开回原页、整页 OCR");
@@ -229,4 +269,5 @@ try{
   console.log("测试输出/"+heading+"/"+out.split(/[\\/]/).at(-1));
   await writeFile(join(out,"实测.json"),JSON.stringify(result,null,2));
 }
+console.log("selection-proof-ok "+JSON.stringify({columns,path:heading+"/"+out.split(/[\\/]/).at(-1),regions:result.regions.length}));
 function btnDisabled(scope,name){return scope.getByRole("button",{name,exact:true}).isDisabled()}

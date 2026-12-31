@@ -10,6 +10,7 @@
     "test:resume": "node --experimental-strip-types test/demo-resume.mjs",
     "test:open": "node --experimental-strip-types test/note-open.mjs",
     "test:desktop": "node --experimental-strip-types test/verify.mjs --desktop --reuse --native-only",
+    "test:selection": "node --experimental-strip-types test/verify.mjs --selection-only",
     "verify": "node --experimental-strip-types test/verify.mjs --desktop",
     "verify:live": "node --experimental-strip-types test/verify.mjs --desktop --live",
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",

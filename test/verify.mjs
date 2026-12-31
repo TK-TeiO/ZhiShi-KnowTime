@@ -20,10 +20,12 @@ import {checkLessonRequests} from "./lesson-requests.mjs";
 import {encodeNote,decodeNote} from "../src/noteFormat.ts";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
-const flags=new Set(process.argv.slice(2)), live=flags.has("--live"), native=flags.has("--desktop");
-for(const arg of flags)assert.ok(["--desktop","--live","--reuse","--native-only"].includes(arg),"未知测试选项");
+const flags=new Set(process.argv.slice(2)), live=flags.has("--live"), selectionOnly=flags.has("--selection-only");
+const native=flags.has("--desktop")||selectionOnly;
+for(const arg of flags)assert.ok(["--desktop","--live","--reuse","--native-only","--selection-only"].includes(arg),"未知测试选项");
+if(selectionOnly&&flags.size!==1)throw Error("教材校对专项需单独运行");
 if(live&&!native)throw Error("真实联调要求桌面副本");
-const reuse=flags.has("--reuse");
+const reuse=flags.has("--reuse")||selectionOnly;
 const onlyNative=flags.has("--native-only");
 if(onlyNative&&(!native||!reuse))throw Error("单测桌面界面需复用已有候选程序");
 const version=JSON.parse(await readFile("package.json","utf8")).version;
@@ -32,7 +34,7 @@ const out=resolve("测试输出");
 await mkdir(out,{recursive:true});
 const buildTemp=resolve(".tools/verify-temp");
 await mkdir(buildTemp,{recursive:true});
-const reportName=live?"真实问答":onlyNative?"桌面快测":reuse?"界面快测":native?"桌面验收":"前端回归";
+const reportName=selectionOnly?"教材校对专项":live?"真实问答":onlyNative?"桌面快测":reuse?"界面快测":native?"桌面验收":"前端回归";
 const rows=[],shots=[];
 let platform="",hash="",stepName="",active;
 const html=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
@@ -60,7 +62,7 @@ async function report(ok){
     '<h1>知时 '+html(version)+' · '+reportName+'　'+(ok?'<b>通过</b>':'<em>未通过</em>')+'</h1>'+
     '<p>'+started.toLocaleString("zh-CN")+' · 用时 '+((Date.now()-started)/1000).toFixed(1)+' 秒 · 仅虚构资料</p>'+
     '<p>'+(reuse?"复用已有构建，未重跑编译、业务和 Rust 测试。":"")+
-    (live?"本次含单独的 Codex 真实问答检查。":"本次使用本机模拟问答，未调用真实模型。")+
+    (selectionOnly?"仅运行 Windows 本机 OCR 校对场景，不调用问答服务。":live?"本次含单独的 Codex 真实问答检查。":"本次使用本机模拟问答，未调用真实模型。")+
     (native?"桌面测试只操作临时副本。":"本次未运行 Windows 程序。")+'</p>'+
     rows.map(r=>'<section>'+(r.pass?'<b>通过</b>':'<em>未通过</em>')+'<div>'+html(r.name)+'<br><small>'+html(r.detail)+'</small></div>'+r.seconds+' 秒</section>').join("")+
     (hash?'<p>测试程序 SHA-256<br><code>'+hash+'</code></p>':'')+
@@ -274,9 +276,24 @@ async function web(){
     });
   }finally{await browser?.close();await server?.close();mock.close()}
 }
+async function selectionChecks(){
+  for(const columns of [false,true]){
+    const title=columns?"双栏摘录重开，同页两处高亮分别回到原选区":"单栏公式校正、撤销、写入题库和笔记、原文定位";
+    await step(title,async()=>{
+      const log=await node("--experimental-strip-types","test/selection-proof.mjs",exe,...(columns?["--columns"]:[]));
+      const line=log.split(/\r?\n/).find(s=>s.startsWith("selection-proof-ok "));
+      assert.ok(line,"缺少校对完成记录");
+      const proof=JSON.parse(line.slice("selection-proof-ok ".length));
+      assert.equal(proof.columns,columns);
+      assert.equal(proof.regions,columns?3:1);
+      return "已核对 "+proof.regions+" 次原文位置 · 测试输出/"+proof.path+"/实测.json";
+    });
+  }
+}
 async function windows(){
   platform="Windows 程序";
   hash=createHash("sha256").update(await readFile(exe)).digest("hex");
+  if(selectionOnly)return selectionChecks();
   const mock=await modelServer();
   const offlineCatalog={models:[
     {slug:"example-math",visibility:"list",default_reasoning_level:"medium",
@@ -294,12 +311,13 @@ async function windows(){
   if(!live)await step("查笔记、同页补选、节选和原文核对",()=>checkLibrary(exe));
   if(!live)await step("关联检索、随堂测验、函数与排序、伙伴再练",()=>checkLearning(exe));
   if(!live)await step("模拟模型出题、题卡保存和笔记检测发送范围",()=>checkLessonRequests(exe));
+  if(!live&&!onlyNative)await selectionChecks();
   if(live)await desktop(exe,fixture(),(start,read)=>run(start,read,null,true));
 }
 let ok=false;
 try{
   if(!reuse)await build();
-  if(!onlyNative)await web();
+  if(!onlyNative&&!selectionOnly)await web();
   if(native){
     if(!reuse)await rust();
     await windows();
