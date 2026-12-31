@@ -24,6 +24,7 @@ const approved = new Set([
   "planRanking.test.mjs",
   "test/study-online.mjs",
   "test/review-switch.mjs",
+  "test/bank-trend.mjs",
   "index.html",
   "model.test.mjs",
   "demoProgress.test.mjs",

@@ -254,7 +254,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       {!!history.length&&<details><summary>模拟记录 · {history.length} 场　最近一次独立完成 {history[0].independent} / {history[0].total} 题{scoreLabel(history[0])}</summary>
         {history.map(r=><p key={r.id}>{r.title}　{r.day}　用时 {Math.floor(r.seconds/60)} 分 {r.seconds%60} 秒 · 共 {r.total} 题 · 独立 {r.independent} · 借助提示 {r.helped} · 重练 {r.retry} · 未答 {r.blank}{scoreLabel(r)}</p>)}
       </details>}
-      <BankReview rows={scoped} today={today} play={play} topic={topic} focus={name=>{setTopic(name);pick("全部");find("");more(30)}}/>
+      <BankReview key={JSON.stringify([bookId,id,volume])} rows={scoped} today={today} play={play} topic={topic} focus={name=>{setTopic(name);pick("全部");find("");more(30)}}/>
       <details><summary>考点进度 · {groups.length} 组</summary>
         <p>按本计划最近一次自评汇总，进度条表示独立完成题数占本组总题数的比例。点击考点筛题。</p>
         <div className="qb-topics">{groups.map(g=><button key={g.topic} aria-pressed={topic===g.topic} onClick={()=>{

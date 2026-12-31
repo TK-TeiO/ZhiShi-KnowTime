@@ -15,7 +15,16 @@
 .qb-chart{display:flex;gap:5px;align-items:end;overflow-x:auto;margin:18px 0}
 .qb-chart>div{flex:1;display:grid;justify-items:center;min-width:40px}
 .qb-chart>div>div{border-radius:5px 5px 0 0;background:var(--edge);display:flex;align-items:end;width:58%;overflow:hidden}
-.qb-chart i{background:var(--green);width:100%}
+.qb-chart>div>div>span{background:#26836b;width:100%}
+.qb-trend .qb-chart>div{min-width:32px}
+.qb-trend .qb-chart>div>div{max-width:46px}
+.qb-trend .qb-chart small{font-size:12px;font-variant-numeric:tabular-nums}
+.qb-misses{margin-top:16px;border-top:1px solid var(--edge)}
+.qb-evidence{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--edge)}
+.qb-evidence small{display:block;margin-top:4px}
+.qb-evidence button{flex-shrink:0}
+.tb .qb .qb-evidence details{margin:5px 0 0;padding:0;border:none;font-size:13px}
+.qb-evidence p{white-space:pre-wrap}
 .qb-trends{max-height:320px;overflow:auto}
 .tb .qb .qb-trends>*{display:grid;grid-template-columns:1.1fr 1fr 1fr;gap:10px;width:100%;padding:10px;text-align:left;border-radius:6px;border:0;border-bottom:1px solid var(--edge)}
 .qb .qb-paper .ex-paper{max-width:100%}
