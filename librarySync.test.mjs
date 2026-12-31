@@ -65,6 +65,22 @@ test("计划书计时保留归属，伙伴目标、讲题小结和复习卡不�
   assert.doesNotMatch(rows,/私有/);
   assert.match(rows,/group1/);
 });
+test("教材问答的本机出处不外传，另一端续写后原问题仍可定位",async()=>{
+  const a=device(),b=device(),api=cloud();
+  const bookRefs=[{id:"c".repeat(64),page:7,label:"本机样例第七页",term:"",y:0}];
+  a.local.data.chat={selected:"t1",folders:[],threads:[{id:"t1",updated:1,title:"提问",messages:[
+    {role:"user",originId:"o1",text:"队首在哪里？",bookRefs},{role:"assistant",originId:"o1",text:"在前端。"}
+  ]}]};
+  await sync(a,api);await sync(b,api);
+  const t=b.local.data.chat.threads.find(t=>t.id==="t1");
+  assert.equal(t.messages[0].bookRefs,undefined);
+  t.messages.push({role:"user",originId:"o2",text:"怎么删除？"});t.updated++;
+  await sync(b,api);await sync(a,api);
+  const local=a.local.data.chat.threads.find(t=>t.id==="t1");
+  assert.equal(local.messages.length,3);
+  assert.deepEqual(local.messages[0].bookRefs,bookRefs);
+  assert.equal(local.messages[2].bookRefs,undefined);
+});
 function device(){
   return {state:{target,generation:0,base:{}},local:{
     data:{items:[{...item("base"),parent:""}],task:"base",book:"base",logs:[],notes:[],

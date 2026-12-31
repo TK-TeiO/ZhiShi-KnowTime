@@ -1,4 +1,5 @@
 import { retainDemos } from "./noteFormat.ts";
+import {uniqueBookRefs,type BookRef} from "./bookRef.ts";
 import { captured, type DemoProgress } from "./demoProgress.ts";
 import { roundOutline } from "./chatReading.ts";
 import { plainProse } from "./noteProse.ts";
@@ -184,8 +185,10 @@ export function collectPages(
     summaryIndex === undefined ? undefined : thread.messages[summaryIndex];
   if (summaryIndex !== undefined && summary?.role !== "assistant") return;
   const pages: StudyPage[] = [];
+  const references:BookRef[]=[];
   const points = new Set<string>();
   function include(question: Message | undefined, reply: Message, i: number) {
+    if(question?.bookRefs)references.push(...question.bookRefs);
     const picture = question && (pictureFor(question) ?? saved?.get(question));
     const knowledge =
       reply.knowledge ?? localKnowledge(question?.text ?? "", reply.text);
@@ -257,6 +260,7 @@ export function collectPages(
   );
   const document: StudyDocument = {
     version: 1,
+    ...(references.length?{bookRefs:uniqueBookRefs(references)}:{}),
     ...(demoProgress && {demoProgress}),
     title,
     section: "",

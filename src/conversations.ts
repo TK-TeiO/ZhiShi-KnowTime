@@ -38,6 +38,8 @@ export type Message = {
   // AI 整理时因请求长度未发送的开头消息数，只在本机记录。
   noteOmitted?: number;
   viaNotes?: boolean;
+  // Local shelf links on the user's question only. Excluded from model prompts and sync.
+  bookRefs?: import("./bookRef").BookRef[];
   evidence?: import("./knowledgeBase").Evidence;
 };
 export type Thread = {

@@ -21,7 +21,7 @@ import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
 import type {Entry} from "./model";
-type Actions=ExcerptActions&PracticeProps&BankProps&{openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
+type Actions=ExcerptActions&PracticeProps&BankProps&{openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -41,6 +41,7 @@ export default function TextbookShelf(props:Actions){
   const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
   const [queue,start]=useState<string[]>([]),[paused,pause]=useState(false);
   const installed=useMemo(()=>bankRows(props.banks),[props.banks]);
+  const readerQuestions=useMemo(()=>[...questions,...installed],[questions,installed]);
   const question=questions.find(q=>q.note.id===queue[0])??installed.find(q=>q.note.id===queue[0]);
   const practiceIndex:PracticeIndex={questions,journal,today:props.today,bookName:props.bookName,
     begin:(id,more)=>{start([id,...more]);pause(false)}};
@@ -117,8 +118,8 @@ export default function TextbookShelf(props:Actions){
       }}
       studyNote={entry=>{pause(true);props.openStudyNote(entry)}}
       visit={()=>{pause(true);props.visit(question.note.id)}}
-      hint={q=>{pause(true);props.ask(q)}}/>}
-    {reading?<Reader key={reading.id} {...props} practiceIndex={practiceIndex} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
+      hint={q=>{pause(true);props.ask(q,question.refs)}}/>}
+    {reading?<Reader key={reading.id} {...props} practiceIndex={{...practiceIndex,questions:readerQuestions}} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
       <section className="tb-shelf">
         <div className="tb-title"><div><h2>学习资料 <small>书架 {books.length} 份</small></h2>
           <p>{view==="题库"?"题库按需安装，练习和自评按计划书分别保存。":"支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。"}</p></div>

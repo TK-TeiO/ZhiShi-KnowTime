@@ -1,4 +1,5 @@
 import {customService,isCustom} from "./customServices";
+import {uniqueBookRefs,type BookRef} from "./bookRef";
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
 import { prepareLibraryQuestion } from "./libraryEvidence";
 import { imageQuestion, pageAnswer, snapshotThread, type PageViews } from "./pageAnswers";
@@ -73,6 +74,7 @@ type Profile = {
 };
 
 type Draft = {
+  bookRefs?:BookRef[];
   choice?: ModelChoice;
   skipProfile: boolean;
   externalText: boolean;
@@ -88,6 +90,7 @@ type Draft = {
   page?: { source: Message; info: string; label: string };
 };
 const empty: Draft = {
+  bookRefs: undefined,
   skipProfile: false,
   externalText: false,
   q: "",
@@ -167,6 +170,7 @@ export function useChats(
     );
     setDrafts((all) => {
       const next = { ...(all[id] ?? empty), ...change };
+      if(!next.q.trim())next.bookRefs=undefined;
       next.choice =
         next.q || next.image || next.imageRequest || next.shareUntil || next.page
           ? (next.choice ?? (choice.provider==="none" ? undefined : choice))
@@ -287,7 +291,7 @@ export function useChats(
     changeBook((b) => addChat(b, created));
     return created.id;
   }
-  function seed(q: string, shareUntil = "") {
+  function seed(q: string, shareUntil = "", refs:BookRef[] = []) {
     const id =
       current.messages.length ||
       current.archived ||
@@ -297,7 +301,7 @@ export function useChats(
       draft.shareUntil
         ? start()
         : current.id;
-    edit({ ...empty, q, shareUntil, externalText: true }, id);
+    edit({ ...empty, q, shareUntil, externalText: true,bookRefs:uniqueBookRefs(refs) }, id);
   }
   function remove(id: string) {
     if (active.current.has(id)) return;
@@ -421,6 +425,7 @@ export function useChats(
     const question: Message = {
       originId,
       role: "user",
+      ...(outgoing.bookRefs?.length?{bookRefs:outgoing.bookRefs}:{}),
       ...(evidence ? { viaNotes: true } : {}),
       text: outgoing.q.trim() + (plan.pageNote ?? ""),
       at: Date.now(),

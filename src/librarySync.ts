@@ -285,6 +285,15 @@ function materialize(local:Local, chosen:Library["rows"], blocked:Set<string>, r
     const old=prev.get(t.id);
     const incoming=safeThread(t);
     if(old&&canonical(safeThread(old))===canonical(incoming))return old;
+    // A remote follow-up or title edit must not orphan unchanged local citations.
+    // No shelf metadata is accepted from the incoming thread.
+    if(old&&!restoring){
+      incoming.messages.forEach((m,i)=>{
+        const prior=old.messages[i];
+        if(m.role==="user"&&prior?.role==="user"&&m.originId&&prior.originId===m.originId&&prior.text===m.text&&prior.bookRefs)
+          m.bookRefs=prior.bookRefs;
+      });
+    }
     return incoming.provider?incoming:{...incoming,...choice(old)};
   });
   if(!restoring)threads.push(...d.chat.threads.filter(t=>

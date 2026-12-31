@@ -1593,6 +1593,7 @@ function App({ initial }: { initial: Data }) {
           )}
           {page === 1 && !webMode && (
             <ChatSpace
+              openBook={ref=>go(booksPage,()=>{hideBookPanel(false);setBookJump({...ref})})}
               showTags={openTags}
               syncCommand={github.command}
               chats={chats}
@@ -1812,7 +1813,7 @@ function App({ initial }: { initial: Data }) {
                   throw Error("尚未保存到磁盘，请在主窗口重试。");
                 return true;
               }}
-              ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
+              ask={(q,refs)=>go(1,()=>{basket.show(false);chats.seed(q,"",refs)})}
               notes={d.notes}
               backup={async()=>{
                 await readyForMigration();

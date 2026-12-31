@@ -108,6 +108,7 @@ const growth=fields({
     summary:str,variant:text,variantKey:text,passage:optional(locator),retry:flag})),
 });
 const message=fields({
+  bookRefs:optional(list(v=>{const ref=readBookRef(v);check(ref);return ref;})),
   role:str,text:str,at:optional(count),imageAttached:flag,originId:text,viaNotes:flag,
   action:optional(oneOf("plan","note")),noteOmitted:optional(count),
   knowledge:optional(fields({tags:strings,points:strings,source:oneOf("ai","local","manual")})),

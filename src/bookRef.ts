@@ -24,6 +24,14 @@ export function sources(doc?:StudyDocument){
 export function sourceKey(ref:BookRef){
   return JSON.stringify([ref.id,ref.page,ref.area??ref.term]);
 }
+export function uniqueBookRefs(input:BookRef[]){
+  const refs=new Map<string,BookRef>();
+  for(const raw of input){
+    const ref=readBookRef(raw);
+    if(ref&&!refs.has(sourceKey(ref)))refs.set(sourceKey(ref),ref);
+  }
+  return refs.size?[...refs.values()]:undefined;
+}
 export function bookLinks(notes:Entry[],id:string){
   const result=new Map<number,{entry:Entry;ref:BookRef}[]>();
   for(const entry of notes){

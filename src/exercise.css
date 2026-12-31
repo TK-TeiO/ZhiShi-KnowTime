@@ -54,6 +54,8 @@
 .tb .ex-related button {width:100%;justify-content:space-between;text-align:left;font-size:14px;overflow-wrap:anywhere}
 .tb .ex-related small {display:block;margin:0 8px}
 .tb .ex-related b {font-weight:600;color:var(--green)}
+.tb .ex-related>button {display:grid;gap:5px;justify-content:start}
+.tb .ex-related>button span {line-height:1.55;font-size:13px}
 .tb .ex-resume {display:flex;align-items:center;gap:8px;background:var(--mint);padding:6px 18px;color:var(--green)}
 .tb .ex-resume span {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tb .ex-resume button {background:var(--surface);font-size:13px}

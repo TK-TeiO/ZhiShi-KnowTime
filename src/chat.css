@@ -1,3 +1,7 @@
+.chat .chat-sources {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:6px 0;color:var(--green)}
+.chat .chat-turn .chat-sources {justify-content:flex-end}
+.chat .chat-sources button {border:1px solid var(--edge);background:var(--surface);color:var(--green);border-radius:8px;padding:5px 10px;font-size:13px;max-width:100%;overflow-wrap:anywhere}
+.chat .chat-sources button:hover {background:var(--mint)}
 /* 问答区使用独立滚动区域，长历史不挤走输入框。 */
 main.chat-main {
   padding: 0;

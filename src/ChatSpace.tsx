@@ -175,6 +175,7 @@ function CopyMessage({ text }: { text: string }) {
 }
 type Props = {
   chats: Chats;
+  openBook:(ref:import("./bookRef").BookRef)=>void;
   showTags: (tag?:string) => void;
   syncCommand: (action: "run"|"status")=>Promise<string>;
   hidden: boolean;
@@ -196,7 +197,7 @@ type Props = {
   review: () => void;
 };
 export function ChatSpace({
-  chats, syncCommand,
+  chats, syncCommand, openBook,
   showTags,
   hidden,
   today,
@@ -481,6 +482,8 @@ export function ChatSpace({
   }
 
   // 计时器每半秒刷新，输入和刷新都不需要重绘整段历史。
+  const openSource=useRef(openBook);
+  openSource.current=openBook;
   const actions = useRef({ saveNote, excerpt, importPlan, fork: chats.fork });
   useLayoutEffect(() => {
     actions.current = { saveNote, excerpt, importPlan, fork: chats.fork };
@@ -566,6 +569,9 @@ export function ChatSpace({
                 )}
                 </DemoLesson.Provider>
               </div>
+              {mine&&!!m.bookRefs?.length&&<div className="chat-sources" data-search-ignore>
+                {m.bookRefs.map((r,j)=><button key={j} onClick={()=>openSource.current(r)}>回到原页 · {r.label||"第 "+r.page+" 页"}{r.area&&" · 框选 "+(j+1)}</button>)}
+              </div>}
               {!mine && m.knowledge && (
                 <AnswerTags
                   showTags={showTags}
@@ -883,6 +889,10 @@ export function ChatSpace({
                   </button>
                 </div>
               )}
+              {!!draft.bookRefs?.length&&<div className="chat-sources">
+                <small>本机出处 · {draft.bookRefs.length} 处，存为笔记时保留</small>
+                <button disabled={waiting} onClick={()=>edit({bookRefs:undefined})}>移除出处</button>
+              </div>}
               {share && (
                 <div className="miniChart" aria-label="已选七日专注统计">
                   {values.map((ms, i) => (
