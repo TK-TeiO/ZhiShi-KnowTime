@@ -15,7 +15,9 @@ export type Bank={
   previous?:Bank;
 };
 // Row -1 refers to the whole batch when no single source question can be identified.
-export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string;links?:{id:string;row:number}[];ai?:true};
+// New imports only. Row zero is a separate unnumbered fragment when edge is set.
+export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string;links?:{id:string;row:number}[];ai?:true;
+  edge?:"open"|"skip"|"question"|"answer"};
 export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[];reviewed?:string[]};
 export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
 export const limit=16*1024*1024;
@@ -112,12 +114,13 @@ export function savedDraft(value:unknown):BankDraft{
     volume:v.volume===undefined?undefined:field(v.volume,60),
     input:v.input===undefined?undefined:field(v.input,120000),
     origin:v.origin===undefined?undefined:field(v.origin,128),
-    pending:v.pending.map(item=>{
+    pending:v.pending.map((item):Batch=>{
       const b=object(item);
       const links=b.done===true&&Array.isArray(b.links)?b.links.filter(l=>l&&ids.has(l.id)&&Number.isInteger(l.row)&&l.row>=-1&&l.row<1000)
         .map(l=>({id:l.id as string,row:l.row as number})):undefined;
       return {raw:field(b.raw,120000),ref:source(b.ref),done:b.done===true?true:undefined,
         links,ai:b.ai===true?true:undefined,
+        edge:b.edge==="open"||b.edge==="skip"||b.edge==="question"||b.edge==="answer"?b.edge:undefined,
         volume:b.volume===undefined?undefined:field(b.volume,60)};
     })};
 }

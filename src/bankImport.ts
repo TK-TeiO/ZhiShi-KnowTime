@@ -21,10 +21,35 @@ export function makeBatches(raw:string,ref?:Batch["ref"]):Batch[]{
   }
   return result;
 }
+function consecutive(a:Batch|undefined,b:Batch){
+  if(!a||(a.volume?.trim()||"")!==(b.volume?.trim()||""))return false;
+  if(!a.ref||!b.ref)return !a.ref&&!b.ref;
+  return a.ref.id===b.ref.id&&b.ref.page===a.ref.page+1;
+}
+export function hasLead(a:Batch|undefined,b:Batch){
+  return consecutive(a,b)&&numbered(b.raw)[0]?.offset!==0;
+}
+// Mark once at intake. Never reinterpret row numbers in a saved draft.
+export function queueBatches(pending:Batch[],rows:Batch[],volume:string){
+  const all=pending.slice();
+  for(const row of rows){
+    const b:Batch={...row,volume:volume||undefined};
+    if(hasLead(all.at(-1),b))b.edge="open";
+    all.push(b);
+  }
+  return all;
+}
+export function bodyText(b:Batch){
+  return b.edge?b.raw.slice(numbered(b.raw)[0]?.offset??b.raw.length):b.raw;
+}
 export function localQuestions(batch:Batch):Problem[]{
   const rows=numbered(batch.raw);
   if(!rows.length)rows.push({num:"",body:batch.raw,offset:0});
-  else if(rows[0].offset)rows[0].body=batch.raw.slice(0,rows[0].offset).trim()+"\n"+rows[0].body;
+  else if(rows[0].offset){
+    const lead=batch.raw.slice(0,rows[0].offset).trim();
+    if(batch.edge)rows.unshift({num:"",body:lead,offset:0});
+    else rows[0].body=lead+"\n"+rows[0].body;
+  }
   return rows.map(row=>{
     const m=/^(?:[ \t]*(?:【(?:参考)?答案】|(?:参考)?答案\s*[:：]))[ \t]*/m.exec(row.body);
     return {...blankProblem(),volume:batch.volume,number:row.num,question:(m?row.body.slice(0,m.index):row.body).trim(),
@@ -93,22 +118,38 @@ function sourceIndex(rows:Problem[],q:Pick<Problem,"question"|"number">){
   return candidates.length===1?candidates[0].i:-1;
 }
 export function linkedBatch(b:Batch,items:Problem[],ai:boolean):Batch{
-  const rows=ai?localQuestions(b):items;
-  return {...b,done:true,ai:ai||undefined,links:items.map((q,i)=>({id:q.id,row:ai?sourceIndex(rows,q):i}))};
+  const rows=ai?localQuestions(b).slice(b.edge?1:0):items;
+  return {...b,done:true,ai:ai||undefined,links:items.map((q,i)=>{
+    const row=ai?sourceIndex(rows,q):i;
+    return {id:q.id,row:b.edge&&row>=0?row+1:row};
+  })};
 }
 export function relink(batches:Batch[],oldIds:string[],newIds:string[]){
   return batches.map(b=>{
     if(!b.links?.some(l=>oldIds.includes(l.id)))return b;
     const rows=new Set(b.links.filter(l=>oldIds.includes(l.id)).map(l=>l.row));
-    return {...b,links:[...b.links.filter(l=>!oldIds.includes(l.id)),...newIds.flatMap(id=>[...rows].map(row=>({id,row})))]};
+    return {...b,edge:b.edge&&rows.has(0)?"open":b.edge,
+      links:[...b.links.filter(l=>!oldIds.includes(l.id)),...newIds.flatMap(id=>[...rows].map(row=>({id,row})))]};
   });
 }
 export type Original={batch:number;row:number;item?:Problem;raw:string};
+export type Edge={batch:number;item:Problem;previous?:string;joined?:string};
 export function sourceMap(pending:Batch[]){
   const byId=new Map<string,Original[]>(),missing:Original[]=[];
+  const edges:Edge[]=[],last:(string|undefined)[]=[];
   pending.forEach((b,batch)=>{
     if(!b.done||!b.links)return;
     const rows=localQuestions(b),seen=new Set<number>();
+    const idsAt=(row:number)=>b.links!.filter(l=>l.row===row).map(l=>l.id);
+    const tail=idsAt(rows.length-1);
+    if(tail.length===1)last[batch]=tail[0];
+    if(b.edge&&rows[0]&&!rows[0].number){
+      const owners=idsAt(0);
+      const previous=consecutive(pending[batch-1],b)?last[batch-1]:undefined;
+      if(!owners.length)edges.push({batch,item:rows[0],previous});
+      else if(owners.length===1&&(b.edge==="question"||b.edge==="answer"))
+        edges.push({batch,item:rows[0],joined:owners[0]});
+    }
     const original=(row:number):Original=>({batch,row,item:rows[row],raw:b.raw});
     for(const {id,row} of b.links){
       seen.add(row);
@@ -117,7 +158,7 @@ export function sourceMap(pending:Batch[]){
     }
     if(b.ai)rows.forEach((r,i)=>{if(!seen.has(i)&&r.number)missing.push(original(i))});
   });
-  return {byId,missing};
+  return {byId,missing,edges};
 }
 export function parseReply(reply:string,batch:Batch):Problem[]{
   let list:unknown;

@@ -112,7 +112,9 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     const remaining=bankDraft.pending.some(b=>!b.done)||bankDraft.input?.trim();
     if(remaining)throw Error("还有未处理的原文，请先拆题或移除待处理内容。");
     const previous=banks.find(b=>b.id===next.id);
-    const gaps=sourceMap(bankDraft.pending).missing;
+    const {missing:gaps,edges}=sourceMap(bankDraft.pending);
+    if(edges.some(e=>!e.joined&&bankDraft.pending[e.batch].edge!=="skip"))
+      throw Error("还有页首文字待核对。请到「校对题目」选择接续、独立成题或略过。");
     if(gaps.length&&!await ask({title:"还有 "+gaps.length+" 处原题号未对上",subject:next.title,
       message:"可能漏了题，也可能是误识别的编号或手动删去的题。返回校对题目可逐条补入。继续入库会清除未保留的原文。",action:"略过并继续入库"}))return;
     if(bankDraft.answers.trim()&&!await ask({title:"已核对单独的答案表？",subject:"已填答案 "+countAnswers(next)+" / "+next.questions.length+" 题",

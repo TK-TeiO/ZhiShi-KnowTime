@@ -1,3 +1,15 @@
+.qb .qb-panel .qb-lead {background:var(--soft);padding:6px 12px 12px;border-radius:10px}
+.tb .qb .qb-panel .qb-lead label {display:flex;align-items:center;gap:8px;cursor:pointer}
+.tb .qb .qb-lead input[type=checkbox] {width:auto}
+.qb .qb-edges {padding:14px 18px;border-radius:12px;background:var(--mint);margin:12px 0}
+.qb .qb-edges b {color:var(--green)}
+.qb .qb-edge-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:12px}
+.qb .qb-edge-pair>div {background:var(--surface);padding:4px 16px;border-radius:10px;min-width:0}
+.qb .qb-edge-pair pre {max-height:20vh;margin:8px 0 14px}
+.qb .qb-page {width:min(920px,92vw);max-height:90vh;border:0;border-radius:14px;padding:0;background:var(--surface);color:inherit}
+.qb .qb-page::backdrop {background:#10272288}
+.qb .qb-page header {position:sticky;top:0;background:var(--surface);padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.qb .qb-page canvas {width:100%;height:auto}
 .qb .qb-release-note { display:grid; gap:6px; margin:0 0 14px }
 .tb .qb .qb-volume-source {
   display:flex; align-items:center; flex-wrap:wrap; gap:12px 16px;
