@@ -1,11 +1,11 @@
 {
   "name": "zhishi-desktop",
   "private": true,
-  "version": "0.83.0",
+  "version": "0.84.0",
   "type": "module",
   "scripts": {
     "test": "node --experimental-strip-types test/verify.mjs",
-    "test:unit": "node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs demoProgress.test.mjs nativeDemoState.test.mjs programReplay.test.mjs knowledgeRetrieval.test.mjs librarySelection.test.mjs libraryEvidence.test.mjs growthPractice.test.mjs libraryBackup.test.mjs sharedTemplates.test.mjs community/catalog.test.mjs",
+    "test:unit": "node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs demoProgress.test.mjs nativeDemoState.test.mjs programReplay.test.mjs knowledgeRetrieval.test.mjs librarySelection.test.mjs libraryEvidence.test.mjs growthPractice.test.mjs libraryBackup.test.mjs sharedTemplates.test.mjs community/catalog.test.mjs activityTime.test.mjs planRanking.test.mjs",
     "test:resources": "node --experimental-strip-types test/resources.mjs",
     "test:resume": "node --experimental-strip-types test/demo-resume.mjs",
     "test:open": "node --experimental-strip-types test/note-open.mjs",

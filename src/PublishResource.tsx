@@ -127,7 +127,7 @@ function PublishForm({pack,active,work,say}:{pack:Package;active:boolean;work:(f
       <label>授权说明<input maxLength={200} value={license} onChange={e=>rights(e.target.value)}/></label>
       <button className="tb-cta" disabled={!confirmed||title.length>120} onClick={()=>void work(draft)}>生成投稿单</button>
       <details open={submitted}><summary>如何提交审核</summary>
-        <p>在浏览器登录 GitHub，打开下方投稿目录，只添加刚生成的 JSON 并发起 Pull Request。若提示权限不足，请先 Fork 后向主仓库提交。目录随主仓库发布后开放，审核前文件直链已可分享。</p>
+        <p>在浏览器登录 GitHub，打开下方投稿目录，只添加刚生成的 JSON 并发起 Pull Request。若提示权限不足，请先 Fork 后向主仓库提交。审核前文件直链已可分享。</p>
         <input aria-label="GitHub 投稿入口" readOnly value={submitPage} onFocus={e=>e.target.select()}/>
       </details>
     </div>

@@ -4724,7 +4724,7 @@ dependencies = [
 
 [[package]]
 name = "zhishi"
-version = "0.83.0"
+version = "0.84.0"
 dependencies = [
  "base64 0.22.1",
  "bzip2 0.4.4",

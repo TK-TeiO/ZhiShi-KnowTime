@@ -106,7 +106,7 @@ export function ResourceHub({d,patch,preview,active,locked}:Props){
             <button disabled={!direct.trim()} onClick={()=>get()}><Download/>从链接预览</button>
           </div>
           <div className="rs-box">
-            <div className="rs-line"><h3>{directory?directory.source===official?"知时目录":"外部目录":"资料目录"}</h3>
+            <div className="rs-line"><h3>{directory?directory.source===official?"知时精选":"外部目录":"资料目录"}</h3>
               <small>{directory?directory.items.length+" 份 · "+directory.time:"按需联网，下载的资料需确认后才会入库"}</small>
               <button className="tb-cta" onClick={()=>load()}><RefreshCw/>刷新目录</button>
             </div>
@@ -125,13 +125,13 @@ export function ResourceHub({d,patch,preview,active,locked}:Props){
           {draft&&<><div className="rs-line"><h3>待审投稿</h3><button onClick={()=>review(undefined)}>关闭投稿单</button></div><div className="rs-grid">{card(draft)}</div></>}
           {directory?.items.length?<><div className="rs-line">
             <button aria-pressed={filter==="all"} onClick={()=>pick("all")}>全部</button>
-            {kinds.map(k=><button key={k} aria-pressed={filter===k} onClick={()=>pick(k)}>{names[k]}</button>)}
+            {kinds.map(k=><button key={k} aria-pressed={filter===k} onClick={()=>pick(k)}>{directory.source===official&&k==="plan"?"精选计划书":names[k]}</button>)}
             <input type="search" aria-label="搜索共享资料" placeholder="搜索标题、作者或简介" value={query} onChange={e=>find(e.target.value)}/>
           </div><div className="rs-grid">{entries.slice(0,count).map(card)}</div>
           {!entries.length&&<p>没有符合条件的资料。</p>}
           {count<entries.length&&<button onClick={()=>more(count+24)}>再看 24 份</button>}</>:!draft&&
             <div className="rs-empty"><BookOpen/><h3>{directory?"这份目录还没有收录资料":"先从一份分享开始"}</h3>
-            <p>可打开朋友分享的文件或粘贴直链。公开目录需维护者发布后才能在线获取。</p></div>}
+            <p>点「刷新目录」查看精选计划书、题库与笔记，也可直接打开朋友分享的文件或粘贴直链。</p></div>}
         </>}
       </fieldset>
     </>}
