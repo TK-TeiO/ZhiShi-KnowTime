@@ -14,8 +14,9 @@ export type Bank={
   // Local undo only. Never include this snapshot in a draft or published file.
   previous?:Bank;
 };
-export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string};
-export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[]};
+// Row -1 refers to the whole batch when no single source question can be identified.
+export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string;links?:{id:string;row:number}[];ai?:true};
+export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[];reviewed?:string[]};
 export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
 export const limit=16*1024*1024;
 export const blankProblem=():Problem=>({id:crypto.randomUUID(),number:"",topic:"",question:"",answer:"",hint:""});
@@ -103,14 +104,20 @@ export function savedDraft(value:unknown):BankDraft{
   const v=object(value);
   ensure(Array.isArray(v.pending)&&v.pending.length<=1000);
   const bank=projectBank(v.bank,true,true);
+  const ids=new Set(bank.questions.map(q=>q.id));
+  const reviewed=Array.isArray(v.reviewed)?v.reviewed.filter((x):x is string=>typeof x==="string"&&ids.has(x)):undefined;
   return {bank,answers:field(v.answers,60000),
+    reviewed:reviewed?.length?[...new Set(reviewed)]:undefined,
     corrections:savedCorrections(v.corrections,bank),
     volume:v.volume===undefined?undefined:field(v.volume,60),
     input:v.input===undefined?undefined:field(v.input,120000),
     origin:v.origin===undefined?undefined:field(v.origin,128),
     pending:v.pending.map(item=>{
       const b=object(item);
+      const links=b.done===true&&Array.isArray(b.links)?b.links.filter(l=>l&&ids.has(l.id)&&Number.isInteger(l.row)&&l.row>=-1&&l.row<1000)
+        .map(l=>({id:l.id as string,row:l.row as number})):undefined;
       return {raw:field(b.raw,120000),ref:source(b.ref),done:b.done===true?true:undefined,
+        links,ai:b.ai===true?true:undefined,
         volume:b.volume===undefined?undefined:field(b.volume,60)};
     })};
 }

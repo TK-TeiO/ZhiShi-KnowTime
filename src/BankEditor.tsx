@@ -6,7 +6,8 @@ import {ask} from "./PromptHost";
 import {checkSecrets} from "./quickIntake";
 import {data,prose,type Book,type Run} from "./textbooks";
 import {blankProblem,figures,references,withFigures,savedDraft,type Problem,type BankDraft,type Batch} from "./questionBank";
-import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply,subproblems} from "./bankImport";
+import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply,subproblems,linkedBatch,relink,sourceMap,answerChoices,type Original} from "./bankImport";
+import {OriginalPanel} from "./OriginalPanel";
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
 import {localOnly} from "./excerpts";
 import {ProblemText} from "./ProblemText";
@@ -51,7 +52,24 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const route=useNoteService();
   const text=useRef<HTMLTextAreaElement>(null);
   const book=books.find(b=>b.id===bookId);
-  const issues=useMemo(()=>flags(qs),[qs]);
+  const originals=useMemo(()=>sourceMap(pending),[pending]);
+  const candidates=useMemo(()=>answerChoices(answers,volume),[answers,volume]);
+  const reviewed=useMemo(()=>new Set(draft.reviewed),[draft.reviewed]);
+  const issues=useMemo(()=>flags(qs).map((list,i)=>{
+    const q=qs[i],refs=originals.byId.get(q.id);
+    if(reviewed.has(q.id))return list.filter(s=>s==="缺题干");
+    const choices=candidates(q);
+    if(choices.length>1)list.push("答案表有冲突");
+    else if(choices.length&&q.answer&&choices[0]!==q.answer)list.push("与答案表不同");
+    if(refs?.some(r=>!r.item))list.push("仅定位到批次");
+    else if(refs&&refs.length>1)list.push("多处原文");
+    else if(refs?.length===1){
+      const item=refs[0].item!;
+      if(item.question!==q.question||item.number!==q.number)list.push("题面有改动");
+      if(item.answer&&item.answer!==q.answer)list.push("答案有差异");
+    }
+    return list;
+  }),[qs,originals,reviewed,candidates]);
   const todo=pending.filter(p=>!p.done);
   const volumeLocked=!!(todo.length||answers.trim()||draft.input?.trim()||clips.length);
   const volumes=useMemo(()=>{
@@ -67,6 +85,9 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   const at=visible.includes(selected)?selected:visible[0]??-1;
   const position=visible.indexOf(at);
   const q=qs[at];
+  const refs=q&&originals.byId.get(q.id);
+  const choices=q?candidates(q):[];
+  const gaps=originals.missing.filter(o=>currentScope===null||volumeOf(pending[o.batch])===currentScope);
   const side=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const list=side.current,button=list?.querySelector("button[aria-pressed=true]");
@@ -77,7 +98,36 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   },[stage,at,only,currentScope]);
   useEffect(()=>()=>active.current?.abort(),[]);
   function change(delta:Partial<BankDraft>){
+    if(delta.answers?.trim()&&delta.answers!==answers&&reviewed.size){
+      delta={...delta,reviewed:qs.filter(p=>reviewed.has(p.id)&&volumeOf(p)!==volume).map(p=>p.id)};
+    }
+    if(delta.bank&&delta.bank.questions!==qs&&reviewed.size&&!delta.reviewed){
+      const before=new Set(qs);
+      delta={...delta,reviewed:delta.bank.questions.filter(p=>reviewed.has(p.id)&&before.has(p)).map(p=>p.id)};
+    }
     warn("");say("");update({...draft,...delta});
+  }
+  function mark(){
+    const done=reviewed.has(q.id);
+    change({reviewed:done?[...reviewed].filter(id=>id!==q.id):[...reviewed,q.id]});
+    if(!done){
+      const next=flagged.find(i=>i>at)??flagged.find(i=>i!==at);
+      if(next!==undefined)select(next);
+    }
+  }
+  function recover(o:Original){
+    if(!o.item||qs.length>=1000)return warn("请先检查原文和题库容量。");
+    const item={...o.item,id:crypto.randomUUID()};
+    const b=pending[o.batch];
+    const links=b.links??[];
+    const after=new Set(links.filter(l=>l.row>o.row).map(l=>l.id));
+    const index=qs.findIndex(p=>after.has(p.id));
+    const list=qs.slice(),pos=index<0?qs.length:index;
+    list.splice(pos,0,item);
+    const batches=pending.slice();
+    batches[o.batch]={...b,links:[...links,{id:item.id,row:o.row}]};
+    change({bank:{...bank,questions:list},pending:batches});review(pos,volumeOf(item));
+    say("已按原文补入一道题，请核对顺序和答案。");
   }
   function modify(fields:Partial<typeof bank>){change({bank:{...bank,...fields}})}
   function replace(delta:Partial<Problem>){
@@ -148,26 +198,26 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     const raw=new TextDecoder("utf-8",{fatal:true}).decode(await f.arrayBuffer());
     if(asAnswer)addAnswers(raw);else addBatches(makeBatches(raw));
   }
-  async function process(ai:boolean){
+  async function process(ai:boolean,one?:Batch){
     const batches=pending.slice();
-    if(draft.input?.trim())batches.push(...makeBatches(draft.input).map(b=>({...b,volume:volume||undefined})));
-    const left=batches.filter(b=>!b.done);
+    if(!one&&draft.input?.trim())batches.push(...makeBatches(draft.input).map(b=>({...b,volume:volume||undefined})));
+    const left=batches.filter(b=>!b.done&&(!one||b===one));
     if(!left.length)throw Error("请先填入原文。");
     if(batches.length>1000||batches.reduce((s,b)=>s+b.raw.length,0)>120000)throw Error("请分卷处理，每次最多 12 万字。");
     if(ai){
       for(const b of left)checkSecrets(b.raw);
       if(!await ask({title:"发送这些试题给 AI 整理？",subject:destination(route.service),
-        message:"只发送待处理的 "+left.length+" 批原文和整理指令，不附单独答案表、个人作答或其他资料。可能产生费用。请核对下方全部原文。",
+        message:"只发送以下 "+left.length+" 批原文（共 "+left.reduce((n,b)=>n+b.raw.length,0)+" 字符）和整理指令，不附单独答案表、个人作答或其他资料。字符数不等于计费 token，可能产生费用。",
         detail:<pre className="qb-proof">{left.map(b=>b.raw).join("\n\n")}</pre>,action:"确认发送并整理"}))return;
     }
     const next=[...qs];
-    const progress=()=>update({...draft,bank:{...bank,questions:next.slice()},pending:batches.slice(),input:""});
+    const progress=()=>update({...draft,bank:{...bank,questions:next.slice()},pending:batches.slice(),input:one?draft.input:""});
     progress();
     send(ai);
     try{
       for(let i=0;i<batches.length;i++){
         const b=batches[i];
-        if(b.done)continue;
+        if(b.done||one&&b!==one)continue;
         let items:Problem[];
         if(ai){
           const c=new AbortController();
@@ -181,7 +231,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           }catch{throw Error((c.signal.aborted?"已停止或请求超时。":"第 "+(i+1)+" 批未取得可用结果。")+"已完成的批次保留，可重试剩余批次或改用本地拆题。")}
         }else items=localQuestions(b);
         if(next.length+items.length>1000)throw Error("题库已满，请先保存现有题目。");
-        next.push(...items);batches[i]={...b,done:true};
+        next.push(...items);batches[i]=linkedBatch(b,items,ai);
         if(ai)progress();
       }
       if(!ai)progress();
@@ -206,7 +256,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
       message:"每问带上公共题干、题图和提示，答案按序分配。拆分后独立练习，原整题记录不转移。"+(q.points?"请重新分配原题的 "+q.points+" 分。":"请分别填分。"),
       detail:<pre className="qb-proof">{items.map(p=>p.number+"　"+p.question+"\n答案　"+(p.answer||"待填")).join("\n\n")}</pre>,
       action:"确认拆分小问"}))return;
-    modify({questions:list});review(at,volumeOf(q));say("已拆为 "+items.length+" 问。请核对每问的内容与分值。");
+    change({bank:{...bank,questions:list},pending:relink(pending,[q.id],items.map(p=>p.id))});review(at,volumeOf(q));say("已拆为 "+items.length+" 问。请核对每问的内容与分值。");
   }
   function split(){
     const pos=text.current?.selectionStart??0;
@@ -215,7 +265,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     const list=qs.slice();
     list.splice(at,1,{...q,question:q.question.slice(0,pos).trim()},
       {...blankProblem(),volume:q.volume,source:q.source,question:q.question.slice(pos).trim(),ai:q.ai});
-    modify({questions:list});select(at+1);filter(false);say("已拆分。原答案和题图保留在前一题，请核对。");
+    change({bank:{...bank,questions:list},pending:relink(pending,[q.id],[q.id,list[at+1].id])});select(at+1);filter(false);say("已拆分。原答案和题图保留在前一题，请核对。");
   }
   function merge(){
     const b=qs[at+1];
@@ -226,7 +276,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     const list=qs.slice();
     list.splice(at,2,withFigures({...q,question:join(q.question,b.question),answer:join(q.answer,b.answer),hint:join(q.hint,b.hint),
       ai:q.ai||b.ai,points:(q.points??0)+(b.points??0)||undefined,source:refs[0],extraRefs:refs.length>1?refs.slice(1):undefined},images));
-    try{savedDraft({...draft,bank:{...bank,questions:list}});modify({questions:list});say("已合并。保留题图与出处，请核对分值、题号、考点和答案。")}
+    try{savedDraft({...draft,bank:{...bank,questions:list}});change({bank:{...bank,questions:list},pending:relink(pending,[q.id,b.id],[q.id])});say("已合并。保留题图与出处，请核对分值、题号、考点和答案。")}
     catch(e){warn(message(e))}
   }
   const remaining=todo.reduce((n,b)=>n+b.raw.length,0)+(draft.input?.trim().length||0);
@@ -282,7 +332,11 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           {pending.some(b=>b.done)&&<button onClick={()=>void clearCompleted()}>移除已处理原文</button>}
           {pending.map((b,i)=><details key={i}><summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批 · {b.done?"已处理":"待处理"} · {b.ref?.label||b.raw.length+" 字"}</summary>
             <pre>{b.raw}</pre>
-            {!b.done&&<button onClick={()=>change({pending:pending.filter((_,j)=>i!==j)})}>移除这批</button>}
+            {!b.done&&<div className="qb-line">
+              <button onClick={()=>void run(()=>process(false,b))}>只在本机拆这批</button>
+              <button disabled={!!route.issue} onClick={()=>void run(()=>process(true,b))}>只让 AI 整理这批</button>
+              <button onClick={()=>change({pending:pending.filter((_,j)=>i!==j)})}>移除这批</button>
+            </div>}
           </details>)}
           {!!available.length&&<details><summary>从「我的题集」选择 · {available.length} 题</summary>
             <p>取本计划题干、题号、考点和首个出处。不会自动带入笔记解答、题图、手写和个人作答。入库前请核对文字。</p>
@@ -339,10 +393,16 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
           {answers.trim()&&<button disabled={!qs.length} onClick={pair} title={"仅匹配"+displayVolume(volume)}>按题号匹配</button>}
           <small>共 {scoped.length} 题，{scoped.filter(i=>!!qs[i].answer.trim()).length} 题有答案。可保留无答案题自评。</small>
         </div>
+        {gaps.length>0&&<details className="qb-gaps"><summary>原文中另有 {gaps.length} 处题号未对上</summary>
+          <p>可能是漏题、误识别的编号，或已经手动移除。看过原文再补入，避免重复。</p>
+          {gaps.map(o=><details key={o.batch+"-"+o.row}><summary>{displayVolume(volumeOf(pending[o.batch]))} · 第 {o.batch+1} 批 · {o.item!.number}　{o.item!.question.slice(0,40)}</summary>
+            <pre>{o.item!.question}{"\n"}{o.item!.answer}</pre><button onClick={()=>recover(o)}>按原文补入这题</button>
+          </details>)}
+        </details>}
         <div className="qb-review">
           <div className="qb-side" ref={side}>{visible.map(i=><button key={qs[i].id} aria-pressed={i===at} onClick={()=>select(i)}>
             {currentScope===null&&volumes.size>1&&<small>{displayVolume(volumeOf(qs[i]))}</small>}
-            <b>{qs[i].number||i+1}　{qs[i].topic||qs[i].question.slice(0,25)||"未填题干"}</b><small>{issues[i].join(" · ")||"已填答案"}</small>
+            <b>{qs[i].number||i+1}　{qs[i].topic||qs[i].question.slice(0,25)||"未填题干"}</b><small>{issues[i].join(" · ")||(reviewed.has(qs[i].id)?"已核对":"已填答案")}</small>
           </button>)}</div>
           {!q?<p>{qs.length?"本组没有待核对题目。":"点「手动加题」录入，或先从原文拆题。"}</p>:<div className="qb-panel" key={q.id}>
             <div className="qb-line">
@@ -353,14 +413,18 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
               <button disabled={visible[position+1]!==at+1||volumeOf(qs[at+1])!==volumeOf(q)} title="只能合并同卷且相邻的题目" onClick={merge}>合并下一题</button>
               <button aria-label="移除当前题" onClick={async()=>{
                 if(await ask({title:"从草稿移除当前题？",message:"已安装的版本在确认入库前不变。",action:"移除"})){
-                  modify({questions:qs.filter((_,i)=>i!==at)});
+                  change({bank:{...bank,questions:qs.filter((_,i)=>i!==at)},pending:relink(pending,[q.id],[])});
                   select(position?visible[position-1]:(visible[1]??1)-1);
                   if(visible.length===1)filter(false);
                 }
               }}><Trash2/></button>
             </div>
             {q.source&&<p>来自 {references(q).map(r=>r.label||"第 "+r.page+" 页").join("、")}</p>}
-            {pending.length>0&&<details><summary>对照试题原文</summary>{pending.map((b,i)=><details key={i} open={volumeOf(b)===volumeOf(q)}>
+            {(issues[at].length>0||reviewed.has(q.id))&&<div className="qb-line">
+              <b>{issues[at].join(" · ")||"本题已核对"}</b><span className="qb-grow"/>
+              <button disabled={!q.question.trim()&&!q.picture} onClick={mark}>{reviewed.has(q.id)?"撤销核对":"标为已核对"}</button>
+            </div>}
+            {pending.length>0&&<details><summary>{refs?.length?"查看全部批次":"对照试题原文"}</summary>{pending.map((b,i)=><details key={i} open={!refs?.length&&volumeOf(b)===volumeOf(q)}>
               <summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批</summary><pre>{b.raw}</pre>
             </details>)}</details>}
             <div className="qb-volume-row"><label>本题卷名<input aria-label="本题卷名" list="qb-volume-options" placeholder="未分卷" value={q.volume??""} maxLength={60} onChange={e=>{
@@ -368,8 +432,13 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             }}/></label>
             <label>题号<input value={q.number} maxLength={60} onChange={e=>replace({number:e.target.value})}/></label>
             <label>考点<input value={q.topic} maxLength={60} onChange={e=>replace({topic:e.target.value})}/></label></div>
+            <div className={refs?.length||choices.length?"qb-proof-pair":undefined}>
+            {refs?.length||choices.length?<OriginalPanel originals={refs??[]} choices={choices} q={q} replace={replace}/>:null}
+            <div>
             <label>题干和选项<textarea ref={text} rows={5} maxLength={6000} value={q.question} onChange={e=>replace({question:e.target.value})}/></label>
             {/\$|\\\(|\\\[/.test(q.question)&&<pre><ProblemText text={q.question}/></pre>}
+            <label>参考答案与解析<textarea rows={3} maxLength={6000} value={q.answer} onChange={e=>replace({answer:e.target.value})}/></label>
+            </div></div>
             <div className="qb-line">
               <label>模拟分值（可选）<input type="number" aria-label="模拟分值" min="0.5" max="1000" step="0.5" value={q.points??""} onChange={e=>replace({points:e.target.value?Number(e.target.value):undefined})}/></label>
               {q.points&&<button onClick={()=>modify({questions:qs.map(p=>volumeOf(p)===volumeOf(q)&&!p.points?{...p,points:q.points}:p)})}>为本卷未设分值的题填入 {q.points} 分</button>}
@@ -391,7 +460,6 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
               });
             }}/></label>
             <label>提示<input value={q.hint} maxLength={1000} onChange={e=>replace({hint:e.target.value})}/></label>
-            <label>参考答案与解析<textarea rows={3} maxLength={6000} value={q.answer} onChange={e=>replace({answer:e.target.value})}/></label>
           </div>}
         </div>
       </>}

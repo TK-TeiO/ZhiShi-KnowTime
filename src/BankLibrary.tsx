@@ -9,7 +9,7 @@ import {makePaper,topicGroups,scoreLabel,type Paper,type Report,type ExamPatch} 
 import {BankReview} from "./BankReview";
 import {type Book} from "./textbooks";
 import {bankFile,blankBank,changes,install,limit,parseBank,problemKey,savedBank,type Bank,type BankDraft,type BankChanges} from "./questionBank";
-import {example} from "./bankImport";
+import {example,sourceMap} from "./bankImport";
 import {BankEditor} from "./BankEditor";
 import {BankPreview} from "./BankPreview";
 import {ProblemText} from "./ProblemText";
@@ -112,6 +112,9 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     const remaining=bankDraft.pending.some(b=>!b.done)||bankDraft.input?.trim();
     if(remaining)throw Error("还有未处理的原文，请先拆题或移除待处理内容。");
     const previous=banks.find(b=>b.id===next.id);
+    const gaps=sourceMap(bankDraft.pending).missing;
+    if(gaps.length&&!await ask({title:"还有 "+gaps.length+" 处原题号未对上",subject:next.title,
+      message:"可能漏了题，也可能是误识别的编号或手动删去的题。返回校对题目可逐条补入。继续入库会清除未保留的原文。",action:"略过并继续入库"}))return;
     if(bankDraft.answers.trim()&&!await ask({title:"已核对单独的答案表？",subject:"已填答案 "+countAnswers(next)+" / "+next.questions.length+" 题",
       message:"只保存已填到题目中的答案。尚未匹配的内容和原文草稿将清除。",action:"已核对，继续入库"}))return;
     if(previous){
