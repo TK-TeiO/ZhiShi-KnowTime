@@ -80,11 +80,11 @@ await desktop(exe,data,async(start,read,library)=>{
   assert.equal(sum.total,sum.focus+sum.extra);
   assert.ok(sum.overlap>0||date(new Date(time(26)))<range.from);
   await shot("02 去重时长");
-  await page.locator(".rank-toggle").click();
+  await click("排行榜");
   await page.getByLabel("导入同伴成绩").setInputFiles({name:"sample.zscore",mimeType:"application/octet-stream",buffer:Buffer.from(score)});
   await click("加入排行榜");await page.locator(".rank-person").nth(1).waitFor();
   await page.locator(".rv-ranking").scrollIntoViewIfNeeded();await shot("03 同计划对比");
-  await open();await click("总结回顾");await page.locator(".rank-toggle").click();
+  await open();await click("总结回顾");await click("排行榜");
   await page.locator(".rank-person").nth(1).waitFor();
   assert.equal(read().book,root.id);assert.equal(read().activityTime.length,state.activityTime.length);
   await click("学习资料");await click("共享资料");

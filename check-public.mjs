@@ -23,6 +23,7 @@ const approved = new Set([
   "activityTime.test.mjs",
   "planRanking.test.mjs",
   "test/study-online.mjs",
+  "test/review-switch.mjs",
   "index.html",
   "model.test.mjs",
   "demoProgress.test.mjs",

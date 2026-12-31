@@ -6,14 +6,29 @@ import type {Range} from "./review";
 import {PlanRanking} from "./PlanRanking.tsx";
 import "./personalReview.css";
 
-type Props={activity?:ActivitySpan[];logs:Log[];items:Item[];bookId:string;range:Range;days:number};
-export function PersonalReview({activity,logs,items,bookId,range,days}:Props){
+type Props={activity?:ActivitySpan[];logs:Log[];items:Item[];bookId:string;range:Range;days:number;ranking:boolean};
+export function PersonalReview({activity,logs,items,bookId,range,days,ranking}:Props){
   const [scope,pick]=useState("");
   const books=items.filter(item=>!item.parent);
   const selected=books.find(b=>b.id===scope);
   const rankBook=selected??books.find(b=>b.id===bookId)??books[0];
-  const summary=activitySummary(activity,logs,items,range,selected?.id);
-  const rankTime=selected?summary.total:rankBook?activitySummary(activity,logs,items,range,rankBook.id).total:0;
+  const summary=activitySummary(activity,logs,items,range,ranking?rankBook?.id:selected?.id);
+  if(ranking)return <div className="rv-personal rv-board">
+    <div className="rv-personal-head">
+      <h2>同计划排行榜</h2>
+      {rankBook&&<label>对比计划
+        <select aria-label="排行榜的计划书" value={rankBook.id} onChange={e=>pick(e.target.value)}>
+          {books.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}
+        </select>
+      </label>}
+    </div>
+    {rankBook?<PlanRanking items={items} range={range} totalMs={summary.total} bookId={rankBook.id}/>:
+      <p>先创建或导入一份计划书，再与同伴对比。</p>}
+    <div className="rv-rank-future">
+      <strong>自动更新排名</strong><span>待开发</span>
+      <p>未来可自愿加入同一份计划书的线上排行榜，排名会随学习进度自动更新。目前请与同伴手动交换成绩单。查看排行榜不会上传学习记录。</p>
+    </div>
+  </div>;
   const {total,reading,practice,exam,focus,overlap,extra}=summary;
   const segments=[
     {name:"阅读资料",value:reading,Icon:BookOpen,color:"var(--green)"},
@@ -21,7 +36,7 @@ export function PersonalReview({activity,logs,items,bookId,range,days}:Props){
     {name:"模拟考试",value:exam,Icon:ClipboardList,color:"#b57432"},
     {name:"其他专注",value:focus-overlap,Icon:Timer,color:"#9176af"},
   ];
-  return <>
+  return (
     <div className="rv-personal">
       <div className="rv-personal-head">
         <div><small>学习总时长</small><strong title={format(total,true)}>{format(total)}</strong></div>
@@ -48,6 +63,5 @@ export function PersonalReview({activity,logs,items,bookId,range,days}:Props){
         </details>
       </div>
     </div>
-    {rankBook&&<PlanRanking items={items} range={range} totalMs={rankTime} bookId={rankBook.id}/>}
-  </>;
+  );
 }

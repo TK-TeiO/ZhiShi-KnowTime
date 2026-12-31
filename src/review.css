@@ -38,6 +38,7 @@ main > .review.rv-page {
   font-variant-numeric: tabular-nums;
 }
 .rv-page > section,
+.rv-personal-extra > section,
 .rv-pair section {
   padding: 18px 21px;
 }
@@ -80,6 +81,17 @@ main > .review.rv-page {
   color: var(--on-accent, white);
   background: var(--green);
 }
+.rv-personal-extra:not([hidden]) {display:contents}
+.rv-personal-extra[hidden] {display:none}
+.rv-overview .rv-switch {margin-right:auto}
+.rv-switch button {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:14px;
+  border-radius:8px;
+}
+.rv-switch button svg {width:16px;height:16px}
 .rv-caption {
   color: var(--muted);
   font-size: 13px;

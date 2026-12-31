@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   memo,
+  type ReactNode,
 } from "react";
 import type { Slot } from "./schedule";
 import { PlanReportCard } from "./PlanReportCard";
@@ -17,7 +18,8 @@ import {
   Timer,
   Layers,
   Gauge,
-  CalendarRange,
+  UserRound,
+  Trophy,
 } from "lucide-react";
 import {
   pad,
@@ -249,6 +251,8 @@ type Props = {
   onDay: (day: string, scroll?: boolean) => void;
 };
 function ReviewStatsContent({
+  ranking,
+  switchView,
   activity,
   bookId,
   today,
@@ -261,13 +265,13 @@ function ReviewStatsContent({
   now,
   busy,
   onRangeReview,
-}: Props) {
+}: Props & {ranking:boolean;switchView:(ranking:boolean)=>void}) {
   const [mode, change] = useState<Period>("week");
   const [custom, setCustom] = useState<Range>(() => periodRange("week", today));
   const range = mode === "custom" ? custom : periodRange(mode, today);
   const problem = rangeIssue(range, today);
-  const logs = calendarLogs(all);
-  const stats = problem ? null : summarize(logs, notes, range);
+  const logs = ranking ? [] : calendarLogs(all);
+  const stats = problem || ranking ? null : summarize(logs, notes, range);
   const colors = new Map<string, string>();
   for (const log of logs) {
     const key = taskKey(log);
@@ -289,10 +293,10 @@ function ReviewStatsContent({
     <>
       <section className="rv-overview">
         <header>
-          <h2>
-            <CalendarRange />
-            个人回顾
-          </h2>
+          <div className="rv-filters rv-switch" role="group" aria-label="回顾视图">
+            <button aria-pressed={!ranking} onClick={()=>switchView(false)}><UserRound/>个人</button>
+            <button aria-pressed={ranking} onClick={()=>switchView(true)}><Trophy/>排行榜</button>
+          </div>
           <div className="rv-filters" role="group" aria-label="统计范围">
             {periods.map(([id, text]) => (
               <button
@@ -338,10 +342,11 @@ function ReviewStatsContent({
               {problem}
             </span>
           ) : (
+            ranking ? <span>仅比较同一份计划书、同一日期范围的成绩</span> :
             <span>共 {stats!.count} 天 · 日均含未学习的日期</span>
           )}
         </div>
-        {stats && <PersonalReview activity={activity} logs={all} items={items} bookId={bookId} range={range} days={stats.count}/>}
+        {!problem && <PersonalReview ranking={ranking} activity={activity} logs={all} items={items} bookId={bookId} range={range} days={stats?.count??1}/>}
       </section>
       {stats && (
         <section className="rv-overview">
@@ -436,7 +441,8 @@ function ReviewStatsContent({
 
 const StatsPanel = memo(ReviewStatsContent);
 const emptySchedule: Slot[] = [];
-export function ReviewStats({ schedule, now, onRangeReview, ...rest }: Props) {
+export function ReviewStats({ schedule, now, onRangeReview, children, ...rest }: Props & {children:ReactNode}) {
+  const [ranking,switchView]=useState(false);
   const slots = schedule.length ? schedule : emptySchedule;
   // 没有新计时时按分钟推进，避免主窗口每次刷新都重建统计和周历。
   const minute = Math.floor(now / 60000);
@@ -447,6 +453,9 @@ export function ReviewStats({ schedule, now, onRangeReview, ...rest }: Props) {
   }, [onRangeReview]);
   const start = useCallback((range: Range) => review.current(range), []);
   return (
-    <StatsPanel {...rest} schedule={slots} now={stamp} onRangeReview={start} />
+    <>
+      <StatsPanel {...rest} schedule={slots} now={stamp} onRangeReview={start} ranking={ranking} switchView={switchView}/>
+      <div className="rv-personal-extra" hidden={ranking}>{children}</div>
+    </>
   );
 }

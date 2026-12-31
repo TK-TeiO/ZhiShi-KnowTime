@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {ChevronDown,Download,FileInput,Trophy} from "lucide-react";
+import {Download,FileInput} from "lucide-react";
 import {reviewDuration,type Item} from "./model";
 import {ask} from "./PromptHost";
 import {fileText,reason,saveFile} from "./resourceFiles";
@@ -17,28 +17,21 @@ const label=(r:Result)=>r.alias+" · "+shortCode(r);
 const dates=(r:Range)=>r.from===r.to?r.from:r.from+" 至 "+r.to;
 
 export function PlanRanking({items,bookId,range,totalMs}:Props){
-  const [open,toggle]=useState(false);
   const [current,select]=useState<{items:Item[];bookId:string;plan?:string;error?:string}>();
   const active=current?.items===items&&current.bookId===bookId?current:undefined;
   useEffect(()=>{
-    if(!open)return;
     let live=true;
     planFingerprint(items,bookId).then(plan=>{
       if(live)select({items,bookId,plan});
     }).catch(e=>{if(live)select({items,bookId,error:reason(e)})});
     return ()=>{live=false};
-  },[items,bookId,open]);
-  const root=items.find(i=>i.id===bookId&&!i.parent);
+  },[items,bookId]);
   const contest=active?.plan?{...range,plan:active.plan}:null;
-  return <section className="rv-ranking">
-    <button className="rank-toggle" aria-expanded={open} onClick={()=>toggle(!open)}>
-      <Trophy/>同计划排行榜
-      <small>{root?.name} · <span>{dates(range)}</span></small><ChevronDown/>
-    </button>
-    {open&&(active?.error?<p role="alert">当前计划书暂不能对比。{active.error}</p>:contest?
+  return <div className="rv-ranking">
+    {active?.error?<p role="alert">当前计划书暂不能对比。{active.error}</p>:contest?
       <PeriodBoard key={boardKey(bookId,contest)} bookId={bookId} contest={contest} totalMs={totalMs}/>:
-      <p role="status">正在核对计划书…</p>)}
-  </section>;
+      <p role="status">正在核对计划书…</p>}
+  </div>;
 }
 
 type Local={raw:string|null;board:Board};

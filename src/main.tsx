@@ -1687,7 +1687,7 @@ function App({ initial }: { initial: Data }) {
                 notes={d.notes}
                 items={d.items}
                 onDay={selectDay}
-              />
+              >
               <PracticeReview key={partnerBook+today} data={d} today={today} arrange={arrangeReview}
                 book={source=>go(booksPage,()=>{hideBookPanel(false);setBookJump({...source})})}
                 calendar={()=>go(4,()=>jumpReview(reviewLinks(d,partnerBook,shift(today,1))[0]?.slot))}
@@ -1754,6 +1754,7 @@ function App({ initial }: { initial: Data }) {
                   canOpen={(n) => !!noteOrigin(d.chat, n)}
                 />
               </section>
+              </ReviewStats>
             </div>
           )}
           {page === 3 && (
