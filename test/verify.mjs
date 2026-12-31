@@ -86,7 +86,7 @@ const node=(...args)=>command(process.execPath,args);
 async function build(){
   platform="构建与业务";
   await step("业务规则、记忆卡和数据隔离",async()=>{
-    const log=await node("--experimental-strip-types","--test","model.test.mjs","noteSync.test.mjs","petMemory.test.mjs","librarySync.test.mjs","demoProgress.test.mjs","nativeDemoState.test.mjs","programReplay.test.mjs","knowledgeRetrieval.test.mjs","librarySelection.test.mjs","libraryEvidence.test.mjs","growthPractice.test.mjs","libraryBackup.test.mjs");
+    const log=await node("--experimental-strip-types","--test","model.test.mjs","noteSync.test.mjs","petMemory.test.mjs","librarySync.test.mjs","demoProgress.test.mjs","nativeDemoState.test.mjs","programReplay.test.mjs","knowledgeRetrieval.test.mjs","librarySelection.test.mjs","libraryEvidence.test.mjs","growthPractice.test.mjs","libraryBackup.test.mjs","sharedTemplates.test.mjs","community/catalog.test.mjs");
     const passed=log.match(/# pass (\d+)/)?.[1];
     assert.ok(Number(passed)>0);
     return passed+" 项通过，"+(log.match(/# skipped (\d+)/)?.[1]??0)+" 项跳过";

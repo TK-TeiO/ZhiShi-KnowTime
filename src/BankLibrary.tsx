@@ -22,7 +22,7 @@ export type BankProps={
   banks?:Bank[];bankDraft?:BankDraft;token:string;updateBank:(change:BankChanges&ExamPatch)=>void;
   papers?:Paper[];reports?:Report[];parkedBanks?:BankDraft[];
 };
-type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean};
+type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean;initialPreview?:Bank};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const countAnswers=(b:Bank)=>b.questions.filter(q=>q.answer.trim()).length;
 function short(b:Bank){
@@ -50,9 +50,9 @@ function randomSample(ids:string[],count:number){
   return next.slice(0,count);
 }
 export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,begin,bookName,today,locked,bookId,records,
-  papers=[],reports=[],parkedBanks=[],questions}:Props){
+  papers=[],reports=[],parkedBanks=[],questions,initialPreview}:Props){
   const [id,open]=useState(""),[editing,edit]=useState(false);
-  const [incoming,preview]=useState<Bank>(),[url,link]=useState("");
+  const [incoming,preview]=useState<Bank|undefined>(initialPreview),[url,link]=useState("");
   const [busy,lock]=useState(false),[problem,warn]=useState(""),[notice,say]=useState("");
   const [query,find]=useState(""),[filter,pick]=useState("全部"),[max,more]=useState(30),[count,amount]=useState(5);
   const bank=banks.find(b=>b.id===id);

@@ -1791,7 +1791,7 @@ function App({ initial }: { initial: Data }) {
           )}
           </React.Fragment>
           {booksMounted && <React.Suspense fallback={page===booksPage?<p>正在打开学习资料…</p>:null}>
-            <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
+            <TextbookShelf d={d} patch={patch} active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
               openStudyNote={entry=>go(notesPage,()=>{setClipVisit("");setOpenedNote({entry})})}
               jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
               reviewQueue={exerciseQueue} reviewed={()=>setExerciseQueue(undefined)}

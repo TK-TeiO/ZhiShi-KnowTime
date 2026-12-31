@@ -25,6 +25,7 @@ mod speech;
 mod storage;
 mod textbooks;
 mod bank_download;
+mod resource_publish;
 mod sync_device;
 #[cfg(windows)]
 mod voice;
@@ -663,6 +664,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             textbooks::book_pick,
             bank_download::download_question_bank,
+            bank_download::download_resource,
+            resource_publish::publish_resource,
             textbooks::book_copy,
             textbooks::book_data,
             textbooks::book_range,

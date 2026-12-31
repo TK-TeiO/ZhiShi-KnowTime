@@ -1,0 +1,31 @@
+.tb .rs{max-width:980px;margin:0 auto 24px;overflow-wrap:anywhere}
+.rs fieldset{border:none;padding:0;margin:0;min-width:0}
+.rs-line,.rs-file,.rs-line b,.rs-consent{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rs-line{margin:10px 0}
+.rs-line>input{min-width:min(210px,100%);flex:1}
+.rs-line>h3,.rs-line>b{margin-right:auto}
+.rs-nav{padding-bottom:10px;border-bottom:1px solid var(--edge)}
+.rs-box,.rs-grid article{border-radius:14px;border:1px solid var(--edge);padding:16px 20px;margin:14px 0;background:var(--surface)}
+.rs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(275px,100%),1fr));gap:14px}
+.rs-grid article{display:flex;flex-direction:column;margin:0;padding:12px 16px}
+.rs-grid article>p{flex:1}
+.rs-grid article b,.rs-file,.rs summary{color:var(--green)}
+.rs summary{font-size:13px;cursor:pointer;padding:7px 0}
+.rs details{margin-top:7px}
+.rs-file{position:relative;cursor:pointer;border:1px solid var(--edge);padding:7px 10px;border-radius:9px;background:var(--soft)}
+.rs-file:focus-within{outline:2px solid var(--green)}
+.rs-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.rs .rs-file:hover{background:var(--mint)}
+.rs-box>label,.rs-fields label{display:block;margin:12px 0;font-size:13px}
+.rs .rs-box>.rs-consent{display:flex;cursor:pointer;flex-wrap:nowrap}
+.rs .rs-consent input{width:17px;height:17px;flex:none;accent-color:var(--green)}
+.rs-fields{display:grid;gap:0 16px;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.rs :is(input:not([type=file],[type=checkbox]),select,textarea){display:block;width:100%;max-width:100%;padding:9px 11px;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:8px;font:inherit;margin:5px 0}
+.rs-review{max-height:50vh;overflow:auto}
+.rs pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.75}
+.rs img{max-width:100%}
+.rs-empty{text-align:center;padding:clamp(18px,5vh,58px) 8px;background:var(--soft);border-radius:14px}
+.rs-empty svg{color:var(--green);width:30px;height:30px;margin-bottom:8px}
+.tb .rs [role=alert],.tb .rs [role=status]{background:var(--mint);padding:12px;color:var(--green);border-radius:10px}
+.tb .rs [role=alert]{color:var(--ink);border-left:4px solid #bc663c;background:var(--soft)}
+.tb .tb-tabs{flex-wrap:wrap}

@@ -20,8 +20,10 @@ import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
-import type {Entry} from "./model";
-type Actions=ExcerptActions&PracticeProps&BankProps&{openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
+import type {Data,Entry} from "./model";
+import type {Bank} from "./questionBank";
+import {ResourceHub} from "./ResourceHub";
+type Actions=ExcerptActions&PracticeProps&BankProps&{d:Data;patch:(update:Partial<Data>)=>void;openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -36,6 +38,8 @@ export default function TextbookShelf(props:Actions){
   const [target,setTarget]=useState<BookRef>();
   const [parts,stageParts]=useState<ClipPart[]>([]);
   const [view,switchView]=useState("我的书架");
+  const [incoming,receive]=useState<Bank>();
+  const hub=view==="共享资料";
   const [copying,setCopying]=useState(false);
   const questions=useMemo(()=>studyQuestions(props.notes),[props.notes]);
   const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
@@ -122,15 +126,17 @@ export default function TextbookShelf(props:Actions){
     {reading?<Reader key={reading.id} {...props} practiceIndex={{...practiceIndex,questions:readerQuestions}} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
       <section className="tb-shelf">
         <div className="tb-title"><div><h2>学习资料 <small>书架 {books.length} 份</small></h2>
-          <p>{view==="题库"?"题库按需安装，练习和自评按计划书分别保存。":"支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。"}</p></div>
+          <p>{hub?"发现和分享题库、计划书与知识笔记。下载后可以离线使用。":view==="题库"?"题库按需安装，练习和自评按计划书分别保存。":"支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。"}</p></div>
           {percent===undefined?<div className="tb-row"><button disabled={!ready||copying||!!remove} onClick={()=>void copy()}>{copying?"复制中…":"备份与迁移"}</button>
-            {view!=="题库"&&<button className="tb-cta" disabled={!!remove||copying} onClick={()=>void add()}><Import/>导入资料</button>}</div>:
+            {!hub&&view!=="题库"&&<button className="tb-cta" disabled={!!remove||copying} onClick={()=>void add()}><Import/>导入资料</button>}</div>:
             <button onClick={()=>upload.current?.abort()}>取消导入 · {percent}%</button>}
         </div>
         {notice&&<p role="status">{notice}</p>}
-        <div className="tb-tabs">{["我的书架","资料笔记","我的题集","题库"].map(t=><button key={t} aria-pressed={view===t}
-          disabled={!!remove||locked} onClick={()=>switchView(t)}>{t}</button>)}</div>
-        {view==="题库"?<BankLibrary {...props} {...practiceIndex} books={books} locked={locked}/>:
+        <div className="tb-tabs">{["我的书架","资料笔记","我的题集","题库","共享资料"].map(t=><button key={t} aria-pressed={view===t}
+          disabled={!!remove||locked} onClick={()=>{receive(undefined);switchView(t)}}>{t}</button>)}</div>
+        {hub?<ResourceHub d={props.d} patch={props.patch} active={props.active} locked={locked}
+          preview={b=>{receive(b);switchView("题库")}}/>:
+        view==="题库"?<BankLibrary {...props} {...practiceIndex} initialPreview={incoming} books={books} locked={locked}/>:
         view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}
