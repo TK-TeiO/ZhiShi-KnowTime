@@ -65,7 +65,7 @@ export async function importFile(progress:(n:number)=>void,signal:AbortSignal){
     try{if(doc instanceof SlideDeck)await doc.getPage(1)}
     finally{await doc.loadingTask.destroy()}
     signal.throwIfAborted();
-    return await data<{id:string;duplicate:boolean}>("import",{token,title:file.title,size:file.size,n});
+    return await data<{id:string;duplicate:boolean;retained?:string|null}>("import",{token,title:file.title,size:file.size,n});
   }catch(e){await data("cancel",{token}).catch(()=>{});throw e}
 }
 export async function chapters(source:ReaderDoc){

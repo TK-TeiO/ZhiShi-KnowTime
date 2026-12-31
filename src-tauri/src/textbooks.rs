@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 use tauri::ipc::{InvokeBody, Request, Response};
@@ -29,6 +29,127 @@ fn db() -> R<Connection> {
  CREATE TABLE IF NOT EXISTS pages(book TEXT REFERENCES books(id) ON DELETE CASCADE,n INTEGER,kind TEXT,runs TEXT,plain TEXT,PRIMARY KEY(book,n));").map_err(err)?;
     Ok(c)
 }
+fn content_id(hash: Sha256) -> String {
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// Hash exactly the bytes written, without reading an entire textbook into memory.
+fn verified_copy(mut source: impl Read, mut output: impl Write, size: u64, id: &str) -> R<bool> {
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 256 * 1024];
+    let mut total = 0;
+    loop {
+        let n = source.read(&mut buffer).map_err(err)?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > size {
+            return Ok(false);
+        }
+        output.write_all(&buffer[..n]).map_err(err)?;
+        hash.update(&buffer[..n]);
+    }
+    Ok(total == size && content_id(hash).eq_ignore_ascii_case(id))
+}
+
+enum Imported {
+    Created,
+    Unchanged,
+    Repaired(String),
+}
+
+// A repeated import preserves the existing book row, annotations and links.
+// Never discard a damaged copy or hide an I/O failure as ordinary duplication.
+fn install_copy(file: NamedTempFile, path: &Path, size: u64, id: &str) -> R<Imported> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            file.persist_noclobber(path).map_err(err)?;
+            return Ok(Imported::Created);
+        }
+        Err(e) => return Err(err(e)),
+        Ok(meta) if !meta.is_file() || meta.len() > 1024 * 1024 * 1024 => {
+            return Err("已有书架路径异常，未替换。请先检查该文件。".into());
+        }
+        Ok(_) => {}
+    }
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(1 | 4); // FILE_SHARE_READ | FILE_SHARE_DELETE, exclude writers
+    }
+    let mut current = options.open(path).map_err(err)?;
+    if verified_copy(&mut current, std::io::sink(), size, id)? {
+        return Ok(Imported::Unchanged);
+    }
+    file.as_file().sync_all().map_err(err)?;
+    let mut staged = file.reopen().map_err(err)?;
+    staged.rewind().map_err(err)?;
+    if !verified_copy(staged, std::io::sink(), size, id)? {
+        return Err("新导入的原件校验失败，未替换书架副本。".into());
+    }
+    let mut previous = tempfile::Builder::new()
+        .prefix(&format!("异常副本-{id}-"))
+        .suffix(".bak")
+        .tempfile_in(path.parent().ok_or("无效书架路径")?)
+        .map_err(err)?;
+    current.rewind().map_err(err)?;
+    let length = current.metadata().map_err(err)?.len();
+    if std::io::copy(&mut current, &mut previous).map_err(err)? != length {
+        return Err("异常副本未能完整保留，已停止修复。".into());
+    }
+    previous.as_file().sync_all().map_err(err)?;
+    let (_, saved) = previous.keep().map_err(err)?;
+    let name = saved.file_name().ok_or("无效留存文件名")?.to_string_lossy();
+    drop(current);
+    file.persist(path)
+        .map_err(|e| format!("替换书架副本失败。旧内容已另存为 {name}。{e}"))?;
+    Ok(Imported::Repaired(name.into_owned()))
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::*;
+
+    #[test]
+    fn migration_checks_every_chunk_and_propagates_write_failure() {
+        let mut data = vec![1u8; 300_000];
+        let size = data.len() as u64;
+        let id = content_id(Sha256::new().chain_update(&data));
+        let mut copied = Vec::new();
+        assert!(verified_copy(data.as_slice(), &mut copied, size, &id).unwrap());
+        assert_eq!(copied, data);
+        assert!(verified_copy(data.as_slice(), &mut [0u8; 1][..], size, &id).is_err());
+        data[299_999] = 2;
+        assert!(!verified_copy(data.as_slice(), std::io::sink(), size, &id).unwrap());
+        assert!(!verified_copy(data.as_slice(), std::io::sink(), size - 1, &id).unwrap());
+    }
+
+    #[test]
+    fn damaged_import_is_retained_before_repair_and_invalid_input_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.md");
+        let id = content_id(Sha256::new().chain_update(b"abc"));
+        let install = |data: &[u8]| {
+            let mut file = NamedTempFile::new_in(dir.path()).unwrap();
+            file.write_all(data).unwrap();
+            install_copy(file, &path, 3, &id)
+        };
+        fs::write(&path, b"xyz").unwrap();
+        assert!(install(b"bad").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"xyz");
+        let Imported::Repaired(name) = install(b"abc").unwrap() else {
+            panic!("expected a retained copy");
+        };
+        assert_eq!(fs::read(&path).unwrap(), b"abc");
+        assert_eq!(fs::read(dir.path().join(name)).unwrap(), b"xyz");
+        assert!(matches!(install(b"abc").unwrap(), Imported::Unchanged));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+}
+
 // Read the manifest from a compact snapshot, never recurse over the user's folder.
 pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
     let target = dir.join("学习资料");
@@ -39,35 +160,38 @@ pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
         .map_err(err)?;
     let snapshot = Connection::open(&path).map_err(err)?;
     snapshot.execute_batch("VACUUM").map_err(err)?;
-    let mut query=snapshot.prepare("SELECT id,size,COALESCE(format,'PDF') FROM books LEFT JOIN book_formats ON books.id=book_formats.book").map_err(err)?;
+    let mut query=snapshot.prepare("SELECT id,size,COALESCE(format,'PDF'),title FROM books LEFT JOIN book_formats ON books.id=book_formats.book").map_err(err)?;
     let rows = query
         .query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, u64>(1)?,
                 r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
             ))
         })
         .map_err(err)?;
     for row in rows {
-        let (id, size, format) = row.map_err(err)?;
+        let (id, size, format, title) = row.map_err(err)?;
         if !matches!(format.as_str(), "PDF" | "PPTX" | "EPUB" | "MD" | "DOCX") {
             return Err("资料格式无效".into());
         }
         let source = pdf(&id)?.with_extension(format.to_ascii_lowercase());
-        let meta =
-            fs::symlink_metadata(&source).map_err(|_| "书架有副本缺失，请重新导入原件后再备份")?;
+        let meta = fs::symlink_metadata(&source)
+            .map_err(|e| format!("无法读取《{title}》的书架副本，请检查文件或重新导入原件。{e}"))?;
+        let damaged = || format!("《{title}》的书架副本校验失败，请重新导入同一原件后再备份。");
         if !meta.is_file() || meta.len() != size {
-            return Err("书架副本异常，请先检查原件".into());
+            return Err(damaged());
         }
-        let mut output =
-            fs::File::create_new(target.join(source.file_name().ok_or("资料文件名错误")?))
-                .map_err(err)?;
-        let mut input = fs::File::open(source).map_err(err)?;
-        if std::io::copy(&mut input, &mut output).map_err(err)? != size {
-            return Err("资料复制不完整".into());
+        let mut output = NamedTempFile::new_in(&target).map_err(err)?;
+        let input = fs::File::open(&source).map_err(err)?;
+        if !verified_copy(input, &mut output, size, &id)? {
+            return Err(damaged());
         }
-        output.sync_all().map_err(err)?;
+        output.as_file().sync_all().map_err(err)?;
+        output
+            .persist_noclobber(target.join(source.file_name().ok_or("资料文件名错误")?))
+            .map_err(err)?;
     }
     Ok(())
 }
@@ -320,18 +444,14 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
                 return Err("导入已中断".into());
             }
             let u = pending.take().ok_or("没有待导入文件")?;
+            drop(pending);
             if action == "cancel" {
                 return Ok(Value::Null);
             }
             if Some(u.offset) != args["size"].as_u64() || !(1..=50000).contains(&n) {
                 return Err("文件不完整或超过 5 万页".into());
             }
-            let key: String = u
-                .hash
-                .finalize()
-                .iter()
-                .map(|b| format!("{b:02x}"))
-                .collect();
+            let key = content_id(u.hash);
             let path = pdf(&key)?.with_extension(u.format.to_ascii_lowercase());
             let title = args["title"]
                 .as_str()
@@ -351,16 +471,19 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
                 params![key, u.format],
             )
             .map_err(err)?;
-            if !path.exists() {
-                u.file.persist_noclobber(&path).map_err(err)?;
-            }
+            release_deck(&key)?;
+            let installed = install_copy(u.file, &path, u.offset, &key)?;
             if let Err(e) = tx.commit() {
-                if added == 1 {
+                if added == 1 && matches!(installed, Imported::Created) {
                     let _ = fs::remove_file(&path);
                 }
                 return Err(err(e));
             }
-            return Ok(json!({"id":key,"duplicate":added==0}));
+            let retained = match installed {
+                Imported::Repaired(name) => Some(name),
+                _ => None,
+            };
+            return Ok(json!({"id":key,"duplicate":added==0,"retained":retained}));
         }
         "navigation" => {
             let mut q = c

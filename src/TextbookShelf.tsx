@@ -96,7 +96,8 @@ export default function TextbookShelf(props:Actions){
       if(!result)return;
       const list=await refresh();search("");
       const book=list.find(b=>b.id===result.id);
-      if(result.duplicate)say("书架已有这份资料，保留原来的阅读位置和索引。");
+      if(result.retained)say("已修复书架副本。旧内容已保留在学习资料目录的 "+result.retained+" 文件中。");
+      else if(result.duplicate)say("书架已有这份资料，保留原来的阅读位置和索引。");
       else open(book);
     }catch(e){say(task.signal.aborted?"已取消导入。":message(e))}
     finally{upload.current=undefined;progress(undefined)}
