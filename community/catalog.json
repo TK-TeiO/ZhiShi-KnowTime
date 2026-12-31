@@ -1,5 +1,39 @@
 {
   "format": "zhishi-catalog",
   "version": 1,
-  "items": []
+  "items": [
+    {
+      "kind": "plan",
+      "title": "咖啡馆排队实验 · 45 分钟学习计划",
+      "author": "知时",
+      "description": "先读配套笔记，再练五题，最后用自己的话解释为什么换个顺序就会少等。",
+      "license": "知时原创示例，允许学习、修改和分享，保留来源说明。",
+      "version": "1.0",
+      "url": "https://raw.githubusercontent.com/TK-TeiO/ZhiShi-KnowTime/daf469b514ac97fe190e5cd00e8feb306611f78c/resources/plan-7303732cdc79c6ca54bec244.zplan",
+      "bytes": 351,
+      "sha256": "7303732cdc79c6ca54bec244dd85bdb7a03ff89e0d93ee18e3474c400379171c"
+    },
+    {
+      "kind": "note",
+      "title": "咖啡馆排队实验 · 等待与周转",
+      "author": "知时",
+      "description": "用下单、开工、完成三个时刻区分等待和周转，配合计划书及自编题使用。",
+      "license": "知时原创示例，允许学习、修改和分享，保留来源说明。",
+      "version": "1.0",
+      "url": "https://raw.githubusercontent.com/TK-TeiO/ZhiShi-KnowTime/daf469b514ac97fe190e5cd00e8feb306611f78c/resources/note-62bc9d7bbdc0ccdc43d0e2b8.znote",
+      "bytes": 799,
+      "sha256": "62bc9d7bbdc0ccdc43d0e2b86c9569799ff26205b4b194299cf9a33af981a0b1"
+    },
+    {
+      "kind": "bank",
+      "title": "咖啡馆排队实验 · 五道自编题",
+      "author": "知时",
+      "description": "从三杯饮料理解先来先服务、短作业优先和吞吐量。五道原创练习，每题两分，附提示和参考解答。",
+      "license": "知时原创示例，允许学习、修改和分享，保留来源说明。",
+      "version": "1.0",
+      "url": "https://raw.githubusercontent.com/TK-TeiO/ZhiShi-KnowTime/daf469b514ac97fe190e5cd00e8feb306611f78c/resources/bank-644a622b3616f03c79ff4984.zqb",
+      "bytes": 2788,
+      "sha256": "644a622b3616f03c79ff49843068e4946d1852c156519618b4861c8c6e45b0cf"
+    }
+  ]
 }
