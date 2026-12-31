@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   ChevronLeft,
+  ChevronDown,
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
@@ -69,17 +70,42 @@ const range = (x: Slot) =>
 const monthDay = (day: string) =>
   Number(day.slice(5, 7)) + "月" + Number(day.slice(8)) + "日";
 
+const foldKey = "zhishi.week.foldedTasks.v1";
+function readFolds() {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(foldKey) || "[]");
+    if (Array.isArray(ids)) return new Set<string>(ids.filter(id => typeof id === "string"));
+  } catch { /* The calendar still works without browser storage. */ }
+  return new Set<string>();
+}
+
 function choices(items: Item[]) {
-  const result: { item: Item; depth: number; path: string }[] = [];
+  const children = new Map<string,Item[]>();
+  for (const item of items) {
+    const group = children.get(item.parent);
+    if (group) group.push(item);
+    else children.set(item.parent, [item]);
+  }
+  const result: { item: Item; depth: number; path: string; branch: boolean }[] = [];
   function visit(parent: string, depth: number, prefix: string) {
-    for (const item of items.filter((x) => x.parent === parent)) {
+    for (const item of children.get(parent) ?? []) {
       const path = prefix + item.name;
-      result.push({ item, depth, path });
+      result.push({ item, depth, path, branch: children.has(item.id) });
       visit(item.id, depth + 1, path + " / ");
     }
   }
   visit("", 0, "");
   return result;
+}
+
+// Only the sidebar folds. Calendar labels and the schedule editor need every task.
+function visibleTasks(tasks: ReturnType<typeof choices>, folded: Set<string>) {
+  let hiddenBelow = Infinity;
+  return tasks.filter(({item, depth, branch}) => {
+    if (depth > hiddenBelow) return false;
+    hiddenBelow = branch && folded.has(item.id) ? depth : Infinity;
+    return true;
+  });
 }
 
 export function Week({ d, patch, now, all, startTask }: Props) {
@@ -96,6 +122,22 @@ export function Week({ d, patch, now, all, startTask }: Props) {
   const [selected, select] = useState("");
   const [editing, edit] = useState<Slot | null>(null);
   const tasks = useMemo(() => choices(d.items), [d.items]);
+  const [folded, setFolded] = useState(readFolds);
+  const branches = useMemo(() => tasks.filter(t => t.branch).map(t => t.item.id), [tasks]);
+  const visible = useMemo(() => visibleTasks(tasks, folded), [tasks, folded]);
+  const allClosed = visible.every(t => !t.branch || folded.has(t.item.id));
+  function toggleFold(id?: string) {
+    const next = new Set(branches.filter(key => folded.has(key)));
+    if (id) {
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+    } else if (allClosed) next.clear();
+    else branches.forEach(key => next.add(key));
+    if (selected && !visibleTasks(tasks, next).some(t => t.item.id === selected)) select("");
+    setFolded(next);
+    try { localStorage.setItem(foldKey, JSON.stringify([...next])); }
+    catch { /* Keep the current session's selection. */ }
+  }
   const name = (id: string) =>
     tasks.find((t) => t.item.id === id)?.item.name ?? "已删除任务";
   const [templates,showTemplates]=useState(false);
@@ -351,28 +393,39 @@ export function Week({ d, patch, now, all, startTask }: Props) {
       <div className="wk-body">
         {!closed && (
           <section className="wk-tasks">
-            <h2>计划任务</h2>
+            <header className="wk-tree-head">
+              <h2>计划任务</h2>
+              {!!branches.length && <button onClick={() => toggleFold()}>
+                {allClosed ? "全部展开" : "全部收起"}
+              </button>}
+            </header>
             <small>
-              {selected ? "在右侧拖出起止时间" : "拖入周历，或点选后划定时段"}
+              {selected ? "在右侧拖出起止时间" : "点箭头收放，拖入周历排课"}
             </small>
             <div>
-              {tasks.map(({ item, depth, path }) => (
-                <button
-                  key={item.id}
-                  onPointerDown={(e) => drag.begin(e, "new", item.id)}
-                  className={!depth ? "wk-book" : ""}
-                  aria-pressed={selected === item.id}
-                  style={{ paddingLeft: 4 + Math.min(depth, 4) * 7 }}
-                  title={path}
-                  onClick={() => select(selected === item.id ? "" : item.id)}
-                >
-                  <GripVertical />
-                  <span>
-                    {item.name}
-                    {item.done && " ✓"}
-                  </span>
-                </button>
-              ))}
+              {visible.map(({ item, depth, path, branch }) => {
+                const expanded = !folded.has(item.id);
+                const choose = () => select(selected === item.id ? "" : item.id);
+                const Arrow = expanded ? ChevronDown : ChevronRight;
+                return <div key={item.id} className={"wk-task-row" + (!depth ? " wk-book" : "")}
+                  data-selected={selected === item.id} style={{ paddingLeft: Math.min(depth, 4) * 7 }}>
+                  <button
+                    onPointerDown={e => drag.begin(e, "new", item.id)}
+                    aria-expanded={branch ? expanded : undefined}
+                    aria-pressed={branch ? undefined : selected === item.id}
+                    title={branch ? path + (expanded ? " · 收起" : " · 展开") : path}
+                    onClick={branch ? () => toggleFold(item.id) : choose}
+                  >
+                    {branch ? <Arrow aria-hidden/> : <GripVertical aria-hidden/>}
+                    <span>{item.name}{item.done && " ✓"}</span>
+                  </button>
+                  {branch && <button className="wk-task-grip" aria-label={"选中排课 " + item.name}
+                    aria-pressed={selected === item.id} title="点选或拖动整项排课"
+                    onPointerDown={e => drag.begin(e, "new", item.id)} onClick={choose}>
+                    <GripVertical aria-hidden/>
+                  </button>}
+                </div>;
+              })}
             </div>
           </section>
         )}

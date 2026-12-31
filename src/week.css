@@ -57,7 +57,21 @@
 }
 .wk-tasks h2 {
   font-size: 15px;
+  margin: 0;
+}
+.wk-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
   margin: 0 4px 5px;
+}
+.wk-tasks .wk-tree-head button {
+  width: auto;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--green);
+  cursor: pointer;
 }
 .wk-tasks small {
   display: block;
@@ -67,18 +81,28 @@
   overflow: auto;
   min-height: 0;
 }
-.wk-tasks button {
+.wk-task-row {
+  display: flex;
+  align-items: stretch;
+  border-radius: 9px;
+  margin-bottom: 3px;
+}
+.wk-task-row button {
   font-size: 13px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
+  font-weight: inherit;
   text-align: left;
   justify-content: flex-start;
   gap: 4px;
-  margin-bottom: 3px;
-  padding: 8px 5px;
+  padding: 8px 3px;
   cursor: grab;
   overflow-wrap: anywhere;
 }
-.wk-tasks button:active,
+.wk-task-row button[aria-expanded] {cursor: pointer}
+.wk-task-row .wk-task-grip {flex: 0 0 24px;justify-content: center}
+.wk-task-row[data-selected=true] {background: var(--mint);color: var(--green)}
+.wk-task-row button:active,
 .wk-edit:active {
   cursor: grabbing;
 }
@@ -92,6 +116,7 @@
 .wk-tasks svg:not(.hills, .mascot) {
   color: var(--muted);
   width: 14px;
+  flex: none;
 }
 .wk-step {
   display: flex;
@@ -114,7 +139,7 @@
   color: var(--on-accent, white);
   font-weight: 600;
 }
-.wk-tasks button,
+.wk-task-row button,
 .wk-edit,
 .wk-resize,
 .wk-add {
