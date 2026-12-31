@@ -1,5 +1,6 @@
 import type { Data, Entry, Item } from "./model";
 import {readBookRef} from "./bookRef.ts";
+import {ratings} from "./bookPractice.ts";
 import { checkedProgress, image } from "./noteFormat.ts";
 import { readBoard } from "./noteBoard.ts";
 import { readExcerpt } from "./excerpts.ts";
@@ -110,7 +111,16 @@ const message=fields({
   knowledge:optional(fields({tags:strings,points:strings,source:oneOf("ai","local","manual")})),
   evidence:optional(fields({strict:bool,refs:list(locator),excerpts:optional(list(v=>v===null?null:fields(span)(v)))})),
 });
+const trialFields={work:str,cause:str,helped:bool,checked:bool};
+const bookPractice=fields({
+  bookId:id,noteId:id,total:count,step:count,due:optional(day),
+  setup:optional(fields({year:str,number:str,topic:str,question:str,hint:str,answer:str,photo:str,
+    visible:v=>{const n=count(v);check(n>=1&&n<=100);return n;}})),
+  draft:optional(fields(trialFields)),
+  attempts:list(fields({...trialFields,day,rating:oneOf(...ratings),version:str})),
+});
 const rows=fields({
+  bookPractice:optional(list(bookPractice)),
   items:list(fields({id,name:str,parent:str,target:num,due:str,done:bool})),book:id,task:id,
   logs:list(fields({id,task:id,title:str,start:count,end:count,bookId:text,sessionId:text})),
   schedule:optional(list(fields({id,task:id,day,start:count,end:count,weekly:flag,
@@ -166,7 +176,7 @@ export function previewBackup(raw:string) {
   const summary=[
     "计划书 "+d.items.filter(i=>!i.parent).length,"任务 "+d.items.filter(i=>i.parent).length,
     "计时记录 "+d.logs.length,"日程 "+(d.schedule?.length??0),"笔记与手记 "+d.notes.length,
-    "复习卡 "+(d.reviewCards?.length??0),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
+    "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
   ].join(" · ");
   return {body:JSON.stringify(d),summary,createdAt};
 }

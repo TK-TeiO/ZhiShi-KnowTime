@@ -23,6 +23,7 @@ const approved = new Set([
   "growthPractice.test.mjs",
   "libraryBackup.test.mjs",
   "test/learning-session.mjs",
+  "test/week-fold.mjs",
   "test/lesson-requests.mjs",
   "test/demo-resume.mjs",
   "test/demo-slider.mjs",

@@ -10,11 +10,16 @@ import {ask as confirmAction} from "./PromptHost";
 import {ChapterForm,PageCorrections,RebindSource,type Relink} from "./BookTools";
 import type {ClipPart} from "./bookExcerpt";
 import {BookIndex} from "./BookIndex";
+import {inform} from "./PromptHost";
+import {ExerciseDialog} from "./ExerciseDialog";
+import {RelatedQuestions} from "./RelatedQuestions";
+import {studyQuestions,practiceMap,type PracticeProps,type PracticeIndex} from "./bookPractice";
 import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
-type Actions=ExcerptActions&{active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
+type Actions=ExcerptActions&PracticeProps&{active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
+  reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 const labels:Record<Kind,string>={text:"原文",ocr:"本机识别",scan:"无文字层",failed:"处理失败",corrected:"已手动校正"};
@@ -29,6 +34,21 @@ export default function TextbookShelf(props:Actions){
   const [parts,stageParts]=useState<ClipPart[]>([]);
   const [view,switchView]=useState("我的书架");
   const [copying,setCopying]=useState(false);
+  const questions=useMemo(()=>studyQuestions(props.notes),[props.notes]);
+  const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
+  const [queue,start]=useState<string[]>([]),[paused,pause]=useState(false);
+  const question=questions.find(q=>q.note.id===queue[0]);
+  const practiceIndex:PracticeIndex={questions,journal,today:props.today,bookName:props.bookName,
+    begin:(id,more)=>{start([id,...more]);pause(false)}};
+  useEffect(()=>{
+    if(!props.reviewQueue)return;
+    start(props.reviewQueue);pause(false);props.reviewed();
+  },[props.reviewQueue]);
+  const previousBook=useRef(props.bookId);
+  useEffect(()=>{
+    if(previousBook.current!==props.bookId&&!props.reviewQueue){start([]);pause(false)}
+    previousBook.current=props.bookId;
+  },[props.bookId]);
   const locked=copying||percent!==undefined;
   async function copy(){
     if(locked||!await confirmAction({title:"创建学习迁移副本？",subject:"书架、批注、笔记、问答与学习记录",
@@ -80,7 +100,19 @@ export default function TextbookShelf(props:Actions){
   function back(){stageParts([]);open(undefined);props.showPanel();say("");void refresh().catch(e=>say(message(e)))}
   const filtered=books.filter(b=>clean(b.title).includes(clean(query)));
   return <div className="tb" role="region" aria-label="学习资料" hidden={!props.active}>
-    {reading?<Reader key={reading.id} {...props} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
+    {question&&paused&&<div className="ex-resume"><span>练习中 · {question.note.document!.title}</span>
+      <button onClick={()=>pause(false)}>返回练习</button><button onClick={()=>start([])}>收起</button></div>}
+    {question&&!paused&&props.active&&<ExerciseDialog key={props.bookId+"/"+question.note.id}
+      {...props} row={question} record={journal.get(question.note.id)} close={()=>start([])}
+      next={queue.length>1?()=>start(queue.slice(1)):undefined}
+      original={ref=>{
+        const found=books.find(b=>b.id===ref.id);
+        if(!found||found.pages<ref.page){inform("无法定位","请先在书架重新导入这份资料。");return}
+        pause(true);open(found);setTarget(ref);props.showPanel();
+      }}
+      visit={()=>{pause(true);props.visit(question.note.id)}}
+      hint={q=>{pause(true);props.ask(q)}}/>}
+    {reading?<Reader key={reading.id} {...props} practiceIndex={practiceIndex} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
       <section className="tb-shelf">
         <div className="tb-title"><div><h2>学习资料 <small>{books.length} 份</small></h2><p>支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。</p></div>
           {percent===undefined?<div className="tb-row"><button disabled={!ready||copying||!!remove} onClick={()=>void copy()}>{copying?"复制中…":"备份与迁移"}</button>
@@ -90,7 +122,7 @@ export default function TextbookShelf(props:Actions){
         {notice&&<p role="status">{notice}</p>}
         <div className="tb-tabs">{["我的书架","资料笔记","我的题集"].map(t=><button key={t} aria-pressed={view===t}
           disabled={!!remove||locked} onClick={()=>switchView(t)}>{t}</button>)}</div>
-        {view!=="我的书架"?<BookIndex key={view} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
+        {view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}
         {!!books.length&&clean(query)&&<h3>标题匹配 · {filtered.length} 份</h3>}
@@ -119,8 +151,9 @@ export default function TextbookShelf(props:Actions){
   </div>;
 }
 
-type Tab="目录"|"查找"|"索引"|"摘录"|"引用";
-function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts}:Actions&{
+type Tab="目录"|"查找"|"索引"|"摘录"|"引用"|"练习";
+function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts,practiceIndex,link}:Actions&{
+  practiceIndex:PracticeIndex;
   book:Book;back:()=>void;parts:ClipPart[];stageParts:(parts:ClipPart[])=>void
 }){
   const {id,pages,pos}=book;
@@ -351,8 +384,10 @@ function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,note
     </header>
     <div className="tb-body" data-folded={folded}>
       <aside hidden={folded} aria-label="教材侧栏">
-        <nav>{(["目录","查找","索引","摘录","引用"] as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{clip(false);if(t==="摘录"&&!selection&&!parts.length)capture();else select(t)}}>{t}</button>)}</nav>
+        <nav>{(["目录","查找","索引","摘录","引用","练习"] as Tab[]).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{clip(false);if(t==="摘录"&&!selection&&!parts.length)capture();else select(t)}}>{t}</button>)}</nav>
         <section>
+        {tab==="练习"&&<RelatedQuestions key={page} {...practiceIndex} link={link} chapter={chapter?.title??""} term={term}
+          page={{id,page,label:source,y:restore.current,term,area:region}}/>}
         {tab==="目录"&&<>
           <label className="tb-query"><Search/><input type="search" placeholder="筛选目录" value={filter} onChange={e=>narrow(e.target.value)}/></label>
           <ChapterForm key={page+"-"+(nav.chapters[page]??"")} id={id} page={page} value={nav.chapters[page]||""} done={()=>reload(i=>i+1)}/>

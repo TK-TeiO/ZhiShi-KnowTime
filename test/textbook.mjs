@@ -127,11 +127,27 @@ async function samples(page){
 }
 await mkdir(out,{recursive:true});
 const clips=process.argv.includes("--clips"),state=fixture();
+const practice=clips&&process.argv.includes("--practice");
 const keepExample=clips&&process.argv.includes("--keep-example");
 const extra=Buffer.from("# 页面置换\n\nLRU 在命中时更新最近访问顺序，FIFO 仍按装入顺序置换。");
 if(clips)state.notes.push({id:"previous",day:state.notes[0].day,kind:"知识笔记",text:"旧摘录",document:{
   title:"旧版单出处",section:"教材摘录",version:1,pages:[],bookRef:{id:createHash("sha256").update(extra).digest("hex"),page:1,term:"FIFO",y:0}}});
 if(keepExample)state.notes=state.notes.filter(n=>n.id==="previous");
+if(practice){
+  const {shift}=await import("../src/model.ts");
+  const {practiceMap,recordTrial}=await import("../src/bookPractice.ts");
+  const today=state.notes[0].day,note=state.notes.find(n=>n.id==="previous");
+  Object.assign(note.document,{tags:["练习题"],title:"FIFO · 命中会改变次序吗？"});
+  note.text="命中已经装入的页面，不改变 FIFO 队列的顺序。";
+  const setup={year:"",number:"自编练习",topic:"FIFO",question:"按 FIFO，命中已经装入的页面时，需要把它移到队尾吗？",
+    hint:"想想这里的先后指装入还是访问。",answer:"不需要。FIFO 只考虑装入顺序。",photo:"",visible:100};
+  const draft={work:"不用移动。",cause:"",checked:true,helped:false};
+  const first=recordTrial({setup,draft,bookId:state.book,noteId:note.id,attempts:[],step:0,total:0},shift(today,-1),"独立完成");
+  state.bookPractice=[first];
+  assert.equal(first.due,today);assert.equal(practiceMap(state.bookPractice,"other").size,0);
+  const second=recordTrial({...first,draft},today,"独立完成");
+  assert.equal(second.due,shift(today,3));assert.equal(recordTrial({...second,draft},today,"独立完成").due,second.due);
+}
 await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),state,async(start,read,library)=>{
  let page;
  const btn=name=>page.getByRole("button",{name,exact:typeof name==="string"}).first();
@@ -192,13 +208,44 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      await click(/回到资料原文/);await page.locator(".tb-region").waitFor();
      await click("书架");await writeFile(join(library,"示例.md"),extra);await click("导入资料");
      await page.getByLabel("MD 阅读页 1",{exact:true}).waitFor();
-     await click("引用");await page.locator(".tb-link").filter({hasText:"旧版单出处"}).getByRole("button",{name:"打开笔记"}).click();
+     await click("引用");await page.locator(".tb-link").filter({hasText:practice?"FIFO · 命中":"旧版单出处"}).getByRole("button",{name:"打开笔记"}).click();
      await click(/回到资料原文/);await page.locator(".tb-page mark").first().waitFor();
      await click("摘录 / 提问");await page.getByLabel("保存到").selectOption(first.id);await click("确认追加到笔记");
      await page.locator(".ks-latest").filter({hasText:"MD 阅读页"}).waitFor();
      assert.equal(find().document.bookRefs.length,3);assert.equal(find().id,first.id);
      await shot("12 多处原文");
-     await open();await click("备份与迁移");await click("选择文件夹");
+     await open();
+     if(practice){
+       await click("我的题集");await click("开始练习");
+       const dialog=()=>page.getByRole("dialog",{name:"题集练习"});
+       for(const [name,value] of [["年份","2026"],["题号 / 小问","第 3 题（1）"],["知识点","页面置换"],
+         ["练习题干","三个页框，依次访问 1、2、3、1、4。按 LRU 访问 4 时，淘汰哪一页？"],
+         ["第一步提示","命中也会改变最近使用次序。"],["参考答案与解析","淘汰 2。再次命中 1 后，由旧到新为 2、3、1。"]]){
+         await dialog().getByRole("textbox",{name}).fill(value);
+       }
+       await dialog().getByRole("slider").press("Home");
+       for(let i=0;i<3;i++)await dialog().getByRole("slider").press("PageUp");
+       await click("保存并练习");
+       const work="我把最早装入的 1 换出。";
+       await dialog().getByLabel("我的作答").fill(work);await click("退出练习");
+       await open();await click("我的题集");await click("继续作答");
+       assert.equal(await dialog().getByLabel("我的作答").inputValue(),work);
+       assert.equal(await dialog().getByText(/淘汰 2。/).count(),0);
+       await shot("18 独立练习");await click("提示一步");await click("核对答案");
+       await dialog().getByText(/淘汰 2。/).waitFor();
+       assert.ok(await btn("独立完成").isDisabled());
+       await dialog().getByLabel("错因或下次提醒").fill("误用了 FIFO，LRU 命中后要更新次序。");
+       await click("需要重练");await btn("结束练习").waitFor();
+       await shot("19 练习复盘");await click("结束练习");
+       await click("总结回顾");await page.locator(".rv-practice").getByText(/误用了 FIFO/).waitFor();
+       await click("重练待巩固的 1 题");await dialog().getByLabel("我的作答").waitFor();
+       assert.equal(await dialog().getByLabel("我的作答").inputValue(),"");
+       await click("退出练习");await click("今日专注");await btn(/题集重练/).waitFor();
+       await shot("21 首页重练");await click(/题集重练/);
+       await dialog().getByText(/按 FIFO，命中/).waitFor();await click("退出练习");
+       await click("我的书架");
+     }
+     await click("备份与迁移");await click("选择文件夹");
      await page.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:18000});
      const {DatabaseSync}=await import("node:sqlite");
      const copy=join(library,"知时学习迁移副本","知时数据","学习资料");
@@ -211,15 +258,31 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
      }finally{db.close()}
      if(keepExample){
        // Only the self-authored migration copy, before it ever starts a WebView.
-       const dest=join(out,"408 跨页错题体验");
+       const dest=join(out,practice?"408 题集重练体验":"408 跨页错题体验");
        await mkdir(dest);
        await cp(join(library,"知时学习迁移副本"),dest,{recursive:true,force:false,errorOnExist:true});
-       console.log("已保留 408 跨页错题体验副本");return;
+       console.log("已保留独立体验副本",dest);return;
      }
      await open("learning");await click("我的题集");await click("错题");
      await page.getByLabel("筛选资料笔记").fill("#错题 LRU");
      await page.locator(".tb-index h3").filter({hasText:title}).waitFor();
      await shot("17 迁移后题集");
+     if(practice){
+       await page.getByLabel("练习进度").selectOption("retry");
+       await page.getByLabel("题目年份").selectOption("2026");
+       await page.getByLabel("筛选资料笔记").fill("误用了 FIFO");
+       await click("重新练习");
+       await page.locator(".ex-ref").first().click();await page.locator(".tb-region").waitFor();
+       await click("练习");await page.getByLabel("查找关联题").fill("LRU");
+       await page.locator(".ex-related").getByText("本页已关联").waitFor();
+       await shot("20 书页练习");await click("返回练习");
+       await page.getByText("已借助提示",{exact:true}).waitFor();
+       await click("编辑题目");await click("清除本题练习数据");await click("确认清除");
+       await click("书架");await click("我的题集");await page.getByLabel("筛选资料笔记").fill("#错题");
+       await btn("开始练习").waitFor();assert.equal(await page.locator(".tb-index h3").filter({hasText:title}).count(),1);
+       await click("今日专注");await btn(/题集重练/).waitFor();
+       console.log("题集草稿、遮挡、自评、复盘、迁移、筛选、回原页与返回练习通过");return;
+     }
      await page.locator(".tb-index button").filter({hasText:"PPTX 第 3 页"}).click();
      await page.locator(".tb-region").waitFor();await page.locator(".tb-ink path").first().waitFor();
      await click("知识笔记");await page.locator(".sm-toggle").click();

@@ -330,7 +330,7 @@ fn validate_backup(body: &str) -> R<()> {
             "active" => v.is_null(),
             "sectionMaps" | "noteShelf" | "chat" => v.is_object(),
             "items" | "logs" | "notes" | "schedule" | "weekTemplates" | "filingRules"
-            | "reviewCards" | "reviewScans" | "growth" => v.is_array(),
+            | "reviewCards" | "reviewScans" | "growth" | "bookPractice" => v.is_array(),
             _ => false,
         };
         if !allowed { return Err(invalid()); }

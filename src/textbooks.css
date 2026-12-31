@@ -106,9 +106,9 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb .tb-index article {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 0;border-top:1px solid var(--edge)}
 .tb .tb-index article>button {flex:none}
 .tb .tb-index article>div {min-width:0;overflow-wrap:anywhere}
-.tb .tb-index article>div>div {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.tb .tb-index article>div button {color:var(--green);background:var(--soft);font-size:13px;white-space:normal;text-align:left}
-.tb .tb-index article>div button:hover {background:var(--mint)}
+.tb .tb-index article>div:first-child>div {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tb .tb-index article>div:first-child button {color:var(--green);background:var(--soft);font-size:13px;white-space:normal;text-align:left}
+.tb .tb-index article>div:first-child button:hover {background:var(--mint)}
 .tb aside nav {padding:8px 4px;gap:0}
 .tb aside nav button {padding:5px 2px;white-space:nowrap}
 .tb .tb-page .tb-ink {mix-blend-mode:multiply}

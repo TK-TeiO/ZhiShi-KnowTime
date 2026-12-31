@@ -41,6 +41,7 @@ import {
 import { StudyReader, confirmDiscardNote } from "./StudyReader";
 import { KnowledgeNotes } from "./KnowledgeNotes";
 import { makeExcerpt } from "./bookExcerpt";
+import {emptyRecords,practiceMap,readyToReview,studyQuestions,replaceRecord} from "./bookPractice";
 import {sources as bookSources,sourceKey} from "./bookRef";
 import { TagExplorer } from "./TagExplorer";
 import type { TagHit } from "./tagIndex";
@@ -146,6 +147,7 @@ import "./companions.css";
 import "./appearance.css";
 import "./speech.css";
 import { ReviewStats } from "./ReviewStats";
+import { PracticeReview } from "./PracticeReview";
 import {
   LiveCompanion,
   LivePetButton,
@@ -479,6 +481,13 @@ function App({ initial }: { initial: Data }) {
     timerText = displayTime(d, now);
   const [openedNote, setOpenedNote] = useState<{entry:Entry;page?:number;term?:string;matchedPages?:number[];anchor?:string}>();
   const [bookJump,setBookJump]=useState<import("./bookRef").BookRef>();
+  const [exerciseQueue,setExerciseQueue]=useState<string[]>();
+  const exerciseDue=React.useMemo(()=>{
+    if(!d.bookPractice?.length)return [];
+    const rows=practiceMap(d.bookPractice,partnerBook);
+    return studyQuestions(d.notes).map(r=>r.note.id).filter(id=>readyToReview(rows.get(id),today))
+      .sort((a,b)=>rows.get(a)!.due!.localeCompare(rows.get(b)!.due!));
+  },[d.notes,d.bookPractice,partnerBook,today]);
   const [tagsOpen, setTagsOpen] = useState<{tag?:string}>();
   const openTags=React.useCallback((tag?:string)=>setTagsOpen({tag}),[]);
   async function visitTag(item:TagHit,notePage?:number,term?:string,matchedPages?:number[]){
@@ -682,7 +691,7 @@ function App({ initial }: { initial: Data }) {
         detail: n.day,
         message: isNote
           ? (dirty ? "未保存的修改也将丢失。" : "") +
-            "已保存的问答、题图和演示一起移入本机回收站。还原前，指向它的引用暂时失效。原对话、计时和独立记忆卡保留。" +
+            "已保存的问答、题图和演示一起移入本机回收站。还原前，指向它的引用暂时失效。原对话、计时、独立记忆卡和本机练习记录保留。" +
             (d.librarySync ? "下次 GitHub 同步会把删除传到其他设备，历史版本保留在仓库中。" : "")
           : "删除后无法恢复这篇记录，专注计时和原对话会保留。",
         action: isNote?"移到回收站":"删除记录",
@@ -1430,6 +1439,9 @@ function App({ initial }: { initial: Data }) {
                       <b>{d.notes.filter((n) => n.day === today).length}</b>
                     </div>
                   </div>
+                  {!!exerciseDue.length&&<button className="mr-today" onClick={()=>go(booksPage,()=>setExerciseQueue(exerciseDue))}>
+                    <BookOpen/>题集重练 <b>到期 {exerciseDue.length} 题</b>
+                  </button>}
                   {!!reviewCards.length&&<button className="mr-today" onClick={()=>openRecall({noteId:"",create:false})}>
                     <BookOpen/>记忆卡复习 <b>{due?"今日到期 "+due+" 张":"今日已完成"}</b>
                   </button>}
@@ -1636,6 +1648,9 @@ function App({ initial }: { initial: Data }) {
                 items={d.items}
                 onDay={selectDay}
               />
+              <PracticeReview notes={d.notes} records={d.bookPractice??emptyRecords} today={today}
+                bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"}
+                begin={ids=>go(booksPage,()=>setExerciseQueue(ids))}/>
               <section className="rv-details" id="dailyDetails">
                 <header>
                   <h2>当日明细 · {reviewDuration(sum(forDay(day)))}</h2>
@@ -1741,6 +1756,23 @@ function App({ initial }: { initial: Data }) {
           {booksMounted && <React.Suspense fallback={page===booksPage?<p>正在打开学习资料…</p>:null}>
             <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
               jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
+              reviewQueue={exerciseQueue} reviewed={()=>setExerciseQueue(undefined)}
+              bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"} today={today}
+              records={d.bookPractice??emptyRecords}
+              saveRecord={value=>patch({bookPractice:replaceRecord(ref.current.bookPractice??emptyRecords,value)})}
+              forgetRecord={id=>patch({bookPractice:ref.current.bookPractice?.filter(r=>r.bookId!==partnerBook||r.noteId!==id)})}
+              link={async(id,source)=>{
+                const note=ref.current.notes.find(n=>n.id===id&&n.kind==="知识笔记");
+                if(!note?.document)throw Error("笔记已移除。");
+                if(!await ask({title:"给这道题添加教材出处？",subject:note.document.title,
+                  message:"关联到 "+source.label+"，可在解题笔记中解除。不会复制教材正文。",action:"确认关联"}))return false;
+                if(!ref.current.notes.includes(note))throw Error("笔记已变化，请重新选择。");
+                const refs=bookSources(note.document);
+                if(refs.some(r=>sourceKey(r)===sourceKey(source)))return true;
+                if(!await writeNote({...note,document:{...note.document,bookRef:undefined,bookRefs:[...refs,source]}},false))
+                  throw Error("尚未保存到磁盘，请在主窗口重试。");
+                return true;
+              }}
               ask={q=>go(1,()=>{basket.show(false);chats.seed(q)})}
               notes={d.notes}
               backup={async()=>{

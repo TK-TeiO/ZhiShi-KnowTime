@@ -1,3 +1,14 @@
+.rv-practice > header,.rv-practice > div {
+  display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:6px 0;
+}
+.rv-practice > header {justify-content:space-between}
+.rv-practice > div b {padding:6px 10px; background:var(--soft); border-radius:8px}
+.rv-practice > button {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr) auto;
+  gap:12px; width:100%; text-align:left; padding:10px 0; border-top:1px solid var(--edge);
+}
+.rv-practice :is(strong,span){overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rv-practice > button small {color:var(--green)}
 main > .review.rv-page {
   max-width: 1320px;
   gap: 16px;

@@ -32,14 +32,16 @@ export function reviewList(cards:Card[],day:string,onlyDue:boolean,filter:Filter
 // A second correct answer on the same day and an early voluntary review
 // must not move a due date further into the future.
 export function gradeCard(card:Card,grade:Grade,day:string):Card{
-  const next={...card,attempts:card.attempts+1,last:day,grade};
+  return {...card,...reviewTiming(card,grade,day),attempts:card.attempts+1,last:day,grade};
+}
+export function reviewTiming(card:Pick<Card,"step"|"due"|"last">,grade:Grade,day:string){
   if(grade==="会了"){
-    if(!isDue(card,day)||card.last===day)return next;
+    if(card.due>day||card.last===day)return {step:card.step,due:card.due};
     const step=Math.min(card.step+1,intervals.length);
-    return {...next,step,due:shift(day,intervals[step-1])};
+    return {step,due:shift(day,intervals[step-1])};
   }
   const step=grade==="忘了"?0:Math.max(0,card.step-1);
-  return {...next,step,due:shift(day,1)};
+  return {step,due:shift(day,1)};
 }
 
 export function cardIssue(c:Content){
