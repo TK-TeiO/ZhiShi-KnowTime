@@ -23,6 +23,7 @@ import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 import type {Data,Entry} from "./model";
 import type {Bank} from "./questionBank";
 import {ResourceHub} from "./ResourceHub";
+import {useActivityTime} from "./useActivityTime";
 type Actions=ExcerptActions&PracticeProps&BankProps&{d:Data;patch:(update:Partial<Data>)=>void;openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
@@ -59,6 +60,14 @@ export default function TextbookShelf(props:Actions){
     previousBook.current=props.bookId;
   },[props.bookId]);
   const locked=copying||percent!==undefined;
+  const [readable,showReading]=useState(false);
+  const [answering,showPractice]=useState(false);
+  const [exam,showExam]=useState(false);
+  const kind=!props.active||locked?undefined:
+    question&&!paused?(answering?"practice":undefined):
+    reading?(readable?"reading":undefined):
+    view==="题库"&&exam?"exam":undefined;
+  useActivityTime(kind,props.bookId,props.d.activityTime,props.patch);
   async function copy(){
     if(locked||!await confirmAction({title:"创建学习迁移副本？",subject:"书架、批注、笔记、问答与学习记录",
       message:"将程序和已保存的内容复制到你选择的文件夹。副本未加密，排除服务配置和凭据，但会保留正文中的私人内容。请选私人目录并预留足够空间。",action:"选择文件夹"}))return;
@@ -113,7 +122,7 @@ export default function TextbookShelf(props:Actions){
     {question&&paused&&<div className="ex-resume"><span>练习中 · {question.note.document!.title}</span>
       <button onClick={()=>pause(false)}>返回练习</button><button onClick={()=>start([])}>收起</button></div>}
     {question&&!paused&&props.active&&<ExerciseDialog key={props.bookId+"/"+question.note.id}
-      {...props} row={question} record={journal.get(question.note.id)} close={()=>start([])}
+      {...props} row={question} onAnswering={showPractice} record={journal.get(question.note.id)} close={()=>start([])}
       next={queue.length>1?()=>start(queue.slice(1)):undefined}
       original={ref=>{
         const found=books.find(b=>b.id===ref.id);
@@ -123,7 +132,7 @@ export default function TextbookShelf(props:Actions){
       studyNote={entry=>{pause(true);props.openStudyNote(entry)}}
       visit={()=>{pause(true);props.visit(question.note.id)}}
       hint={q=>{pause(true);props.ask(q,question.refs)}}/>}
-    {reading?<Reader key={reading.id} {...props} practiceIndex={{...practiceIndex,questions:readerQuestions}} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
+    {reading?<Reader key={reading.id} {...props} onReading={showReading} practiceIndex={{...practiceIndex,questions:readerQuestions}} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
       <section className="tb-shelf">
         <div className="tb-title"><div><h2>学习资料 <small>书架 {books.length} 份</small></h2>
           <p>{hub?"发现和分享题库、计划书与知识笔记。下载后可以离线使用。":view==="题库"?"题库按需安装，练习和自评按计划书分别保存。":"支持 PDF、PPTX、Word（DOCX）、Markdown 和 EPUB。副本、索引与手写批注保存在本机。"}</p></div>
@@ -136,7 +145,7 @@ export default function TextbookShelf(props:Actions){
           disabled={!!remove||locked} onClick={()=>{receive(undefined);switchView(t)}}>{t}</button>)}</div>
         {hub?<ResourceHub d={props.d} patch={props.patch} active={props.active} locked={locked}
           preview={b=>{receive(b);switchView("题库")}}/>:
-        view==="题库"?<BankLibrary {...props} {...practiceIndex} initialPreview={incoming} books={books} locked={locked}/>:
+        view==="题库"?<BankLibrary {...props} {...practiceIndex} onExam={showExam} initialPreview={incoming} books={books} locked={locked}/>:
         view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}
@@ -167,7 +176,8 @@ export default function TextbookShelf(props:Actions){
 }
 
 type Tab="目录"|"查找"|"索引"|"摘录"|"引用"|"练习";
-function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts,practiceIndex,link,bankDraft,updateBank}:Actions&{
+function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts,practiceIndex,link,bankDraft,updateBank,onReading}:Actions&{
+  onReading:(ready:boolean)=>void;
   practiceIndex:PracticeIndex;
   book:Book;back:()=>void;parts:ClipPart[];stageParts:(parts:ClipPart[])=>void
 }){
@@ -195,6 +205,13 @@ function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,note
   const draftRef=useRef(new Map<number,string>());
   const [start,from]=useState(page),[end,to]=useState(page);
   const [painted,paint]=useState(0),[revision,refresh]=useState(0);
+  // Start at the first visible page. A normal page turn should not force
+  // another database write, but a failed render must stop the clock.
+  useLayoutEffect(()=>{
+    if(painted===page)onReading(true);
+    else if(error)onReading(false);
+  },[onReading,painted,page,error]);
+  useLayoutEffect(()=>()=>onReading(false),[onReading]);
   const readingPage=useRef<AbortController|undefined>(undefined);
   const stage=useRef<HTMLDivElement>(null),paper=useRef<HTMLCanvasElement>(null);
   const task=useRef<AbortController|undefined>(undefined);

@@ -10,6 +10,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export const native = isTauri();
 export const uid = () => crypto.randomUUID();
 export type Item = {
+  sharedPlanTitle?: string;
   id: string;
   name: string;
   parent: string;
@@ -56,6 +57,7 @@ export type Data = ChatSettings & {
   book: string;
   task: string;
   logs: Log[];
+  activityTime?: import("./activityTime").ActivitySpan[];
   active: Active | null;
   notes: Entry[];
   localExclusions?: string[];

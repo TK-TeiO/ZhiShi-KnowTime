@@ -331,7 +331,7 @@ fn validate_backup(body: &str) -> R<()> {
             "sectionMaps" | "noteShelf" | "chat" | "bankDraft" => v.is_object(),
             "items" | "logs" | "notes" | "schedule" | "weekTemplates" | "filingRules"
             | "reviewCards" | "reviewScans" | "growth" | "bookPractice" | "questionBanks"
-            | "bankPapers" | "bankReports" | "parkedBanks" => v.is_array(),
+            | "bankPapers" | "bankReports" | "parkedBanks" | "activityTime" => v.is_array(),
             _ => false,
         };
         if !allowed { return Err(invalid()); }

@@ -148,7 +148,8 @@ const rows=fields({
     independent:count,retry:count,helped:count,blank:count,written:count,score:optional(num),maxScore:optional(num),scored:optional(count)}))),
   questionBanks:optional(list(savedBank)),bankDraft:optional(savedDraft),parkedBanks:optional(list(savedDraft)),
   bookPractice:optional(list(bookPractice)),
-  items:list(fields({id,name:str,parent:str,target:num,due:str,done:bool})),book:id,task:id,
+  items:list(fields({id,name:str,parent:str,target:num,due:str,done:bool,sharedPlanTitle:text})),book:id,task:id,
+  activityTime:optional(list(fields({bookId:id,kind:oneOf("reading","practice","exam"),start:count,end:count}))),
   logs:list(fields({id,task:id,title:str,start:count,end:count,bookId:text,sessionId:text})),
   schedule:optional(list(fields({id,task:id,day,start:count,end:count,weekly:flag,
     until:optional(day),skips:optional(list(day)),parentId:text,origin:optional(day)}))),
@@ -187,6 +188,7 @@ function project(value:unknown) {
     }
   }
   for(const log of d.logs) check(log.end>=log.start);
+  for(const span of d.activityTime??[])check(span.end>span.start&&Number.isFinite(+new Date(span.end)));
   for(const s of d.schedule??[]) check(items.has(s.task)&&s.start<s.end&&s.end<=2880);
   for(const t of d.weekTemplates??[]) for(const s of t.entries)
     check(s.offset<=7&&s.start<1440&&s.start<s.end&&s.end<=s.start+1440);
@@ -211,6 +213,7 @@ export function previewBackup(raw:string) {
     "模拟 "+(d.bankReports?.length??0)+" 场、进行中 "+(d.bankPapers?.length??0)+" 场",
     "计划书 "+d.items.filter(i=>!i.parent).length,"任务 "+d.items.filter(i=>i.parent).length,
     "计时记录 "+d.logs.length,"日程 "+(d.schedule?.length??0),"笔记与手记 "+d.notes.length,
+    "阅读与做题 "+(d.activityTime?.length??0)+" 段",
     "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"题库 "+(d.questionBanks?.length??0)+" · 整理草稿 "+((d.parkedBanks?.length??0)+Number(!!d.bankDraft)),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
   ].join(" · ");
   return {body:JSON.stringify(d),summary,createdAt};

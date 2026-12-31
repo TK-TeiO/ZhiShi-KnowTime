@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ArrowRight,BookOpen,Check,ChevronRight,Lightbulb,RotateCcw,X} from "lucide-react";
 import {ask} from "./PromptHost";
 import {emptyTrial,photoIds,hasAnswer,questionImages,recordTrial,ratings,setupVersion,suggestedSetup,
@@ -10,6 +10,7 @@ import {problemNote} from "./bankBridge";
 import type {Entry} from "./model";
 
 type Props=PracticeProps&{
+  onAnswering:(active:boolean)=>void;
   studyNote:(entry:Entry)=>void;
   row:QuestionRow;record?:PracticeRecord;next?:()=>void;close:()=>void;
   original:(ref:BookRef)=>void;visit:()=>void;hint:(text:string)=>void;
@@ -20,7 +21,7 @@ import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
 import {ReportProblem} from "./CorrectionPanel";
 
-export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote}:Props){
+export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote,onAnswering}:Props){
   const {note,refs}=row;
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -62,6 +63,11 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
   }
   const photos=row.fromBank?Object.keys(note.document?.assets??{}):photoIds(note),images=questionImages(setup);
   const invalidImage=images.some(p=>!photos.includes(p.photo));
+  const answering=!editing&&!finished&&!invalidImage;
+  useLayoutEffect(()=>{
+    onAnswering(answering);
+    return ()=>onAnswering(false);
+  },[onAnswering,answering]);
   const last=current.attempts[0];
   async function saveSetup(){
     const clean={...setup,question:setup.question.trim(),answer:setup.answer.trim(),topic:setup.topic.trim(),number:setup.number.trim()};

@@ -1,4 +1,4 @@
-import {useMemo,useState} from "react";
+import {useLayoutEffect,useMemo,useState} from "react";
 import {ArrowLeft,BookOpen,Check,ChevronRight,Download,FileInput,FolderOpen,LibraryBig,Plus,Search,Shuffle} from "lucide-react";
 import {call} from "./model";
 import {ask} from "./PromptHost";
@@ -22,7 +22,7 @@ export type BankProps={
   banks?:Bank[];bankDraft?:BankDraft;token:string;updateBank:(change:BankChanges&ExamPatch)=>void;
   papers?:Paper[];reports?:Report[];parkedBanks?:BankDraft[];
 };
-type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean;initialPreview?:Bank};
+type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean;initialPreview?:Bank;onExam:(active:boolean)=>void};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const countAnswers=(b:Bank)=>b.questions.filter(q=>q.answer.trim()).length;
 function short(b:Bank){
@@ -50,7 +50,7 @@ function randomSample(ids:string[],count:number){
   return next.slice(0,count);
 }
 export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,begin,bookName,today,locked,bookId,records,
-  papers=[],reports=[],parkedBanks=[],questions,initialPreview}:Props){
+  papers=[],reports=[],parkedBanks=[],questions,initialPreview,onExam}:Props){
   const [id,open]=useState(""),[editing,edit]=useState(false);
   const [incoming,preview]=useState<Bank|undefined>(initialPreview),[url,link]=useState("");
   const [busy,lock]=useState(false),[problem,warn]=useState(""),[notice,say]=useState("");
@@ -59,6 +59,11 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   const [topic,setTopic]=useState(""),[exam,enter]=useState(false),[config,configure]=useState(false);
   const [minutes,time]=useState(30),[random,shuffle]=useState(false);
   const paper=papers.find(p=>p.bankId===id&&p.bookId===bookId);
+  const answering=!!(bank&&exam&&paper&&!paper.submitted);
+  useLayoutEffect(()=>{
+    onExam(answering);
+    return ()=>onExam(false);
+  },[answering,onExam]);
   const history=reports.filter(r=>r.bankId===id&&r.bookId===bookId);
   const inUse=(bid:string)=>papers.some(p=>p.bankId===bid);
   const hasDraft=(bid:string)=>bankDraft?.bank.id===bid||parkedBanks.some(d=>d.bank.id===bid);
