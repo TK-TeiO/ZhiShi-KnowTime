@@ -28,6 +28,7 @@ const approved = new Set([
   "test/native-picker.mjs",
   "test/native-picker.ps1",
   "test/shelf-copy.mjs",
+  "test/selection-proof.mjs",
   "index.html",
   "model.test.mjs",
   "demoProgress.test.mjs",

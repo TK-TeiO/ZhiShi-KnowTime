@@ -118,16 +118,27 @@ async function readText(page:ReaderPage){
 export interface OcrProvider {
   recognize(canvas:HTMLCanvasElement,signal:AbortSignal):Promise<Run[]>;
 }
+function localOcr<T extends Run[]|Run[][]>(canvas:HTMLCanvasElement,signal:AbortSignal,grouped:boolean){
+  signal.throwIfAborted();
+  const {width,height}=canvas;
+  const rgba=canvas.getContext("2d")!.getImageData(0,0,width,height).data;
+  const pixels=new Uint8Array(width*height);
+  for(let i=0;i<pixels.length;i++)pixels[i]=(rgba[i*4]*77+rgba[i*4+1]*150+rgba[i*4+2]*29)>>8;
+  return invoke<T>("book_ocr",pixels.buffer,{headers:{width:String(width),height:String(height),grouped:grouped?"1":"0"}});
+}
 export const windowsOcr:OcrProvider={
-  async recognize(canvas,signal){
-    signal.throwIfAborted();
-    const {width,height}=canvas;
-    const rgba=canvas.getContext("2d")!.getImageData(0,0,width,height).data;
-    const pixels=new Uint8Array(width*height);
-    for(let i=0;i<pixels.length;i++)pixels[i]=(rgba[i*4]*77+rgba[i*4+1]*150+rgba[i*4+2]*29)>>8;
-    return invoke<Run[]>("book_ocr",pixels.buffer,{headers:{width:String(width),height:String(height)}});
-  }
+  recognize:(canvas,signal)=>localOcr<Run[]>(canvas,signal,false)
 };
+// Keep the Windows line boundaries for crop proofing, including superscripts.
+export async function recognizeLines(canvas:HTMLCanvasElement,signal:AbortSignal){
+  const rows=await localOcr<Run[][]>(canvas,signal,true);
+  return rows.map(row=>{
+    const x=Math.min(...row.map(r=>r[1])),y=Math.min(...row.map(r=>r[2]));
+    const w=Math.max(...row.map(r=>r[1]+r[3]))-x,h=Math.max(...row.map(r=>r[2]+r[4]))-y;
+    const text=prose(row.map(([s,l,,width,height])=>[s,l,0,width,height])).trim();
+    return {area:{x,y,w,h},text};
+  }).filter(r=>r.text);
+}
 async function recognize(page:ReaderPage,provider:OcrProvider,signal:AbortSignal){
   const canvas=document.createElement("canvas");
   try{

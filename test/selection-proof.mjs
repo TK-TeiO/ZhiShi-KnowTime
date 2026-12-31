@@ -1,0 +1,165 @@
+// A locally drawn page with no text layer. Windows OCR is real, no model service.
+import {strict as assert} from "node:assert";
+import {cp,mkdir,writeFile} from "node:fs/promises";
+import {resolve,join} from "node:path";
+import {desktop} from "./desktop.mjs";
+import {fixture} from "./flow.mjs";
+import {setTimeout as wait} from "node:timers/promises";
+
+const expected=["自编例题 计算机组成原理","页大小为 4096 字节","64 + 128 = 192","2¹⁰ × 4 = 4096","x² + y² = 25","3.5 ÷ 0.5 = 7","a₁ + a₂ ≤ 16"];
+const out=resolve("测试输出/选区校对",new Date().toISOString().replace(/\D/g,""));
+await mkdir(out,{recursive:true});
+const keep=process.argv.includes("--keep-example");
+async function paper(p){
+  const jpeg=await p.evaluate(lines=>{
+    const c=document.createElement("canvas");c.width=1400;c.height=1200;
+    const g=c.getContext("2d");
+    g.fillStyle="white";g.fillRect(0,0,c.width,c.height);
+    g.fillStyle="#172b39";
+    lines.forEach((line,i)=>{
+      g.font=i<2?'50px "Microsoft YaHei"':'56px "Cambria Math", serif';
+      g.fillText(line,125,120+i*95);
+    });
+    g.font='38px "Microsoft YaHei"';g.fillText("未选区域 987654321",125,1050);
+    return c.toDataURL("image/jpeg",.97).split(",")[1];
+  },expected);
+  const bytes=Buffer.from(jpeg,"base64").toString("latin1");
+  const paint="q 700 0 0 600 0 0 cm /Scan Do Q";
+  const objects=[
+    "<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 700 600] /Resources << /XObject << /Scan 5 0 R >> >> /Contents 4 0 R >>",
+    "<< /Length "+paint.length+" >>\nstream\n"+paint+"\nendstream",
+    "<< /Type /XObject /Subtype /Image /Filter /DCTDecode /ColorSpace /DeviceRGB /BitsPerComponent 8 /Width 1400 /Height 1200 /Length "+bytes.length+" >>\nstream\n"+bytes+"\nendstream"
+  ];
+  let pdf="%PDF-1.5\n",xref="0000000000 65535 f \n";
+  objects.forEach((obj,i)=>{xref+=String(pdf.length).padStart(10,"0")+" 00000 n \n";pdf+=(i+1)+" 0 obj\n"+obj+"\nendobj\n"});
+  return Buffer.from(pdf+"xref\n0 6\n"+xref+"trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n"+pdf.length+"\n%%EOF","latin1");
+}
+const normalize=s=>s.replace(/\s/g,"");
+const result={expected,checks:[]};
+try{
+  await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),fixture(),async(start,read,dir)=>{
+    let p;
+    const click=name=>p.getByRole(name.startsWith("选取第 ")?"checkbox":"button",{name,exact:true}).first().click();
+    const shot=name=>p.screenshot({path:join(out,name+".png"),animations:"disabled"});
+    const saved=async check=>{
+      for(let i=0;i<75;i++){if(check(read()))return;await wait(100)}
+      assert.fail("未找到已保存的虚构记录");
+    };
+    const enter=async()=>{
+      p=await start();p.setDefaultTimeout(12000);
+      await p.locator(".growth-strip").waitFor();await p.context().setOffline(true);await click("学习资料");
+    };
+    await enter();
+    const pdf=await paper(p);
+    await writeFile(join(dir,"408 体验样书.pdf"),pdf);
+    await writeFile(join(out,"自编扫描页.pdf"),pdf);
+    await click("导入资料");
+    const crop=async()=>{
+      await p.locator(".tb-page canvas[aria-label='PDF 第 1 页']").waitFor();
+      await click("框选摘录");
+      const layer=p.locator(".tb-select");
+      await layer.evaluate(el=>el.scrollIntoView({block:"start"}));
+      const box=await layer.boundingBox();
+      await p.mouse.move(box.x+.04*box.width,box.y+.018*box.height);
+      await p.mouse.down();await p.mouse.move(box.x+.86*box.width,box.y+.626*box.height,{steps:6});await p.mouse.up();
+      await p.getByAltText("框选原图",{exact:true}).waitFor();
+    };
+    await crop();
+    const original=await p.getByAltText("框选原图",{exact:true}).getAttribute("src");
+    const excerpt=p.getByLabel("教材摘录",{exact:true});
+    const proof=p.getByRole("dialog",{name:"核对识别文字"});
+    const fields=proof.locator(".proof-row textarea");
+    const review=async()=>{
+      await click("用 Windows 识别选区");
+      await proof.waitFor();
+      await proof.locator(".proof-row textarea,[role=alert]").first().waitFor({timeout:20000});
+      if(!await fields.count())throw Error(await proof.innerText());
+    };
+    try{
+      await excerpt.fill("之前的摘录");
+      await review();
+      const actual=await fields.evaluateAll(list=>list.map(n=>n.value));
+      result.actual=actual;
+      result.matches=expected.map(s=>actual.some(row=>normalize(row)===normalize(s)));
+      console.log(JSON.stringify({actual,matches:result.matches}));
+      assert.ok(actual.length>=2);
+      assert.ok(!normalize(actual.join("")).includes("987654321"));
+      await fields.nth(1).focus();
+      await shot("01 识别结果");
+      const first=await proof.locator(".proof-highlight").getAttribute("style");
+      await fields.last().focus();
+      assert.notEqual(await proof.locator(".proof-highlight").getAttribute("style"),first);
+      await click("放大原图");await click("适应宽度");
+      const formula=fields.nth(Math.min(3,actual.length-1));
+      await formula.fill("210 × 4 = 4096");
+      const select=async(a,b)=>formula.evaluate((el,[start,end])=>{el.focus();el.setSelectionRange(start,end)},[a,b]);
+      await select(1,3);await click("上标");assert.equal(await formula.inputValue(),expected[3]);
+      await select(1,3);await click("下标");assert.equal(await formula.inputValue(),"2₁₀ × 4 = 4096");
+      await select(1,3);await click("普通");assert.equal(await formula.inputValue(),"210 × 4 = 4096");
+      await select(4,5);await click("≤");assert.equal(await formula.inputValue(),"210 ≤ 4 = 4096");
+      await select(4,5);await click("上标");
+      assert.equal(await formula.inputValue(),"210 ≤ 4 = 4096");
+      result.checks.push("上下标、还原数字、替换符号、非数字不改写");
+      await click("取消全选");assert.ok(await btnDisabled(proof,"追加到摘录"));
+      await click("全选");await fields.first().fill("临时校正");
+      await click("恢复第 1 行");assert.equal(await fields.first().inputValue(),actual[0]);
+      await click("忽略");assert.equal(await excerpt.inputValue(),"之前的摘录");
+      result.checks.push("选区边界、原图定位、缩放、全选、恢复单行与忽略");
+      await review();
+      await click("取消全选");await click("选取第 1 行");
+      await fields.first().fill("字".repeat(6001));assert.ok(await btnDisabled(proof,"替换摘录文字"));
+      await fields.first().fill("字".repeat(5999));assert.ok(await btnDisabled(proof,"追加到摘录"));
+      assert.ok(!await btnDisabled(proof,"替换摘录文字"));
+      await fields.first().fill(expected[3]);await click("追加到摘录");
+      assert.equal(await excerpt.inputValue(),"之前的摘录\n"+expected[3]);
+      await click("撤销识别文字");assert.equal(await excerpt.inputValue(),"之前的摘录");
+      result.checks.push("6000 字边界、追加与撤销");
+      await review();await click("取消全选");
+      for(const i of [0,1]){
+        await click("选取第 "+(i+1)+" 行");await fields.nth(i).fill(expected[i]);
+      }
+      if(actual.length>3){
+        await click("选取第 4 行");await fields.nth(3).fill("210 × 4 = 4096");
+        await select(1,3);await click("上标");assert.equal(await fields.nth(3).inputValue(),expected[3]);
+      }else await fields.nth(1).fill(expected[1]+"\n"+expected[3]);
+      await shot("02 逐行校正");
+      await click("替换摘录文字");
+      const corrected=[expected[0],expected[1],expected[3]].join("\n");
+      assert.equal(await excerpt.inputValue(),corrected);
+      await click("合为一题加入题库草稿");
+      await saved(d=>d.bankDraft?.bank.questions[0]?.question===corrected);
+      const q=read().bankDraft.bank.questions[0];
+      assert.equal(q.picture,original);assert.ok(q.source.area);
+      await crop();await review();await click("取消全选");await click("选取第 1 行");
+      await fields.first().fill(corrected);
+      await click("写入摘录");
+      const title="虚构示例 · 页大小与指数";
+      await p.getByLabel("摘录标题").fill(title);
+      await click("创建笔记草稿");await click("保存笔记");
+      const note=d=>d.notes.find(n=>n.document?.title===title);
+      await saved(d=>!!note(d));
+      assert.ok(note(read()).text.includes(expected[3]));
+      assert.ok(Object.values(note(read()).document.assets).includes(original));
+      await enter();await click("题库");await click("继续整理");
+      await p.getByLabel("题库名称").waitFor();
+      assert.equal(read().bankDraft.bank.questions[0].question,corrected);
+      await click("知识笔记");await p.locator(".kn-list b").filter({hasText:title}).first().click();
+      await p.getByRole("button",{name:/回到资料原文/}).first().click();
+      await p.locator(".tb-region").waitFor();
+      await shot("03 重开回原图");
+      await click("识别本页");await p.getByRole("button",{name:"重新识别",exact:true}).waitFor({timeout:20000});
+      result.checks.push("题库和笔记保存校正结果与完整选区图片、重开回原页、整页 OCR");
+      if(keep){
+        await click("书架");await click("备份与迁移");await click("选择文件夹");
+        await p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:25000});
+        await cp(join(dir,"知时学习迁移副本"),join(out,"独立体验"),{recursive:true,force:false,errorOnExist:true});
+      }
+      result.passed=true;
+    }catch(e){await shot("定位问题");throw e}
+  });
+}finally{
+  console.log("测试输出/选区校对/"+out.split(/[\\/]/).at(-1));
+  await writeFile(join(out,"实测.json"),JSON.stringify(result,null,2));
+}
+function btnDisabled(scope,name){return scope.getByRole("button",{name,exact:true}).isDisabled()}

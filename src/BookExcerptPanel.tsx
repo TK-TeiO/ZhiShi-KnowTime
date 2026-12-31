@@ -1,7 +1,7 @@
-import {useState,useEffect,useRef} from "react";
+import {useState,useEffect} from "react";
 import {excerptTitle,exerciseTags,type BookExcerpt,type ClipPart} from "./bookExcerpt";
 import {sourceKey,type BookRef} from "./bookRef";
-import {windowsOcr,prose} from "./textbooks";
+import {SelectionProof} from "./SelectionProof";
 import type {Entry} from "./model";
 
 import type {BankDraft} from "./questionBank";
@@ -18,27 +18,11 @@ type Props=ExcerptActions&{
   ask:(q:string,refs?:BookRef[])=>void;reset:()=>void;redraw:()=>void;
 };
 export function BookExcerptPanel({source,chapter,image,inkImage,text,edit,ask,reset,redraw,notes,note,parts,stage,clear,bankDraft,putInBank}:Props){
-  const [ink,usePen]=useState(false),[reading,recognizing]=useState(false),[ocr,preview]=useState("");
-  const signal=useRef<AbortController>(undefined);
+  const [ink,usePen]=useState(false),[proof,showProof]=useState(false);
+  const [previous,undo]=useState<string>();
   useEffect(()=>{
-    const current=new AbortController();signal.current=current;preview("");recognizing(false);warn("");usePen(false);
-    return ()=>current.abort();
+    undo(undefined);showProof(false);warn("");usePen(false);
   },[source.page,image]);
-  async function recognize(){
-    const ctrl=signal.current;
-    if(!ctrl)return;
-    recognizing(true);warn("");
-    try{
-      const img=new Image();img.src=image!;await img.decode();
-      const canvas=document.createElement("canvas");canvas.width=img.width;canvas.height=img.height;
-      canvas.getContext("2d")!.drawImage(img,0,0);
-      const result=prose(await windowsOcr.recognize(canvas,ctrl.signal)).trim();
-      if(ctrl.signal.aborted)return;
-      if(!result)warn("未识别到文字，可直接保存题图。");
-      else preview(result.slice(0,6000));
-    }catch(e){if(!ctrl.signal.aborted)warn(String(e))}
-    finally{if(!ctrl.signal.aborted)recognizing(false)}
-  }
   const [title,rename]=useState(""),[section,group]=useState(""),[comment,write]=useState("");
   const [exercise,classify]=useState("");
   const [target,choose]=useState(""),[busy,saving]=useState(false),[error,warn]=useState("");
@@ -73,12 +57,14 @@ export function BookExcerptPanel({source,chapter,image,inkImage,text,edit,ask,re
     {image&&<><img src={imageToSave} alt="框选原图"/>
       {inkImage&&<label className="tb-keep"><input type="checkbox" checked={ink} onChange={e=>usePen(e.target.checked)}/>保留手写和荧光笔</label>}
       <div className="tb-row"><button onClick={redraw}>重新框选</button><button onClick={clear}>取消框选</button></div>
-      <button disabled={reading} onClick={()=>void recognize()}>{reading?"识别中…":"用 Windows 识别选区"}</button>
-      {ocr&&<><small>{ocr}</small><div className="tb-row"><button onClick={()=>preview("")}>忽略</button><button onClick={()=>{edit(ocr);preview("")}}>替换摘录文字</button></div></>}
+      <button disabled={busy} onClick={()=>showProof(true)}>用 Windows 识别选区</button>
+      {proof&&<SelectionProof image={image} title={source.label||"框选摘录"} existing={text} close={()=>showProof(false)}
+        accept={value=>{undo(text);edit(value);showProof(false)}}/>}
+      {previous!==undefined&&<button onClick={()=>{edit(previous);undo(undefined)}}>撤销识别文字</button>}
     </>}
     <small>{source.label}</small>
     <label>标题<input aria-label="摘录标题" value={title} onChange={e=>rename(e.target.value)} maxLength={80} placeholder={suggestion}/></label>
-    <label>原文<textarea aria-label="教材摘录" value={text} maxLength={6000} onChange={e=>edit(e.target.value)}
+    <label>原文<textarea aria-label="教材摘录" value={text} maxLength={6000} onChange={e=>{undo(undefined);edit(e.target.value)}}
       placeholder={image?"已保留题图，可补充图中文字。":"可手动填写，或先识别本页。"}/></label>
     {text.length>=6000&&<small>已达到 6000 字上限，请核对末尾。</small>}
     {hasCurrent?<div className="tb-row"><button disabled={busy||duplicate||list.length>10} onClick={()=>{stage(list);clear()}}>暂存本段</button>

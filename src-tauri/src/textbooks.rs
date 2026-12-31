@@ -657,6 +657,7 @@ pub async fn book_data(action: String, args: Value) -> R<Value> {
 
 #[tauri::command]
 pub async fn book_ocr(request: Request<'_>) -> R<Value> {
+    let grouped = request.headers().get("grouped").is_some_and(|v| v == "1");
     let w = number(&request, "width")?;
     let h = number(&request, "height")?;
     let b = raw(&request)?;
@@ -687,15 +688,21 @@ pub async fn book_ocr(request: Request<'_>) -> R<Value> {
             .map_err(err)?;
         let mut runs = vec![];
         for line in result.Lines().map_err(err)? {
+            let mut words = Vec::new();
             for word in line.Words().map_err(err)? {
                 let r = word.BoundingRect().map_err(err)?;
-                runs.push(json!([
+                words.push(json!([
                     word.Text().map_err(err)?.to_string(),
                     r.X / w as f32,
                     r.Y / h as f32,
                     r.Width / w as f32,
                     r.Height / h as f32
                 ]));
+            }
+            if grouped {
+                if !words.is_empty() { runs.push(Value::Array(words)); }
+            } else {
+                runs.extend(words);
             }
         }
         return Ok(Value::Array(runs));

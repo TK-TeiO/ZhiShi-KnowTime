@@ -1,0 +1,36 @@
+.tb .tb-proof{width:min(1080px,94vw);padding:0;max-width:96vw;max-height:94vh;overflow:hidden;background:var(--surface);color:var(--ink);border:1px solid var(--edge);border-radius:18px;box-shadow:0 22px 90px #0003}
+.tb-proof::backdrop{background:#17232c61}
+.proof-shell{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:min(670px,89vh)}
+.proof-top,.proof-actions,.proof-bar{display:flex;align-items:center;gap:10px}
+.proof-top{padding:18px 22px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+.proof-top strong{font-size:18px}
+.tb .proof-top small{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.proof-columns{display:grid;grid-template-columns:1.1fr 1fr;grid-template-rows:minmax(0,1fr);min-height:0}
+.proof-source,.proof-copy{display:flex;min-width:0;min-height:0;flex-direction:column;padding:14px 18px 18px}
+.proof-source{background:var(--soft);border-right:1px solid var(--edge)}
+.proof-bar{justify-content:space-between;min-height:34px}
+.proof-symbols{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}
+.tb .proof-symbols button{padding:4px 8px;min-width:28px;min-height:29px;background:var(--soft);font-size:14px;border-radius:6px}
+.tb .proof-symbols button:hover{box-shadow:inset 0 0 0 1px var(--green)}
+.tb .proof-copy>small{padding:5px 0;color:var(--green)}
+.proof-scroll{overflow:auto;min-height:0;scrollbar-width:thin;padding:6px 2px}
+.proof-source .proof-scroll{margin-top:10px}
+.proof-image{position:relative;overflow:hidden;box-shadow:0 2px 8px #0001}
+.tb .tb-proof .proof-image img{max-height:none;height:auto;display:block;width:100%;border:none;border-radius:0}
+.proof-highlight{position:absolute;outline:2px solid #16806b;outline-offset:3px;background:#1baf7d14;pointer-events:none}
+.proof-row{display:flex;align-items:flex-start;gap:8px;border:1px solid transparent;border-bottom-color:var(--edge);padding:6px;margin:2px 0}
+.proof-row[data-active=true]{border-color:#379b84;border-radius:9px;background:#1595740c}
+.tb .tb-proof .proof-row label{display:flex;align-items:center;min-width:38px;gap:6px;cursor:pointer;padding:9px 0;font-variant-numeric:tabular-nums}
+.tb .tb-proof .proof-row input{width:15px;height:15px;accent-color:#167461;margin:0}
+.tb .tb-proof .proof-row textarea{height:auto;field-sizing:content;min-height:37px;max-height:168px;resize:vertical;flex:1;line-height:1.5;padding:7px;border-color:transparent;background:transparent;font-size:14px}
+.tb .tb-proof .proof-row textarea:focus{background:var(--surface)}
+.tb .proof-bar button,.tb .proof-row button{font-size:13px;padding:6px;color:var(--green)}
+.proof-actions{padding:14px 20px;border-top:1px solid var(--edge);justify-content:flex-end;flex-wrap:wrap}
+.tb .proof-actions small{margin-right:auto}
+.tb .proof-actions button{padding:9px 14px}
+@media(max-width:780px){
+  .proof-columns{grid-template-columns:100%;grid-template-rows:minmax(0,40%) minmax(0,60%)}
+  .proof-source,.proof-copy{padding:7px 10px}
+  .proof-top,.proof-actions{padding:10px;gap:5px}
+  .tb .proof-actions button{padding:7px}
+}
