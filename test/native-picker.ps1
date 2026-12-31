@@ -1,5 +1,5 @@
 # Select only the newly-created temporary folder in this test's own dialog.
-param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$DialogTitle,[switch]$Cancel)
+param([Parameter(Mandatory)][string]$Root,[Parameter(Mandatory)][string]$DialogTitle,[switch]$Cancel,[switch]$Shelf)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $Root = (Resolve-Path -LiteralPath $Root).Path
@@ -64,6 +64,7 @@ if ($button -eq [IntPtr]::Zero) {throw "No dialog button"}
 if (!$Cancel) {
     $field = [PickerControls]::FolderEdit($window)
     if ($field -eq [IntPtr]::Zero) {throw "No folder edit"}
-    if ([PickerControls]::SendMessage($field,12,[IntPtr]::Zero,$Root) -eq [IntPtr]::Zero) {throw "Selection failed"}
+    $destination = if ($Shelf) {Join-Path $Root "知时数据"} else {$Root}
+    if ([PickerControls]::SendMessage($field,12,[IntPtr]::Zero,$destination) -eq [IntPtr]::Zero) {throw "Selection failed"}
 }
 [void][PickerControls]::SendMessage($button,245,[IntPtr]::Zero,$null)

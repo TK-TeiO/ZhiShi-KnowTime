@@ -353,21 +353,75 @@ fn validate_backup(body: &str) -> R<()> {
     Ok(())
 }
 
-fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
-    write_copy(parent, body, exe, false)
+#[tauri::command]
+pub async fn learning_copy_info(bytes: u64) -> R<serde_json::Value> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let exe = std::env::current_exe().map_err(err)?;
+        let info = crate::copy_target::estimate(&exe, bytes, true)?;
+        Ok(serde_json::json!({"count":info.count, "files":info.files, "required":info.required}))
+    }).await.map_err(err)?
 }
 
-fn write_copy(parent:&Path,body:&str,exe:&Path,with_shelf:bool)->R<String>{
+enum CopyPhase { Running, Cancelled, Publishing }
+static ACTIVE_COPY: std::sync::Mutex<Option<(String, CopyPhase)>> = std::sync::Mutex::new(None);
+struct ShelfJob(tauri::ipc::Channel<serde_json::Value>);
+impl ShelfJob {
+    fn begin(id: String, progress: tauri::ipc::Channel<serde_json::Value>) -> R<Self> {
+        let mut active = ACTIVE_COPY.lock().map_err(err)?;
+        if active.is_some() { return Err("另一个迁移任务正在运行，请等它完成后再试。".into()); }
+        *active = Some((id, CopyPhase::Running));
+        Ok(Self(progress))
+    }
+    fn checkpoint(&self, publish: bool) -> R<()> {
+        let mut active = ACTIVE_COPY.lock().map_err(err)?;
+        let (_, phase) = active.as_mut().ok_or("迁移已经结束。")?;
+        if matches!(phase, CopyPhase::Cancelled) { return Err("已取消备份。".into()); }
+        if publish { *phase = CopyPhase::Publishing; }
+        Ok(())
+    }
+}
+impl Drop for ShelfJob {
+    fn drop(&mut self) {
+        if let Ok(mut active) = ACTIVE_COPY.lock() { *active = None; }
+    }
+}
+
+#[tauri::command]
+pub fn cancel_learning_copy(job: String) -> R<bool> {
+    let mut active = ACTIVE_COPY.lock().map_err(err)?;
+    if let Some((id, phase)) = active.as_mut() {
+        if *id == job && matches!(phase, CopyPhase::Running) {
+            *phase = CopyPhase::Cancelled;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn independent_copy(parent: &Path, body: &str, exe: &Path) -> R<String> {
+    write_copy(parent, body, exe, None)
+}
+
+fn write_copy(parent:&Path,body:&str,exe:&Path,job:Option<&ShelfJob>)->R<String>{
     validate_backup(body)?;
     if !parent.is_absolute() || !parent.is_dir() {
         return Err("请选择已有的本地文件夹。".into());
     }
-    let root = parent.join(if with_shelf {"知时学习迁移副本"}else{COPY_DIR});
-    // Reserve the entire namespace, including storage.path, logs and WebView.
-    fs::create_dir(&root).map_err(|e| match e.kind() {
-        ErrorKind::AlreadyExists => "已有同名副本，请另选空文件夹。".to_owned(),
-        _ => err(e),
+    let name = if job.is_some() {"知时学习迁移副本"}else{COPY_DIR};
+    let info = crate::copy_target::estimate(exe, body.len() as u64, job.is_some())?;
+    let root = crate::copy_target::create(parent, name, info.required, |root| {
+        write_contents(root, body, exe, job)?;
+        if let Some(job) = job { job.checkpoint(true)?; }
+        Ok(())
     })?;
+    Ok(root.join("知时.exe").display().to_string())
+}
+
+fn write_contents(root:&Path,body:&str,exe:&Path,job:Option<&ShelfJob>)->R<()>{
+    if let Some(job) = job {
+        job.checkpoint(false)?;
+        let _ = job.0.send(serde_json::json!({"phase":"journal"}));
+    }
     let dir = root.join("知时数据");
     fs::create_dir(&dir).map_err(err)?;
     check_unused(&dir, DB)?;
@@ -382,9 +436,23 @@ fn write_copy(parent:&Path,body:&str,exe:&Path,with_shelf:bool)->R<String>{
         let same: bool = reopened.query_row("SELECT body=?1 FROM journal WHERE id=1", [body], |r| r.get(0)).map_err(err)?;
         if !same { return Err("恢复副本内容校验失败。".into()); }
     }
-    if with_shelf { super::textbooks::copy_shelf(&dir)?; }
+    if let Some(job) = job {
+        job.checkpoint(false)?;
+        let mut last = None;
+        super::textbooks::copy_shelf(&dir, |done, count, copied, bytes| {
+            job.checkpoint(false)?;
+            let now = std::time::Instant::now();
+            if done == count || last.is_none_or(|t| now.duration_since(t).as_millis() >= 120) {
+                let _ = job.0.send(serde_json::json!({"phase":"shelf","done":done,"count":count,"copied":copied,"bytes":bytes}));
+                last = Some(now);
+            }
+            Ok(())
+        })?;
+        job.checkpoint(false)?;
+        let _ = job.0.send(serde_json::json!({"phase":"program"}));
+    }
     // Publish the program last. Never copy the original user data directory.
-    let mut program = NamedTempFile::new_in(&root).map_err(err)?;
+    let mut program = NamedTempFile::new_in(root).map_err(err)?;
     let mut source = File::open(exe).map_err(err)?;
     let size = source.metadata().map_err(err)?.len();
     if size == 0 || std::io::copy(&mut source, &mut program).map_err(err)? != size {
@@ -395,23 +463,28 @@ fn write_copy(parent:&Path,body:&str,exe:&Path,with_shelf:bool)->R<String>{
     tmp.persist_noclobber(dir.join(DB)).map_err(err)?;
     let path = root.join("知时.exe");
     program.persist_noclobber(&path).map_err(err)?;
-    Ok(path.display().to_string())
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn copy_learning_library(body:String)->R<Option<String>>{
+pub async fn copy_learning_library(body:String,job:String,progress:tauri::ipc::Channel<serde_json::Value>)->R<Option<String>>{
     #[cfg(windows)]
     return tauri::async_runtime::spawn_blocking(move || {
-        let parent=if cfg!(debug_assertions)
+        let testing=cfg!(debug_assertions)
             && std::env::args_os().nth(1).as_deref()==Some(std::ffi::OsStr::new("--test-window"))
-            && std::env::current_exe().map_err(err)?.file_name()==Some(std::ffi::OsStr::new("zhishi-ui-test.exe")){
+            && std::env::current_exe().map_err(err)?.file_name()==Some(std::ffi::OsStr::new("zhishi-ui-test.exe"));
+        let parent=if testing && std::env::var_os("ZHISHI_TEST_NATIVE_SHELF").is_none(){
             data_dir().map_err(err)?
         }else{
             let Some(choice)=pick_local(false)? else{return Ok(None)};
+            if testing && Path::new(&choice).canonicalize().map_err(err)? != data_dir().map_err(err)?.canonicalize().map_err(err)? {
+                return Err("测试只能选择临时学习库。".into());
+            }
             PathBuf::from(choice)
         };
         let exe=std::env::current_exe().map_err(err)?;
-        write_copy(&parent,&body,&exe,true).map(Some)
+        let job = ShelfJob::begin(job, progress)?;
+        write_copy(&parent,&body,&exe,Some(&job)).map(Some)
     }).await.map_err(err)?;
     #[cfg(not(windows))]
     Err("目前仅支持 Windows 桌面版".into())

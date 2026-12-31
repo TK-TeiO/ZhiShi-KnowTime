@@ -8,12 +8,14 @@ import {chromium} from "playwright-core";
 
 // Only the disposable copy receives a debugging port. Never attach to an existing window,
 // a fixed port, a normal browser, or a user's learning library.
-export async function desktop(exe, data, run, { offlineCatalog } = {}) {
+export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicker=false } = {}) {
   const {DatabaseSync}=await import("node:sqlite");
   const root=await mkdtemp(join(tmpdir(),"zhishi-ui-"));
   const copy=join(root,"zhishi-ui-test.exe");
   const library=join(root,"知时数据"), dbFile=join(library,"zhishi.sqlite3");
   const env={...process.env};
+  delete env.ZHISHI_TEST_NATIVE_SHELF;
+  if(nativeShelfPicker)env.ZHISHI_TEST_NATIVE_SHELF="1";
   // Never expose a real TTS account to the disposable test window.
   for(const name of Object.keys(env))if(name.toUpperCase()==="MOSSTTS_API_KEY")delete env[name];
   let child,browser;

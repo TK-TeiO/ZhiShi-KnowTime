@@ -34,7 +34,12 @@ fn content_id(hash: Sha256) -> String {
 }
 
 // Hash exactly the bytes written, without reading an entire textbook into memory.
-fn verified_copy(mut source: impl Read, mut output: impl Write, size: u64, id: &str) -> R<bool> {
+fn verified_copy(source: impl Read, output: impl Write, size: u64, id: &str) -> R<bool> {
+    checked_transfer(source, output, size, id, |_| Ok(()))
+}
+
+fn checked_transfer(mut source: impl Read, mut output: impl Write, size: u64, id: &str,
+                    mut progress: impl FnMut(u64) -> R<()>) -> R<bool> {
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 256 * 1024];
     let mut total = 0;
@@ -49,6 +54,7 @@ fn verified_copy(mut source: impl Read, mut output: impl Write, size: u64, id: &
         }
         output.write_all(&buffer[..n]).map_err(err)?;
         hash.update(&buffer[..n]);
+        progress(total)?;
     }
     Ok(total == size && content_id(hash).eq_ignore_ascii_case(id))
 }
@@ -150,8 +156,17 @@ mod backup_tests {
     }
 }
 
+// Estimate only the managed content. Leftover imports and repair backups are excluded.
+pub(crate) fn shelf_size() -> R<(u64, u64, u64)> {
+    db()?.query_row(
+        "SELECT count(*), coalesce(sum(size),0), (SELECT page_count FROM pragma_page_count) *
+         (SELECT page_size FROM pragma_page_size) FROM books",
+        [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    ).map_err(err)
+}
+
 // Read the manifest from a compact snapshot, never recurse over the user's folder.
-pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
+pub(crate) fn copy_shelf(dir: &Path, mut progress: impl FnMut(u64,u64,u64,u64) -> R<()>) -> R<()> {
     let target = dir.join("学习资料");
     fs::create_dir(&target).map_err(err)?;
     let path = target.join("shelf.sqlite3");
@@ -160,6 +175,11 @@ pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
         .map_err(err)?;
     let snapshot = Connection::open(&path).map_err(err)?;
     snapshot.execute_batch("VACUUM").map_err(err)?;
+    let (count, bytes): (u64,u64) = snapshot.query_row(
+        "SELECT count(*), coalesce(sum(size),0) FROM books", [], |r| Ok((r.get(0)?,r.get(1)?))
+    ).map_err(err)?;
+    let mut copied = 0;
+    progress(0,count,0,bytes)?;
     let mut query=snapshot.prepare("SELECT id,size,COALESCE(format,'PDF'),title FROM books LEFT JOIN book_formats ON books.id=book_formats.book").map_err(err)?;
     let rows = query
         .query_map([], |r| {
@@ -171,7 +191,7 @@ pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
             ))
         })
         .map_err(err)?;
-    for row in rows {
+    for (index,row) in rows.enumerate() {
         let (id, size, format, title) = row.map_err(err)?;
         if !matches!(format.as_str(), "PDF" | "PPTX" | "EPUB" | "MD" | "DOCX") {
             return Err("资料格式无效".into());
@@ -185,13 +205,17 @@ pub(crate) fn copy_shelf(dir: &std::path::Path) -> R<()> {
         }
         let mut output = NamedTempFile::new_in(&target).map_err(err)?;
         let input = fs::File::open(&source).map_err(err)?;
-        if !verified_copy(input, &mut output, size, &id)? {
+        if !checked_transfer(input, &mut output, size, &id, |written| {
+            progress(index as u64,count,copied+written,bytes)
+        })? {
             return Err(damaged());
         }
         output.as_file().sync_all().map_err(err)?;
         output
             .persist_noclobber(target.join(source.file_name().ok_or("资料文件名错误")?))
             .map_err(err)?;
+        copied += size;
+        progress(index as u64+1,count,copied,bytes)?;
     }
     Ok(())
 }

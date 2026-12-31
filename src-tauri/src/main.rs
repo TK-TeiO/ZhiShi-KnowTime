@@ -23,6 +23,7 @@ mod pet_codex;
 mod private_store;
 mod speech;
 mod storage;
+mod copy_target;
 mod textbooks;
 mod bank_download;
 mod resource_publish;
@@ -725,6 +726,8 @@ fn main() {
             storage::open_storage,
             storage::choose_storage,
             storage::restore_library_backup,
+            storage::learning_copy_info,
+            storage::cancel_learning_copy,
             storage::copy_learning_library,
             storage::change_storage
         ])

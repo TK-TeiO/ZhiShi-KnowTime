@@ -1821,10 +1821,9 @@ function App({ initial }: { initial: Data }) {
               }}
               ask={(q,refs)=>go(1,()=>{basket.show(false);chats.seed(q,"",refs)})}
               notes={d.notes}
-              backup={async()=>{
+              prepareBackup={async()=>{
                 await readyForMigration();
-                const body=previewBackup(encodeBackup(ref.current)).body;
-                return call<string|null>("copy_learning_library",{body});
+                return previewBackup(encodeBackup(ref.current)).body;
               }}
               practice={id=>openRecall({noteId:id,create:true})}
               relink={async(id,old,next)=>{

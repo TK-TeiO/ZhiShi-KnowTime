@@ -20,13 +20,22 @@ import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
-import type {Data,Entry} from "./model";
+import {call,type Data,type Entry} from "./model";
+import {Channel} from "@tauri-apps/api/core";
 import type {Bank} from "./questionBank";
 import {ResourceHub} from "./ResourceHub";
 import {useActivityTime} from "./useActivityTime";
 type Actions=ExcerptActions&PracticeProps&BankProps&{d:Data;patch:(update:Partial<Data>)=>void;openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
-  backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
+  prepareBackup:()=>Promise<string>;relink:Relink;practice:(id:string)=>void};
+type CopyInfo={count:number;files:number;required:number};
+type CopyProgress={phase:"journal"|"program"}|{phase:"shelf";done:number;count:number;copied:number;bytes:number};
+function sizeLabel(bytes:number){
+  const units=["B","KiB","MiB","GiB","TiB"];
+  let i=0;
+  while(bytes>=1024&&i<units.length-1){bytes/=1024;i++}
+  return Number(bytes.toFixed(1))+" "+units[i];
+}
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 const labels:Record<Kind,string>={text:"原文",ocr:"本机识别",scan:"无文字层",failed:"处理失败",corrected:"已手动校正"};
 const bounded=(n:number,max:number)=>Math.max(1,Math.min(max,Math.round(n)||1));
@@ -42,6 +51,9 @@ export default function TextbookShelf(props:Actions){
   const [incoming,receive]=useState<Bank>();
   const hub=view==="共享资料";
   const [copying,setCopying]=useState(false);
+  const [transfer,setTransfer]=useState<CopyProgress>();
+  const [stopping,stop]=useState(false);
+  const currentCopy=useRef("");
   const questions=useMemo(()=>studyQuestions(props.notes),[props.notes]);
   const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
   const [queue,start]=useState<string[]>([]),[paused,pause]=useState(false);
@@ -69,15 +81,44 @@ export default function TextbookShelf(props:Actions){
     view==="题库"&&exam?"exam":undefined;
   useActivityTime(kind,props.bookId,props.d.activityTime,props.patch);
   async function copy(){
-    if(locked||!await confirmAction({title:"创建学习迁移副本？",subject:"书架、批注、笔记、问答与学习记录",
-      message:"将程序和已保存的内容复制到你选择的文件夹。副本未加密，排除服务配置和凭据，但会保留正文中的私人内容。请选私人目录并预留足够空间。",action:"选择文件夹"}))return;
-    setCopying(true);say("正在准备副本，请等待完成后再移动文件。");
+    if(locked||currentCopy.current)return;
+    const job=crypto.randomUUID();
+    currentCopy.current=job;
+    setCopying(true);say("正在核对书架和学习记录…");
+    const progress=new Channel<CopyProgress>();
+    progress.onmessage=value=>{
+      if(currentCopy.current!==job)return;
+      say("");setTransfer(value);
+    };
     try{
       await flushInk();
-      const path=await props.backup();
+      const body=await props.prepareBackup();
+      const info=await call<CopyInfo>("learning_copy_info",{bytes:new Blob([body]).size});
+      if(!await confirmAction({title:"创建学习迁移副本？",
+        subject:"书架 "+info.count+" 份资料 · 原件共 "+sizeLabel(info.files),
+        detail:"含程序、批注、笔记、问答与学习记录，预计需要 "+Math.ceil(info.required/1048576)+" MiB 可用空间。",
+        message:"副本未加密，保留正文中的私人内容，排除服务配置与凭据。请选择私人文件夹。知时会检查可用空间，不覆盖同名副本。",action:"选择文件夹"})){
+        say("已取消备份。");return;
+      }
+      say("正在选择位置并检查可用空间…");
+      const path=await call<string|null>("copy_learning_library",{body,job,progress});
       say(path?"复制完成。请整份保留「知时学习迁移副本」文件夹，打开其中的程序："+path:"已取消备份。");
-    }catch(e){say("未完成备份。"+message(e)+" 如已创建目录，请勿使用未完成的副本。")}
-    finally{setCopying(false)}
+    }catch(e){say(message(e)==="已取消备份。"?message(e):"未完成备份。"+message(e))}
+    finally{
+      currentCopy.current="";progress.onmessage=()=>{};
+      setTransfer(undefined);stop(false);setCopying(false);
+    }
+  }
+  async function cancelCopy(){
+    const job=currentCopy.current;
+    if(!job||stopping)return;
+    stop(true);
+    try{
+      const accepted=await call<boolean>("cancel_learning_copy",{job});
+      if(!accepted&&currentCopy.current===job)stop(false);
+    }catch(e){
+      if(currentCopy.current===job){stop(false);say("取消请求失败。"+message(e))}
+    }
   }
   useEffect(()=>{
     if(!props.jumpTo||!ready||locked)return;
@@ -140,6 +181,15 @@ export default function TextbookShelf(props:Actions){
             {!hub&&view!=="题库"&&<button className="tb-cta" disabled={!!remove||copying} onClick={()=>void add()}><Import/>导入资料</button>}</div>:
             <button onClick={()=>upload.current?.abort()}>取消导入 · {percent}%</button>}
         </div>
+        {transfer&&<div className="tb-copy">
+          <div className="tb-row">
+            <strong>{stopping?"正在取消并清理临时文件…":transfer.phase==="journal"?"正在校验学习记录和书架目录":transfer.phase==="program"?"正在复制程序并完成校验":"正在复制并核对书架资料"}</strong>
+            {transfer.phase==="shelf"&&<span>已核对 {transfer.done} / {transfer.count} 份　{sizeLabel(transfer.copied)} / {sizeLabel(transfer.bytes)}</span>}
+            <button disabled={stopping} onClick={()=>void cancelCopy()}>取消备份</button>
+          </div>
+          <progress aria-label="迁移进度" max={transfer.phase==="shelf"?transfer.bytes||1:1} value={transfer.phase==="shelf"?transfer.copied:undefined}/>
+          <small>完成前请保持知时打开，并保持目标磁盘连接。</small>
+        </div>}
         {notice&&<p role="status">{notice}</p>}
         <div className="tb-tabs">{["我的书架","资料笔记","我的题集","题库","共享资料"].map(t=><button key={t} aria-pressed={view===t}
           disabled={!!remove||locked} onClick={()=>{receive(undefined);switchView(t)}}>{t}</button>)}</div>

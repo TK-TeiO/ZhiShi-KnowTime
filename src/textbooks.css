@@ -33,6 +33,11 @@ main.tb-main {display:flex;flex-direction:column;padding:0;overflow:hidden;backg
 .tb-book b {font-size:15px}
 .tb-book small {margin:2px 0}
 .tb progress {height:6px;width:100%;accent-color:var(--green);margin-top:8px}
+.tb-copy{padding:14px 18px;background:var(--soft);border-radius:12px;margin-bottom:16px}
+.tb-copy .tb-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+.tb-copy .tb-row span{color:var(--muted);font-variant-numeric:tabular-nums}
+.tb .tb-copy button{margin-left:auto;border:1px solid var(--edge);background:var(--surface)}
+.tb .tb-copy progress{display:block;height:8px;margin:10px 0 6px;accent-color:#26836b}
 .tb .tb-trash {position:absolute;top:9px;right:6px;color:var(--muted)}
 .tb-confirm {padding:14px;background:var(--soft);border-radius:10px;margin:15px 0}
 .tb-confirm button,.tb p button {display:inline-flex;color:var(--green)}

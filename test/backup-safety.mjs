@@ -11,7 +11,7 @@ import { encodeBackup, previewBackup } from "../src/libraryBackup.ts";
 
 const exe = resolve(process.argv[2] || ".tools/desktop-build/debug/zhishi.exe");
 const local = exe === resolve("知时.exe");
-const out = resolve("测试输出/备份安全",local?"本机交付":".");
+const out = resolve("测试输出/备份安全",new Date().toISOString().replace(/\D/g,""),local?"本机交付":"候选");
 await mkdir(out, {recursive:true});
 const checks = [];
 const pass = name => { checks.push(name); console.log("通过", name); };
@@ -65,6 +65,8 @@ async function damagedShelf(start,read,library,short=false) {
   }
   await shot(status,short?"04-资料截断":"03-资料校验");
   assert.match(await status.innerText(),/未完成备份.*示例.*校验失败.*重新导入/);
+  await missing(copy);
+  assert.ok(!(await readdir(library)).some(name=>name.startsWith(".zhishi-copy-")));
   await missing(join(copy,"知时数据","学习资料",digest(book)+".md"));
   await missing(join(copy,"知时.exe"));
   await missing(join(copy,"知时数据","zhishi.sqlite3"));
@@ -72,7 +74,7 @@ async function damagedShelf(start,read,library,short=false) {
   assert.equal(await readFile(join(library,"示例.md"),"utf8"),book);
   pass((short?"截断":"等长改写")+"的资料不能发布迁移程序或学习库，原件和当前笔记不变");
   if (short) {
-    // The failed copy may have left a partial folder. A retry may never overwrite it.
+    // A folder created by someone else after the failure must never be overwritten.
     await mkdir(copy,{recursive:true});
     const marker = join(copy,"保留文件.txt");
     await writeFile(marker,"虚构占位文件",{flag:"wx"});
@@ -84,6 +86,13 @@ async function damagedShelf(start,read,library,short=false) {
     await missing(join(copy,"知时数据","zhishi.sqlite3"));
     assert.equal(await readFile(marker,"utf8"),"虚构占位文件");
     pass("恢复测试原件后重试，已有目录内文件不被覆盖");
+  }else{
+    await button(p,"导入资料").click();
+    await status.filter({hasText:/已修复书架副本/}).waitFor();
+    await confirm();await button(p,"选择文件夹").click();
+    await status.filter({hasText:/复制完成/}).waitFor({timeout:20000});
+    assert.equal(await readFile(join(copy,"知时数据","学习资料",digest(book)+".md"),"utf8"),book);
+    pass("清理不完整副本，修复资料后可在原位置直接重试");
   }
 }
 
