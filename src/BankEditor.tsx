@@ -10,6 +10,7 @@ import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply} from
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
 import {localOnly} from "./excerpts";
 import {ProblemText} from "./ProblemText";
+import {CorrectionInbox} from "./CorrectionPanel";
 import "./bankEditorVolumes.css";
 
 type Props={
@@ -236,6 +237,10 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
         <input aria-label="版本说明" value={bank.revisionNote??""} maxLength={400} placeholder="例如新增 2024 年卷，修正 2023 年卷第 8 题答案"
           onChange={e=>modify({revisionNote:e.target.value})}/>
       </label>
+      {draft.origin&&<CorrectionInbox draft={draft} update={change} run={run} locate={(index,scroll)=>{
+        review(index,volumeOf(qs[index]));
+        if(scroll)requestAnimationFrame(()=>side.current?.nextElementSibling?.scrollIntoView({block:"start"}));
+      }}/>}
       <div className="qb-volume-source">
         <label>导入卷名（可选）
           <input aria-label="导入卷名" list="qb-volume-options" value={draft.volume??""} maxLength={60} disabled={volumeLocked}

@@ -14,6 +14,7 @@ type Props=PracticeProps&{
 import {ExercisePad} from "./ExercisePad";
 import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
+import {ReportProblem} from "./CorrectionPanel";
 
 export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next}:Props){
   const {note,refs}=row;
@@ -111,6 +112,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           {tip&&<div className="ex-callout ex-prose"><ProblemText text={setup.hint}/></div>}
           {!draft.checked&&setup.question&&<small>去问答只预填题干和推导文字，不带题图和手写。由你确认发送，按借助提示记录。</small>}
           {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose"><ProblemText text={setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}/></div></div>}
+          {draft.checked&&row.correctionTarget&&<ReportProblem target={row.correctionTarget}/>}
           {row.fromBank&&<small>个人编辑只影响当前计划。{row.ai?"本题经 AI 整理，请对照原题核实。":""}</small>}
           {(!row.fromBank||refs.length>0)&&<h3>资料出处</h3>}
           {refs.map((ref,i)=><button key={i} className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();original(ref)}}>

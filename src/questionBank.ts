@@ -1,5 +1,6 @@
 import {readBookRef,type BookRef} from "./bookRef.ts";
 import {revisionOf} from "./noteLayout.ts";
+import {savedCorrections,type Correction} from "./bankCorrections.ts";
 import type {Entry} from "./model";
 import type {QuestionRow,QuestionSetup} from "./bookPractice";
 
@@ -14,7 +15,7 @@ export type Bank={
   previous?:Bank;
 };
 export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string};
-export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string};
+export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[]};
 export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft};
 export const limit=16*1024*1024;
 export const blankProblem=():Problem=>({id:crypto.randomUUID(),number:"",topic:"",question:"",answer:"",hint:""});
@@ -86,7 +87,9 @@ export function savedBank(v:unknown):Bank{
 export function savedDraft(value:unknown):BankDraft{
   const v=object(value);
   ensure(Array.isArray(v.pending)&&v.pending.length<=1000);
-  return {bank:projectBank(v.bank,true,true),answers:field(v.answers,60000),
+  const bank=projectBank(v.bank,true,true);
+  return {bank,answers:field(v.answers,60000),
+    corrections:savedCorrections(v.corrections,bank),
     volume:v.volume===undefined?undefined:field(v.volume,60),
     input:v.input===undefined?undefined:field(v.input,120000),
     origin:v.origin===undefined?undefined:field(v.origin,128),
@@ -120,13 +123,14 @@ export function problemKey(bank:Bank,q:Problem){
 export function bankRows(banks?:Bank[]):QuestionRow[]{
   return (banks??[]).flatMap(bank=>bank.questions.map((q,i)=>{
     const refs=q.source?[q.source]:[],photo=q.picture?"figure":"";
-    const label=[bank.title,q.volume].filter(Boolean).join(" · ");
+    const label=q.volume&&!bank.title.endsWith(" · "+q.volume)?bank.title+" · "+q.volume:bank.title;
     const title=label+" · "+(q.number||"第 "+(i+1)+" 题");
     const note:Entry={id:problemKey(bank,q),kind:"题库练习",day:"",text:q.question,
       document:{title,section:bank.title,version:1,pages:[],assets:q.picture?{figure:q.picture}:undefined}};
     const initial:QuestionSetup={number:q.number,topic:q.topic,year:bank.year,question:q.question,
       answer:q.answer,hint:q.hint,photo,visible:100};
-    return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:label,ai:q.ai};
+    return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:label,ai:q.ai,
+      correctionTarget:{bankId:bank.id,edition:bank.edition,q}};
   }));
 }
 export function install(banks:Bank[],bank:Bank){

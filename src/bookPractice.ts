@@ -43,7 +43,8 @@ export function studyQuestions(notes:Entry[]){
     return refs.length?[{note,refs,tags}]:[];
   });
 }
-export type QuestionRow=ReturnType<typeof studyQuestions>[number]&{initial?:QuestionSetup;fromBank?:string;ai?:true};
+export type QuestionRow=ReturnType<typeof studyQuestions>[number]&{initial?:QuestionSetup;fromBank?:string;ai?:true;
+  correctionTarget?:import("./bankCorrections").Target};
 export function allQuestions(notes:Entry[],banks?:Bank[]):QuestionRow[]{
   return [...studyQuestions(notes),...bankRows(banks)];
 }

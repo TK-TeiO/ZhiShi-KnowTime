@@ -1,5 +1,5 @@
 import {bankFile,blankBank,parseBank,savedBank,type Bank} from "./questionBank.ts";
-import {revisionOf} from "./noteLayout.ts";
+import {volumeIdentity} from "./bankCorrections.ts";
 
 export function volumeList(bank:Bank){
   const counts=new Map<string,{name:string;total:number;answered:number;images:number}>();
@@ -16,7 +16,7 @@ export function volumeList(bank:Bank){
 // Keep the same identity across subsequent exports of the same named volume.
 export function extractVolume(bank:Bank,name:string):Bank{
   const label=name||"未分卷";
-  return savedBank({...bank,previous:undefined,id:"volume-"+revisionOf(JSON.stringify([bank.id,name])),
+  return savedBank({...bank,previous:undefined,id:volumeIdentity(bank.id,name),
     title:bank.title.slice(0,97-label.length)+" · "+label,revisionNote:undefined,
     year:name.match(/(?:19|20)\d{2}/)?.[0]??bank.year,
     questions:bank.questions.filter(q=>(q.volume??"")===name)});

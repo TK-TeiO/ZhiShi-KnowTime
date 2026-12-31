@@ -99,6 +99,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   }
   async function commit(){
     if(!bankDraft)return;
+    if(bankDraft.corrections?.length)throw Error("还有待处理的纠错单，请采纳或略过后再入库。");
     if(inUse(bankDraft.bank.id))throw Error("还有未结束的模拟。请先在对应计划中交卷并完成自评，或放弃模拟。");
     const next=savedBank(bankDraft.bank);
     await verifyBankImages(next);
@@ -184,6 +185,9 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       </div>
       <h2>{bank.title}</h2><p>{short(bank)}</p>
       {bank.revisionNote&&<p>版本说明　{bank.revisionNote}</p>}
+      <details className="qb-help"><summary>如何提交或处理纠错？</summary>
+        <p>练习中点「核对答案 → 反馈这道题」，导出 .zqc 纠错单，自己发给整理者。题库整理者点「编辑题库 → 导入纠错单」逐条核对，确认入库后再导出新版。</p>
+      </details>
       {volumes.some(v=>v.name)&&<div className="qb-line qb-volumes">
         <label>按卷练习
           <select aria-label="按卷练习" value={volume===null?"":volumes.findIndex(v=>v.name===volume)} onChange={e=>{
