@@ -6,7 +6,11 @@ import {emptyTrial,photoIds,hasAnswer,questionImages,recordTrial,ratings,setupVe
 import type {BookRef} from "./bookRef";
 import "./exercise.css";
 
+import {problemNote} from "./bankBridge";
+import type {Entry} from "./model";
+
 type Props=PracticeProps&{
+  studyNote:(entry:Entry)=>void;
   row:QuestionRow;record?:PracticeRecord;next?:()=>void;close:()=>void;
   original:(ref:BookRef)=>void;visit:()=>void;hint:(text:string)=>void;
 };
@@ -16,7 +20,7 @@ import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
 import {ReportProblem} from "./CorrectionPanel";
 
-export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next}:Props){
+export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote}:Props){
   const {note,refs}=row;
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -27,6 +31,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
   const current:PracticeRecord=record??{noteId:note.id,bookId,attempts:[],total:0,step:0,setup:row.initial};
   const [setup,change]=useState(()=>current.setup??suggestedSetup(note));
   const [editing,edit]=useState(!current.setup);
+  const [includeWork,include]=useState(false);
   const [finished,finish]=useState(false);
   const [tip,reveal]=useState(false),[error,warn]=useState("");
   const [draft,set]=useState(current.draft??emptyTrial);
@@ -112,7 +117,19 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
           {tip&&<div className="ex-callout ex-prose"><ProblemText text={setup.hint}/></div>}
           {!draft.checked&&setup.question&&<small>去问答只预填题干和推导文字，不带题图和手写。由你确认发送，按借助提示记录。</small>}
           {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose"><ProblemText text={setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}/></div></div>}
-          {draft.checked&&row.correctionTarget&&<ReportProblem target={row.correctionTarget}/>}
+          {draft.checked&&row.correctionTarget&&<>
+            <div className="ex-tools">
+              <button onClick={()=>{
+                try{
+                  const entry=problemNote(today,note.document!.title,row.correctionTarget!,draft,includeWork);
+                  flush();studyNote(entry);
+                }catch(e){warn(e instanceof Error?e.message:"无法创建复盘笔记。")}
+              }}>创建复盘笔记</button>
+              <label style={{display:"flex",alignItems:"center"}}><input style={{width:"auto"}} type="checkbox" checked={includeWork} onChange={e=>include(e.target.checked)}/>附上我的作答、手写与错因</label>
+            </div>
+            <small>按题库原文创建知识笔记，保留题图和本机教材出处。保存后按你的笔记同步设置处理。</small>
+            <ReportProblem target={row.correctionTarget}/>
+          </>}
           {row.fromBank&&<small>个人编辑只影响当前计划。{row.ai?"本题经 AI 整理，请对照原题核实。":""}</small>}
           {(!row.fromBank||refs.length>0)&&<h3>资料出处</h3>}
           {refs.map((ref,i)=><button key={i} className="ex-ref" onClick={()=>{if(!finished&&!draft.checked)update({helped:true},true);else flush();original(ref)}}>
@@ -160,7 +177,7 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
             </>}
           </>}
           {!!last&&(draft.checked||finished)&&<details className="ex-history" open={finished}><summary>练习记录 · 最近 {current.attempts.length} 次</summary>
-            {current.attempts.map((a,i)=><div key={i}><b>{a.day} · {a.rating}</b>
+            {current.attempts.map((a,i)=><div key={i}><b>{a.day} · {a.rating}{a.maxScore?" · 模拟 "+a.score+" / "+a.maxScore+" 分":""}</b>
               {a.version!==setupVersion(setup)&&<small> · 旧题面</small>}<p className="ex-prose">{a.work}</p>
               {a.ink?.some(p=>p.length)&&<ExercisePad pages={a.ink}/>}
               {a.cause&&<div className="ex-prose">{a.cause}</div>}</div>)}</details>}

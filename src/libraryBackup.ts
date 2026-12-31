@@ -138,14 +138,14 @@ const bookPractice=fields({
   setup:optional(fields({year:str,number:str,topic:str,question:str,hint:str,answer:str,...questionImage,
     more:optional(v=>{const images=list(fields(questionImage))(v);check(images.length<maxImages);return images})})),
   draft:optional(fields(trialFields)),
-  attempts:list(fields({...trialFields,day,rating:oneOf(...ratings),version:str})),
+  attempts:list(fields({...trialFields,day,rating:oneOf(...ratings),version:str,score:optional(num),maxScore:optional(num)})),
 });
 const rows=fields({
   bankPapers:optional(list(fields({id,bookId:id,bankId:id,started:count,minutes:count,submitted:optional(count),cursor:count,
-    answers:list(fields({key:id,work:str,marked:bool,rating:optional(oneOf(...ratings)),cause:str}))}))),
+    answers:list(fields({key:id,work:str,ink:trialFields.ink,sheet:trialFields.sheet,score:optional(num),marked:bool,rating:optional(oneOf(...ratings)),cause:str}))}))),
   bankReports:optional(list(fields({id,bookId:id,bankId:id,title:str,day,minutes:count,seconds:count,total:count,
-    independent:count,retry:count,helped:count,blank:count,written:count}))),
-  questionBanks:optional(list(savedBank)),bankDraft:optional(savedDraft),
+    independent:count,retry:count,helped:count,blank:count,written:count,score:optional(num),maxScore:optional(num),scored:optional(count)}))),
+  questionBanks:optional(list(savedBank)),bankDraft:optional(savedDraft),parkedBanks:optional(list(savedDraft)),
   bookPractice:optional(list(bookPractice)),
   items:list(fields({id,name:str,parent:str,target:num,due:str,done:bool})),book:id,task:id,
   logs:list(fields({id,task:id,title:str,start:count,end:count,bookId:text,sessionId:text})),
@@ -166,10 +166,11 @@ function unique(entries: {id:string}[]) {
 function project(value:unknown) {
   const d=rows(value);
   unique(d.bankPapers??[]);unique(d.bankReports??[]);
+  unique([...(d.parkedBanks??[]),...d.bankDraft?[d.bankDraft]:[]].map(draft=>draft.bank));
   for(const paper of d.bankPapers??[]){
     check(paper.minutes>0&&paper.minutes<=360&&paper.cursor<paper.answers.length&&paper.answers.length<=200);
     check(new Set(paper.answers.map(r=>r.key)).size===paper.answers.length);
-    check(paper.answers.every(r=>r.work.length<=6000&&r.cause.length<=1200));
+    check(paper.answers.every(r=>r.work.length<=6000&&r.cause.length<=1200&&(r.score===undefined||r.score>=0&&r.score<=1000&&Number.isInteger(r.score*2))));
   }
   for(const entries of [d.items,d.logs,d.notes,d.reviewCards??[],d.schedule??[],d.weekTemplates??[],d.questionBanks??[],
     d.chat.folders,d.chat.threads]) unique(entries);
@@ -209,7 +210,7 @@ export function previewBackup(raw:string) {
     "模拟 "+(d.bankReports?.length??0)+" 场、进行中 "+(d.bankPapers?.length??0)+" 场",
     "计划书 "+d.items.filter(i=>!i.parent).length,"任务 "+d.items.filter(i=>i.parent).length,
     "计时记录 "+d.logs.length,"日程 "+(d.schedule?.length??0),"笔记与手记 "+d.notes.length,
-    "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"题库 "+(d.questionBanks?.length??0)+(d.bankDraft?" · 含整理草稿":""),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
+    "复习卡 "+(d.reviewCards?.length??0),"题集练习 "+(d.bookPractice?.length??0),"题库 "+(d.questionBanks?.length??0)+" · 整理草稿 "+((d.parkedBanks?.length??0)+Number(!!d.bankDraft)),"成长记录 "+(d.growth?.length??0),"对话 "+d.chat.threads.length,
   ].join(" · ");
   return {body:JSON.stringify(d),summary,createdAt};
 }

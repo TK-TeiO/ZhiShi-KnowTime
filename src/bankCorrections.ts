@@ -12,7 +12,7 @@ export type Correction={
 export const fileLimit=48*1024;
 export const volumeIdentity=(parent:string,name:string)=>"volume-"+revisionOf(JSON.stringify([parent,name]));
 function basis(q:Problem,field:Field){
-  return revisionOf(JSON.stringify([q.question,q.answer,q.picture,field==="hint"||field==="topic"?q[field]:""]));
+  return revisionOf(JSON.stringify([q.question,q.answer,q.picture,field==="hint"||field==="topic"?q[field]:"",...q.extras??[]]));
 }
 function check(ok:unknown,message="纠错单格式有误，请重新导出。"):asserts ok{
   if(!ok)throw Error(message);

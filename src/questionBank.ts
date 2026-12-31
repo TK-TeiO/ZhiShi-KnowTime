@@ -6,7 +6,7 @@ import type {QuestionRow,QuestionSetup} from "./bookPractice";
 
 export type Problem={
   id:string;number:string;topic:string;question:string;answer:string;hint:string;
-  picture?:string;source?:BookRef;ai?:true;volume?:string;
+  picture?:string;extras?:string[];source?:BookRef;extraRefs?:BookRef[];ai?:true;volume?:string;points?:number;
 };
 export type Bank={
   id:string;title:string;year:string;author:string;edition:number;questions:Problem[];
@@ -16,7 +16,7 @@ export type Bank={
 };
 export type Batch={raw:string;ref?:BookRef;done?:true;volume?:string};
 export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[]};
-export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft};
+export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
 export const limit=16*1024*1024;
 export const blankProblem=():Problem=>({id:crypto.randomUUID(),number:"",topic:"",question:"",answer:"",hint:""});
 export const blankBank=():Bank=>({id:crypto.randomUUID(),title:"",year:"",author:"",edition:1,questions:[]});
@@ -51,7 +51,17 @@ function source(raw:unknown){
   if(raw===undefined)return;
   const ref=readBookRef(raw);
   ensure(ref);
-  return {id:ref.id,page:ref.page,term:ref.term,y:ref.y,label:ref.label};
+  return {id:ref.id,page:ref.page,term:ref.term,y:ref.y,label:ref.label,area:ref.area};
+}
+export function figures(q:Problem){return q.picture?[q.picture,...q.extras??[]]:[]}
+export function withFigures(q:Problem,pictures:string[]):Problem{
+  return {...q,picture:pictures[0],extras:pictures.length>1?pictures.slice(1):undefined};
+}
+export function references(q:Problem){return q.source?[q.source,...q.extraRefs??[]]:[]}
+export function questionSetup(bank:Bank,q:Problem):QuestionSetup{
+  return {number:q.number,topic:q.topic,year:bank.year,question:q.question,
+    answer:q.answer,hint:q.hint,photo:q.picture?"figure":"",visible:100,
+    more:q.extras?.map((_,i)=>({photo:"figure"+(i+2),visible:100}))};
 }
 function projectBank(input:unknown,local:boolean,draft=false):Bank{
   const raw=object(input),edition=raw.edition;
@@ -63,7 +73,12 @@ function projectBank(input:unknown,local:boolean,draft=false):Bank{
   const questions=raw.questions.map((v,i):Problem=>{
     const q=object(v),question=field(q.question,6000);
     ensure(draft||question.trim()||q.picture,"第 "+(i+1)+" 题缺少题干或图片。");
+    const extra=q.extras,refs=local?q.extraRefs:undefined,points=q.points;
+    ensure(extra===undefined||q.picture&&Array.isArray(extra)&&extra.length>0&&extra.length<10,"每题最多 10 张题图。");
+    ensure(refs===undefined||q.source&&Array.isArray(refs)&&refs.length<10,"每题最多 10 处来源。");
+    ensure(points===undefined||typeof points==="number"&&Number.isInteger(points*2)&&points>=0.5&&points<=1000,"第 "+(i+1)+" 题分值应为 0.5–1000，按半分递增。");
     return {id:id(q.id),number:field(q.number,60),topic:field(q.topic,60),question,
+      points,extras:extra?.map((v:unknown)=>image(v,i)),extraRefs:refs?.map((v:unknown)=>source(v)!),
       answer:field(q.answer,6000),hint:field(q.hint,1000),
       volume:q.volume===undefined?undefined:(draft?field(q.volume,60):field(q.volume,60).trim()||undefined),
       picture:q.picture===undefined?undefined:image(q.picture,i),ai:q.ai===true?true:undefined,
@@ -101,34 +116,35 @@ export function savedDraft(value:unknown):BankDraft{
 }
 export function bankFile(bank:Bank){
   // Always reconstruct the public payload, even when exporting an imported file.
-  return JSON.stringify({format:"zhishi-questions",version:1,bank:projectBank(bank,false)});
+  const clean=projectBank(bank,false);
+  const version=clean.questions.some(q=>q.extras||q.points!==undefined)?2:1;
+  return JSON.stringify({format:"zhishi-questions",version,bank:clean});
 }
 export function parseBank(raw:string){
   ensure(new TextEncoder().encode(raw).length<=limit,"题库文件不能超过 16 MiB。");
   let v;
   try{v=object(JSON.parse(raw.replace(/^\uFEFF/,"")))}catch{throw Error("不能读取文件，请使用知时题库文件。")}
-  ensure(v.format==="zhishi-questions"&&v.version===1,"无法识别题库版本。");
+  ensure(v.format==="zhishi-questions"&&(v.version===1||v.version===2),"无法识别题库版本。");
   return projectBank(v.bank,false);
 }
 // A new question or answer revision must never inherit the previous score.
-const revisions=new WeakMap<Problem,{question:string;answer:string;picture?:string;value:string}>();
+const revisions=new WeakMap<Problem,{question:string;answer:string;picture?:string;extras?:string[];value:string}>();
 export function problemKey(bank:Bank,q:Problem){
   let prior=revisions.get(q);
-  if(!prior||prior.question!==q.question||prior.answer!==q.answer||prior.picture!==q.picture){
-    prior={question:q.question,answer:q.answer,picture:q.picture,value:revisionOf(JSON.stringify([q.question,q.answer,q.picture]))};
+  if(!prior||prior.question!==q.question||prior.answer!==q.answer||prior.picture!==q.picture||prior.extras!==q.extras){
+    prior={question:q.question,answer:q.answer,picture:q.picture,extras:q.extras,value:revisionOf(JSON.stringify([q.question,q.answer,q.picture,...q.extras??[]]))};
     revisions.set(q,prior);
   }
   return "bank:"+bank.id+":"+q.id+":"+prior.value;
 }
 export function bankRows(banks?:Bank[]):QuestionRow[]{
   return (banks??[]).flatMap(bank=>bank.questions.map((q,i)=>{
-    const refs=q.source?[q.source]:[],photo=q.picture?"figure":"";
+    const refs=references(q),initial=questionSetup(bank,q);
+    const assets=q.picture?Object.fromEntries(figures(q).map((src,i)=>[i?"figure"+(i+1):"figure",src])):undefined;
     const label=q.volume&&!bank.title.endsWith(" · "+q.volume)?bank.title+" · "+q.volume:bank.title;
     const title=label+" · "+(q.number||"第 "+(i+1)+" 题");
     const note:Entry={id:problemKey(bank,q),kind:"题库练习",day:"",text:q.question,
-      document:{title,section:bank.title,version:1,pages:[],assets:q.picture?{figure:q.picture}:undefined}};
-    const initial:QuestionSetup={number:q.number,topic:q.topic,year:bank.year,question:q.question,
-      answer:q.answer,hint:q.hint,photo,visible:100};
+      document:{title,section:bank.title,version:1,pages:[],assets}};
     return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:label,ai:q.ai,
       correctionTarget:{bankId:bank.id,edition:bank.edition,q}};
   }));
@@ -145,7 +161,7 @@ export function changes(old:Bank,next:Bank){
   for(const q of next.questions){
     const prev=before.get(q.id);
     if(!prev)added++;
-    else if(problemKey(old,prev)!==problemKey(next,q)||q.topic!==prev.topic||q.hint!==prev.hint||q.number!==prev.number||q.volume!==prev.volume||q.ai!==prev.ai)edited++;
+    else if(problemKey(old,prev)!==problemKey(next,q)||q.topic!==prev.topic||q.hint!==prev.hint||q.number!==prev.number||q.volume!==prev.volume||q.ai!==prev.ai||q.points!==prev.points)edited++;
     before.delete(q.id);
   }
   return {added,edited,removed:before.size};

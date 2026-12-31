@@ -1788,11 +1788,12 @@ function App({ initial }: { initial: Data }) {
           </React.Fragment>
           {booksMounted && <React.Suspense fallback={page===booksPage?<p>正在打开学习资料…</p>:null}>
             <TextbookShelf active={page===booksPage} folded={bookHidden} showPanel={()=>hideBookPanel(false)}
+              openStudyNote={entry=>go(notesPage,()=>{setClipVisit("");setOpenedNote({entry})})}
               jumpTo={bookJump} consumed={()=>setBookJump(undefined)}
               reviewQueue={exerciseQueue} reviewed={()=>setExerciseQueue(undefined)}
               bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"} today={today}
               records={d.bookPractice??emptyRecords}
-              banks={d.questionBanks} bankDraft={d.bankDraft} updateBank={patch} token={key}
+              banks={d.questionBanks} bankDraft={d.bankDraft} parkedBanks={d.parkedBanks} updateBank={patch} token={key}
               papers={d.bankPapers} reports={d.bankReports}
               saveRecord={value=>patch({bookPractice:replaceRecord(ref.current.bookPractice??emptyRecords,value)})}
               forgetRecord={id=>patch({bookPractice:ref.current.bookPractice?.filter(r=>r.bookId!==partnerBook||r.noteId!==id)})}

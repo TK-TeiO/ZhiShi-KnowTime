@@ -22,7 +22,7 @@ export function hasAnswer(draft:TrialDraft){
 export function questionImages({photo,visible,covers,more}:QuestionSetup){
   return photo?[{photo,visible,covers},...more??[]]:[];
 }
-export type Trial=TrialDraft&{day:string;rating:Rating;version:string};
+export type Trial=TrialDraft&{day:string;rating:Rating;version:string;score?:number;maxScore?:number};
 export type PracticeRecord={
   bookId:string;noteId:string;setup?:QuestionSetup;draft?:TrialDraft;
   attempts:Trial[];total:number;step:number;due?:string;

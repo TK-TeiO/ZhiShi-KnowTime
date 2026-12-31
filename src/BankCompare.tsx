@@ -1,6 +1,6 @@
 import {useMemo,useState} from "react";
 import type {PracticeIndex,PracticeRecord} from "./bookPractice";
-import {problemKey,type Bank,type Problem} from "./questionBank";
+import {figures,problemKey,type Bank,type Problem} from "./questionBank";
 import {ProblemText} from "./ProblemText";
 import "./bankCompare.css";
 
@@ -27,7 +27,8 @@ function compare({before,after,journal}:Props){
     const fields:string[]=[];
     if(from&&to){
       if(from.question!==to.question)fields.push("题干");
-      if(from.picture!==to.picture)fields.push("题图");
+      if(from.picture!==to.picture||JSON.stringify(from.extras)!==JSON.stringify(to.extras))fields.push("题图");
+      if(from.points!==to.points)fields.push("分值");
       if(from.answer!==to.answer)fields.push("答案");
       if(from.volume!==to.volume)fields.push("卷名");
       if(from.number!==to.number)fields.push("题号");
@@ -58,10 +59,11 @@ function Side({title,q,fields}:{title:string;q?:Problem;fields:string[]}){
     <strong>{title}</strong>
     {!q?<p>此版本没有这道题</p>:<>
       <p>{identity(q)}</p>
+      {(q.points||fields.includes("分值"))&&<div><b data-changed={fields.includes("分值")}>分值</b>　{q.points??"未设置"}</div>}
       <b data-changed={fields.includes("题干")}>题干</b>
       <div><ProblemText text={q.question||"见题图"}/></div>
       {(q.picture||fields.includes("题图"))&&<><b data-changed={fields.includes("题图")}>题图</b>
-        {q.picture?<img src={q.picture} alt={title+"题图"}/>:<div>无图</div>}</>}
+        {q.picture?figures(q).map((src,i)=><img key={i} src={src} alt={title+"题图 "+(i+1)}/>):<div>无图</div>}</>}
       {(q.hint||fields.includes("提示"))&&<><b data-changed={fields.includes("提示")}>提示</b>
         <div><ProblemText text={q.hint||"无提示"}/></div></>}
       <b data-changed={fields.includes("答案")}>参考答案</b>

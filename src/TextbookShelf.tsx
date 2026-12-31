@@ -20,7 +20,8 @@ import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
 
-type Actions=ExcerptActions&PracticeProps&BankProps&{active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
+import type {Entry} from "./model";
+type Actions=ExcerptActions&PracticeProps&BankProps&{openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string)=>void;jumpTo?:BookRef;consumed:()=>void;
   reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   backup:()=>Promise<string|null>;relink:Relink;practice:(id:string)=>void};
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -113,6 +114,7 @@ export default function TextbookShelf(props:Actions){
         if(!found||found.pages<ref.page){inform("无法定位","请先在书架重新导入这份资料。");return}
         pause(true);open(found);setTarget(ref);props.showPanel();
       }}
+      studyNote={entry=>{pause(true);props.openStudyNote(entry)}}
       visit={()=>{pause(true);props.visit(question.note.id)}}
       hint={q=>{pause(true);props.ask(q)}}/>}
     {reading?<Reader key={reading.id} {...props} practiceIndex={practiceIndex} parts={parts} stageParts={stageParts} jumpTo={target} consumed={()=>setTarget(undefined)} book={reading} back={back}/>:<>
@@ -157,7 +159,7 @@ export default function TextbookShelf(props:Actions){
 }
 
 type Tab="目录"|"查找"|"索引"|"摘录"|"引用"|"练习";
-function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts,practiceIndex,link}:Actions&{
+function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,notes,visit,relink,practice,parts,stageParts,practiceIndex,link,bankDraft,updateBank}:Actions&{
   practiceIndex:PracticeIndex;
   book:Book;back:()=>void;parts:ClipPart[];stageParts:(parts:ClipPart[])=>void
 }){
@@ -443,7 +445,7 @@ function Reader({book,back,active,folded,showPanel,note,ask,jumpTo,consumed,note
           {Array.from(links.keys()).sort((a,b)=>a-b).filter(n=>n!==page).map(n=><button key={n} onClick={()=>go(n)}>第 {n} 页 · {links.get(n)!.length} 处</button>)}
         </>}
         <div hidden={tab!=="摘录"}>
-          <BookExcerptPanel {...{notes,note,visit,ask}} source={refForExcerpt()} chapter={chapter?.title??""} image={selection?.image}
+          <BookExcerptPanel {...{notes,note,visit,ask,bankDraft}} putInBank={bankDraft=>updateBank({bankDraft})} source={refForExcerpt()} chapter={chapter?.title??""} image={selection?.image}
             inkImage={selection?.inkImage} parts={parts} stage={stageParts}
             clear={()=>{pick(undefined);highlight(undefined);edit("");draftRef.current.delete(page)}}
             text={excerpt} edit={text=>{if(selection)pick({...selection,text});else{draftRef.current.set(page,text);edit(text)}}}

@@ -6,7 +6,7 @@ export function volumeList(bank:Bank){
   for(const q of bank.questions){
     const name=q.volume??"";
     const row=counts.get(name)??{name,total:0,answered:0,images:0};
-    row.total++;if(q.answer.trim())row.answered++;if(q.picture)row.images++;
+    row.total++;if(q.answer.trim())row.answered++;if(q.picture)row.images+=1+(q.extras?.length??0);
     counts.set(name,row);
   }
   return [...counts.values()];

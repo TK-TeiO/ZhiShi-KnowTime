@@ -5,7 +5,7 @@ import {supplementLayout,encodeNote} from "./noteFormat.ts";
 import type {Entry} from "./model";
 import {paragraphPositions} from "./notePositions.ts";
 
-export type ClipPart={ref:BookRef;text:string;image?:string};
+export type ClipPart={ref:BookRef;text:string;image?:string;originalImage?:string};
 export const exerciseTags=["真题","练习题","错题"];
 export type BookExcerpt=ClipPart&{parts?:ClipPart[];title:string;section:string;comment:string;exercise?:string};
 

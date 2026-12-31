@@ -1,6 +1,6 @@
 import {useMemo,useState} from "react";
 import {ArrowLeft} from "lucide-react";
-import {bankFile,type Bank} from "./questionBank";
+import {bankFile,figures,type Bank} from "./questionBank";
 import {volumeList} from "./bankVolumes";
 import type {PracticeIndex} from "./bookPractice";
 import {BankCompare} from "./BankCompare";
@@ -19,7 +19,7 @@ export function BankPreview({bank,old,journal,accept,back,share,rollback,blocked
   return <div className="qb-panel">
     <div className="qb-line"><button onClick={back}><ArrowLeft/>返回题库</button><strong>{rollback?"切换版本":"安装前预览"}</strong></div>
     <h2>{bank.title}</h2>
-    <p>{bank.author||"未署名"} · 第 {bank.edition} 版 {bank.year&&" · "+bank.year} · {volumes.length} 卷 · {bank.questions.length} 题 · {bank.questions.filter(q=>q.answer.trim()).length} 份答案 · {bank.questions.filter(q=>q.picture).length} 张题图</p>
+    <p>{bank.author||"未署名"} · 第 {bank.edition} 版 {bank.year&&" · "+bank.year} · {volumes.length} 卷 · {bank.questions.length} 题 · {bank.questions.filter(q=>q.answer.trim()).length} 份答案 · {volumes.reduce((n,v)=>n+v.images,0)} 张题图</p>
     {bank.revisionNote&&<p>版本说明　{bank.revisionNote}</p>}
     {old&&<BankCompare before={old} after={bank} journal={journal}/>}
     {blocked&&<p role="alert">{blocked}</p>}
@@ -39,7 +39,7 @@ export function BankPreview({bank,old,journal,accept,back,share,rollback,blocked
     <div className="qb-side">{list.slice(0,max).map((q,i)=><details key={q.id} open={expanded===q.id}>
       <summary onClick={e=>{e.preventDefault();expand(expanded===q.id?"":q.id)}}>{q.volume}　{q.number||i+1}　{q.topic}　{q.question.slice(0,65)||"图片题"}</summary>
       {expanded===q.id&&<>
-        <pre><ProblemText text={q.question}/></pre>{q.picture&&<img src={q.picture} alt="题库预览"/>}
+        {q.points&&<b>{q.points} 分</b>}<pre><ProblemText text={q.question}/></pre>{figures(q).map((src,i)=><img key={i} src={src} alt={"预览题图 "+(i+1)}/>)}
         <pre><ProblemText text={(q.hint?"提示　"+q.hint+"\n":"")+"参考答案　"+(q.answer||"缺答案")+(q.ai?" · AI 整理":"")}/></pre>
       </>}
     </details>)}

@@ -65,6 +65,7 @@ export type Data = ChatSettings & {
   bookPractice?: import("./bookPractice").PracticeRecord[];
   questionBanks?: import("./questionBank").Bank[];
   bankDraft?: import("./questionBank").BankDraft;
+  parkedBanks?: import("./questionBank").BankDraft[];
   bankPapers?: import("./bankExam").Paper[];
   bankReports?: import("./bankExam").Report[];
   growth?: import("./growth").BookGrowth[];

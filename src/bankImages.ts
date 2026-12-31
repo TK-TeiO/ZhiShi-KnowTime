@@ -1,4 +1,4 @@
-import type {Bank} from "./questionBank";
+import {figures,type Bank} from "./questionBank";
 
 const prefix="data:image/png;base64,";
 const crcTable=Uint32Array.from({length:256},(_,i)=>{
@@ -45,11 +45,11 @@ async function decodePicture(picture:string){
 
 export async function verifyBankImages(bank:Bank):Promise<void>{
   const seen=new Set<string>();
-  for(const [index,q] of bank.questions.entries()){
-    if(q.picture===undefined||seen.has(q.picture))continue;
+  for(const [index,q] of bank.questions.entries())for(const picture of figures(q)){
+    if(seen.has(picture))continue;
     try{
-      await decodePicture(q.picture);
-      seen.add(q.picture);
+      await decodePicture(picture);
+      seen.add(picture);
     }catch(error){
       if(error instanceof Error&&error.message==="metadata")
         throw Error("第 "+(index+1)+" 题含图片附加信息，请整理者在知时重新选择该图片后再分享。");

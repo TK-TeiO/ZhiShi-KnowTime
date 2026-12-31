@@ -32,6 +32,28 @@ export function localQuestions(batch:Batch):Problem[]{
   });
 }
 const numericKey=(n:string)=>n.trim().match(/^(?:第\s*)?(\d+)(?:\s*题)?$/)?.[1];
+
+function children(raw:string){
+  const found=[...raw.matchAll(/^[ \t]*[（(](\d{1,2})[）)][ \t]*/gm)];
+  if(found.length<2||found.length>20||found.some((m,i)=>Number(m[1])!==i+1))return;
+  const stem=raw.slice(0,found[0].index).trim();
+  const parts=found.map((m,i)=>raw.slice(m.index!+m[0].length,found[i+1]?.index).trim());
+  if(parts.every(Boolean))return {stem,parts};
+}
+// Never guess how to distribute a solution or points. A split is explicitly confirmed.
+export function subproblems(q:Problem){
+  const parsed=children(q.question);
+  if(!parsed)return;
+  const answers=children(q.answer);
+  if(q.answer.trim()&&answers?.parts.length!==parsed.parts.length)
+    throw Error("答案小问与题干不一致。请按行标明（1）（2）等序号，或先保留整道题。");
+  return parsed.parts.map((text,i)=>{
+    const number="（"+(i+1)+"）";
+    return {...q,id:crypto.randomUUID(),number:q.number+number,points:undefined,
+      question:[parsed.stem,number+" "+text].filter(Boolean).join("\n"),
+      answer:answers?[answers.stem,answers.parts[i]].filter(Boolean).join("\n"):""};
+  });
+}
 export function pairAnswers(questions:Problem[],raw:string,volume=""){
   const answers=numbered(raw);
   // The unnamed volume is a real scope, never a fallback across all years.

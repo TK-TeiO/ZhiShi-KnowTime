@@ -2,7 +2,7 @@ import {useState} from "react";
 import {Download,FileInput,MessageSquareText} from "lucide-react";
 import {addCorrections,adopt,correctionFile,fields,fileLimit,inspect,makeCorrection,maxText,parseCorrection,
   type Correction,type Field,type Target} from "./bankCorrections";
-import type {BankDraft} from "./questionBank";
+import {figures,type BankDraft} from "./questionBank";
 import {checkSecrets} from "./quickIntake";
 import {ProblemText} from "./ProblemText";
 import "./bankCorrections.css";
@@ -121,7 +121,7 @@ export function CorrectionInbox({draft,update,run,locate}:Props){
       </div>
       <div className="qc-pair">
         <div><b>当前草稿 · {fields[item.field]}</b>
-          {match.q?<>{item.field==="picture"?match.q.picture?<img src={match.q.picture} alt="待核对题图"/>:<p>未添加题图</p>:
+          {match.q?<>{item.field==="picture"?match.q.picture?figures(match.q).map((src,i)=><img key={i} src={src} alt={"待核对题图 "+(i+1)}/>):<p>未添加题图</p>:
             <p><ProblemText text={match.q[item.field]||"未填写"}/></p>}
             {item.field!=="question"&&<small>{match.q.question.slice(0,180)}</small>}</>:<p>原题可能已删除，不能按题号猜测匹配。</p>}
         </div>

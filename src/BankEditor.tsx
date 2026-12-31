@@ -5,8 +5,8 @@ import {NoteServicePicker,useNoteService,destination} from "./NoteServicePicker"
 import {ask} from "./PromptHost";
 import {checkSecrets} from "./quickIntake";
 import {data,prose,type Book,type Run} from "./textbooks";
-import {blankProblem,savedDraft,type Problem,type BankDraft,type Batch} from "./questionBank";
-import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply} from "./bankImport";
+import {blankProblem,figures,references,withFigures,savedDraft,type Problem,type BankDraft,type Batch} from "./questionBank";
+import {bankPrompt,flags,localQuestions,makeBatches,pairAnswers,parseReply,subproblems} from "./bankImport";
 import {suggestedSetup,type PracticeIndex} from "./bookPractice";
 import {localOnly} from "./excerpts";
 import {ProblemText} from "./ProblemText";
@@ -196,6 +196,18 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
     modify({questions:next});review(first,volume);
     say("「"+displayVolume(volume)+"」按唯一题号匹配 "+count+" 题，未匹配 "+skipped+" 条。已有答案不会覆盖。请核对后清空答案表再换卷。");
   }
+  async function splitParts(){
+    const items=subproblems(q);
+    if(!items)throw Error("请在题干中将各小问另起一行，用（1）（2）依次编号，支持 2–20 问。");
+    const list=qs.slice();
+    list.splice(at,1,...items);
+    savedDraft({...draft,bank:{...bank,questions:list}});
+    if(!await ask({title:"拆为 "+items.length+" 道独立小问？",subject:q.number||"当前题",
+      message:"每问带上公共题干、题图和提示，答案按序分配。拆分后独立练习，原整题记录不转移。"+(q.points?"请重新分配原题的 "+q.points+" 分。":"请分别填分。"),
+      detail:<pre className="qb-proof">{items.map(p=>p.number+"　"+p.question+"\n答案　"+(p.answer||"待填")).join("\n\n")}</pre>,
+      action:"确认拆分小问"}))return;
+    modify({questions:list});review(at,volumeOf(q));say("已拆为 "+items.length+" 问。请核对每问的内容与分值。");
+  }
   function split(){
     const pos=text.current?.selectionStart??0;
     if(!pos||pos>=q.question.length)return warn("先在题干中点一下要拆开的位置。");
@@ -208,12 +220,13 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
   function merge(){
     const b=qs[at+1];
     if(!b||volumeOf(q)!==volumeOf(b)||visible[position+1]!==at+1)return;
-    if(q.picture&&b.picture)return warn("两题都有图片，请先单独保存或调整图片。");
+    const images=[...figures(q),...figures(b)],refs=[...references(q),...references(b)];
+    if(images.length>10||refs.length>10)return warn("合并后超过 10 张题图或 10 个出处，请先调整。");
     const join=(a:string,b:string)=>[a,b].filter(Boolean).join("\n");
     const list=qs.slice();
-    list.splice(at,2,{...q,question:join(q.question,b.question),answer:join(q.answer,b.answer),hint:join(q.hint,b.hint),
-      ai:q.ai||b.ai,picture:q.picture||b.picture,source:q.source||b.source});
-    try{savedDraft({...draft,bank:{...bank,questions:list}});modify({questions:list});say("已合并。保留首个出处，请核对题号、考点和答案。")}
+    list.splice(at,2,withFigures({...q,question:join(q.question,b.question),answer:join(q.answer,b.answer),hint:join(q.hint,b.hint),
+      ai:q.ai||b.ai,points:(q.points??0)+(b.points??0)||undefined,source:refs[0],extraRefs:refs.length>1?refs.slice(1):undefined},images));
+    try{savedDraft({...draft,bank:{...bank,questions:list}});modify({questions:list});say("已合并。保留题图与出处，请核对分值、题号、考点和答案。")}
     catch(e){warn(message(e))}
   }
   const remaining=todo.reduce((n,b)=>n+b.raw.length,0)+(draft.input?.trim().length||0);
@@ -336,6 +349,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
               <button disabled={!position} onClick={()=>select(visible[position-1])}>上一题</button><strong>{position+1} / {visible.length}</strong>
               <button disabled={position+1===visible.length} onClick={()=>select(visible[position+1])}>下一题</button>
               <span className="qb-grow"/><button onClick={split}>从光标拆开</button>
+              <button onClick={()=>void run(splitParts)}>按小问拆分</button>
               <button disabled={visible[position+1]!==at+1||volumeOf(qs[at+1])!==volumeOf(q)} title="只能合并同卷且相邻的题目" onClick={merge}>合并下一题</button>
               <button aria-label="移除当前题" onClick={async()=>{
                 if(await ask({title:"从草稿移除当前题？",message:"已安装的版本在确认入库前不变。",action:"移除"})){
@@ -345,7 +359,7 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
                 }
               }}><Trash2/></button>
             </div>
-            {q.source&&<p>来自 {q.source.label}</p>}
+            {q.source&&<p>来自 {references(q).map(r=>r.label||"第 "+r.page+" 页").join("、")}</p>}
             {pending.length>0&&<details><summary>对照试题原文</summary>{pending.map((b,i)=><details key={i} open={volumeOf(b)===volumeOf(q)}>
               <summary>{displayVolume(volumeOf(b))} · 第 {i+1} 批</summary><pre>{b.raw}</pre>
             </details>)}</details>}
@@ -356,12 +370,24 @@ export function BankEditor({draft,books,update,token,commit,back,discard,questio
             <label>考点<input value={q.topic} maxLength={60} onChange={e=>replace({topic:e.target.value})}/></label></div>
             <label>题干和选项<textarea ref={text} rows={5} maxLength={6000} value={q.question} onChange={e=>replace({question:e.target.value})}/></label>
             {/\$|\\\(|\\\[/.test(q.question)&&<pre><ProblemText text={q.question}/></pre>}
-            {q.picture&&<><img src={q.picture} alt="题图预览"/><button onClick={()=>replace({picture:undefined})}>去掉题图</button></>}
-            <label className="qb-file">选择题图<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{
-              const file=e.target.files?.[0];e.target.value="";
-              if(file)void run(async()=>{
-                const picture=await imageData(file);
-                savedDraft({...draft,bank:{...bank,questions:qs.map(p=>p===q?{...q,picture}:p)}});replace({picture});
+            <div className="qb-line">
+              <label>模拟分值（可选）<input type="number" aria-label="模拟分值" min="0.5" max="1000" step="0.5" value={q.points??""} onChange={e=>replace({points:e.target.value?Number(e.target.value):undefined})}/></label>
+              {q.points&&<button onClick={()=>modify({questions:qs.map(p=>volumeOf(p)===volumeOf(q)&&!p.points?{...p,points:q.points}:p)})}>为本卷未设分值的题填入 {q.points} 分</button>}
+            </div>
+            {figures(q).map((src,i)=><div className="qb-line" key={i}>
+              <img src={src} alt={i?"题图预览 "+(i+1):"题图预览"}/>
+              <small>图 {i+1}</small>
+              {i>0&&<button onClick={()=>{const list=figures(q);list.splice(i,1);list.splice(i-1,0,src);replace(withFigures(q,list))}}>上移题图</button>}
+              <button onClick={()=>replace(withFigures(q,figures(q).filter((_,j)=>j!==i)))}>去掉题图</button>
+            </div>)}
+            <label className="qb-file">{q.picture?"追加题图":"选择题图"}<input type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={e=>{
+              const files=Array.from(e.target.files??[]);e.target.value="";
+              if(files.length)void run(async()=>{
+                const images=figures(q);
+                if(files.length+images.length>10)throw Error("每题最多 10 张图。");
+                for(const file of files)images.push(await imageData(file));
+                const changed=withFigures(q,images);
+                savedDraft({...draft,bank:{...bank,questions:qs.map(p=>p===q?changed:p)}});replace(changed);
               });
             }}/></label>
             <label>提示<input value={q.hint} maxLength={1000} onChange={e=>replace({hint:e.target.value})}/></label>
