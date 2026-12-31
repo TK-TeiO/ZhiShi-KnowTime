@@ -38,7 +38,7 @@ git diff -- community/catalog.json
 ```sh
 node --experimental-strip-types community/catalog.mjs remove FULL_SHA256
 node --experimental-strip-types community/catalog.mjs check
-node --experimental-strip-types --test community/catalog.test.mjs
+node --experimental-strip-types --test test/unit/catalog.test.mjs
 ```
 
 ### 目录格式

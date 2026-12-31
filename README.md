@@ -690,13 +690,23 @@ JSON 保留笔记、题图、对话、复习卡和伙伴成长等学习内容，
 
 ~~~powershell
 npm ci
-if (Test-Path .tools\cargo\bin\cargo.exe) { . .\环境.ps1 }
+if (Test-Path .tools\cargo\bin\cargo.exe) { . .\scripts\build\环境.ps1 }
 npm run desktop
 ~~~
 
 只预览界面可运行 `npm run dev`。浏览器预览与桌面版的记录相互独立，部分桌面功能不可用。
 
 ### 构建检查与测试
+
+| 目录 | 用途 |
+| --- | --- |
+| [test/unit](test/unit/) | 单元测试，包括社区目录校验 |
+| [test/integration](test/integration/) | 跨模块学习流程和共享资料等集成场景 |
+| [test/desktop](test/desktop/) | Windows 桌面副本、原生对话框、OCR 与本机更新专项 |
+| [scripts/build](scripts/build/) | Rust 环境、候选程序构建与本机更新 |
+| [scripts/checks](scripts/checks/) | 公开提交检查与构建资源核对 |
+
+新增单元测试时，将文件直接放在 `test/unit/` 下，命名为 `<名称>.test.mjs`。名称以英文字母或数字开头，后续还可含连字符和下划线。`npm run test:unit`、`npm test` 和 `npm run verify` 共用[测试发现规则](test/unit.mjs)，无需再登记文件名。桌面专项及需要联网的场景按需单独执行。
 
 日常在 Windows 上运行 `npm test`。先运行单元测试和生产构建，再用本机 Edge 在后台走一遍学习流程。完整验收用 `npm run verify`，会额外运行 Rust 测试、构建 EXE，在独立临时目录启动隐藏的 WebView2 副本并重开核对 SQLite。需要已安装的 Edge 和 WebView2，使用 Node.js 22.15 或较新版本。报告含虚构示例截图，保存在本机「测试输出」目录。
 
@@ -708,17 +718,17 @@ npm run desktop
 
 ~~~powershell
 npm run build
-node --experimental-strip-types --test model.test.mjs noteSync.test.mjs petMemory.test.mjs librarySync.test.mjs
+npm run test:unit
 cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol
-.\构建试用版.ps1 -BuildOnly
+.\scripts\build\构建试用版.ps1 -BuildOnly
 ~~~
 
-加 `-BuildOnly` 仅生成候选程序。要更新本地试用版，先退出知时并备份学习库，再运行 `.\构建试用版.ps1`。测试使用虚构记录、临时数据库和模拟接口，不需要个人密钥。
+加 `-BuildOnly` 仅生成候选程序。要更新本地试用版，先退出知时并备份学习库，再运行 `.\scripts\build\构建试用版.ps1`。测试使用虚构记录、临时数据库和模拟接口，不需要个人密钥。
 
 <details>
 <summary><strong>桌宠资源和发布检查</strong></summary>
 
-源码构建与下载版使用同一份 `src/mascots.json` 清单。17 款 Q 版、6 款原比例造型各有五张动作图，另有内置经典伙伴。运行 `npm run build` 会核对 115 张动作图和换装、语音安装入口。`node check-public.mjs` 另行检查待提交的文件与图像。不要将私人素材目录放进发行包。
+源码构建与下载版使用同一份 `src/mascots.json` 清单。17 款 Q 版、6 款原比例造型各有五张动作图，另有内置经典伙伴。运行 `npm run build` 会核对 115 张动作图和换装、语音安装入口。`node scripts/checks/check-public.mjs` 另行检查待提交的文件与图像。不要将私人素材目录放进发行包。
 
 </details>
 

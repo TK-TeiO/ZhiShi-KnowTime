@@ -8,15 +8,15 @@ import {resolve,dirname} from "node:path";
 import {fileURLToPath} from "node:url";
 import {chromium} from "playwright-core";
 import {preview} from "vite";
-import {fixture,exercise,exampleAnswer,followupAnswer} from "./flow.mjs";
-import {desktop} from "./desktop.mjs";
-import {checkSlider} from "./demo-slider.mjs";
-import {checkTagView} from "./tag-view.mjs";
-import {checkContinuedNote} from "./continued-note.mjs";
-import {checkManagement} from "./service-management.mjs";
-import {checkLibrary} from "./library-evidence.mjs";
-import {checkLearning} from "./learning-session.mjs";
-import {checkLessonRequests} from "./lesson-requests.mjs";
+import {fixture,exercise,exampleAnswer,followupAnswer} from "./integration/flow.mjs";
+import {desktop} from "./desktop/desktop.mjs";
+import {checkSlider} from "./integration/demo-slider.mjs";
+import {checkTagView} from "./integration/tag-view.mjs";
+import {checkContinuedNote} from "./integration/continued-note.mjs";
+import {checkManagement} from "./integration/service-management.mjs";
+import {checkLibrary} from "./integration/library-evidence.mjs";
+import {checkLearning} from "./integration/learning-session.mjs";
+import {checkLessonRequests} from "./integration/lesson-requests.mjs";
 import {encodeNote,decodeNote} from "../src/noteFormat.ts";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
@@ -88,7 +88,7 @@ const node=(...args)=>command(process.execPath,args);
 async function build(){
   platform="构建与业务";
   await step("业务规则、记忆卡和数据隔离",async()=>{
-    const log=await node("--experimental-strip-types","--test","model.test.mjs","noteSync.test.mjs","petMemory.test.mjs","librarySync.test.mjs","demoProgress.test.mjs","nativeDemoState.test.mjs","programReplay.test.mjs","knowledgeRetrieval.test.mjs","librarySelection.test.mjs","libraryEvidence.test.mjs","growthPractice.test.mjs","libraryBackup.test.mjs","sharedTemplates.test.mjs","community/catalog.test.mjs","activityTime.test.mjs","planRanking.test.mjs");
+    const log=await node("test/unit.mjs");
     const passed=log.match(/# pass (\d+)/)?.[1];
     assert.ok(Number(passed)>0);
     return passed+" 项通过，"+(log.match(/# skipped (\d+)/)?.[1]??0)+" 项跳过";
@@ -96,7 +96,7 @@ async function build(){
   await step("TypeScript、生产构建和资源清单",async()=>{
     await node("node_modules/typescript/bin/tsc","--noEmit");
     await node("node_modules/vite/bin/vite.js","build","--logLevel","warn");
-    return (await node("check-assets.mjs","--dist")).trim();
+    return (await node("scripts/checks/check-assets.mjs","--dist")).trim();
   });
 }
 const exe=resolve(".tools/desktop-build/debug/zhishi.exe");
@@ -107,7 +107,7 @@ async function rust(){
     const all=[action,...args,...extra];
     if(!existsSync(".tools/cargo/bin/cargo.exe"))return command("cargo",all);
     // Fixed project commands, no interpolated user paths or shell arguments.
-    return command("pwsh",["-NoProfile","-Command",". ./环境.ps1; cargo "+all.join(" ")+"; exit $LASTEXITCODE"]);
+    return command("pwsh",["-NoProfile","-Command",". ./scripts/build/环境.ps1; cargo "+all.join(" ")+"; exit $LASTEXITCODE"]);
   };
   await step("Rust 本机存储和服务测试",async()=>{
     const log=await cargo("test","--quiet");
@@ -280,7 +280,7 @@ async function selectionChecks(){
   for(const columns of [false,true]){
     const title=columns?"双栏摘录重开，同页两处高亮分别回到原选区":"单栏公式校正、撤销、写入题库和笔记、原文定位";
     await step(title,async()=>{
-      const log=await node("--experimental-strip-types","test/selection-proof.mjs",exe,...(columns?["--columns"]:[]));
+      const log=await node("--experimental-strip-types","test/desktop/selection-proof.mjs",exe,...(columns?["--columns"]:[]));
       const line=log.split(/\r?\n/).find(s=>s.startsWith("selection-proof-ok "));
       assert.ok(line,"缺少校对完成记录");
       const proof=JSON.parse(line.slice("selection-proof-ok ".length));
