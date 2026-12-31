@@ -227,3 +227,59 @@ test("高数、408 等词形扩展定位原文，混有数值和公式保留精�
   for (const q of ["LRU 4页框", "LRU x²+4"])
     assert.deepEqual(hybrid(notes, q), retrieve(notes, q));
 });
+
+test("单一概念的跨学科对照，不靠两个相同的字把易混题带进默认选材", () => {
+  const cases = [
+    ["广度优先遍历", "BFS", "深度优先遍历", "遍历银河系"],
+    ["深度优先搜索", "DFS", "广度优先搜索", "搜索课程笔记"],
+    ["定积分", "曲边梯形的面积", "不定积分", "游戏积分"],
+    ["不定积分", "原函数", "定积分", "游戏积分"],
+    ["切线斜率", "瞬时变化率", "割线斜率", "反求导", "微商团队招募"],
+    ["无限趋近", "函数的极限", "极限运动", "SQL LIMIT 约束行数", "speed limit"],
+    ["光能转化为化学能", "photosynthesis", "化学能转化为热能"],
+    ["检索练习", "主动回忆", "间隔练习", "检索数据库", "练习英语"],
+    ["间隔复习", "spaced repetition", "间隔时长", "月底复习"],
+  ];
+  for (const [query, expected, ...decoys] of cases) {
+    const notes = [query, expected, ...decoys].map((s, i) => book(s, [], [], "candidate" + i));
+    const hits = hybrid(notes, query);
+    assert.deepEqual(hits.map(p => p.text), [query, expected], query);
+    assert.deepEqual(defaultSources(hits).map(p => p.text), [query], query);
+    assert.equal(hits[1].match, "related");
+  }
+  const mixed = book("广度优先和深度优先遍历的区别");
+  assert.equal(hybrid([mixed], "广度优先遍历").length, 1);
+  assert.equal(hybrid([mixed], "深度优先遍历").length, 1);
+});
+
+test("协议、算法缩写按词命中，同名注解和无关领域不生成别名", () => {
+  for (const [query, exact, other] of [
+    ["TCP", "ＴＣＰ/IP", "RTCP"],
+    ["LRU", "LRU命中", "PLRU"],
+    ["BFS", "图遍历 BFS", "BFSX"],
+  ]) {
+    const hit = book(other + "。\n\n" + other + " " + exact);
+    assert.deepEqual(hybrid([hit], query).map(p => p.text), [other + " " + exact]);
+    assert.equal(hybrid([hit], query)[0].clipAt, other.length + 1 + exact.normalize("NFKC").indexOf(query));
+  }
+  const notes = ["导数（易错）", "函数定义域易错题", "光合作用（photosynthesis）", "photosynthesis"].map(
+    (s, i) => book(s, [], [], "annotation" + i));
+  assert.deepEqual(hybrid(notes, "导数").map(p => p.text), ["导数（易错）"]);
+  assert.equal(hybrid(notes, "光合作用").length, 2);
+  const sports = book("最早进入决赛的选手。\n\n食堂按照先进先出管理库存。");
+  assert.deepEqual(hybrid([sports], "哪一页会先被淘汰？"), []);
+});
+
+test("精确数字和完整公式的近似项不会随同义词扩展", () => {
+  const cases = [
+    ["4.25 秒", "４．２５ 秒", "4.250 秒", "-4.25 秒", "4.25 毫秒", "14.25 秒"],
+    ["第 8 题", "第８题", "第 18 题", "8 题", "第 8 步"],
+    ["4 MB/s", "４ ＭＢ/s", "14 MB/s", "4 MB", "4 Mbps"],
+    ["x²+4", "x^{2} + 4", "x²+14", "x²-4", "2*x²+4", "n/x²+4", "x²+4/(3-1)"],
+    ["n=4", "ｎ＝４", "n=14", "n=4.1", "n=4*(1+2)", "m_n=4"],
+  ];
+  for (const [query, expected, ...decoys] of cases) {
+    const note = book([...decoys, expected].join("\n\n"));
+    assert.deepEqual(hybrid([note], query).map(p => p.text), [expected], query);
+  }
+});

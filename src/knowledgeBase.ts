@@ -6,7 +6,7 @@ import { pageCells, parseBody } from "./noteFormat.ts";
 import { richTree, readPhoto } from "./richBlocks.ts";
 import { revisionOf } from "./noteLayout.ts";
 import { mergeLabels } from "./noteOrganize.ts";
-import { semanticMatches } from "./librarySemantic.ts";
+import { namedConcept, semanticMatches } from "./librarySemantic.ts";
 
 export type Locator = {
   noteId: string;
@@ -227,12 +227,24 @@ function conditions(query: string) {
   return { formulas, quantities, words, rest };
 }
 
+const acronym = /^(?:lru|fifo|lfu|tlb|bfs|dfs|tcp|udp|http|https|ip|dns|sql|cpu)$/;
+function wordPosition(text: string, word: string) {
+  // RTCP 不能命中 TCP。同段后面仍可能有独立的 TCP，保留它的原文偏移。
+  const token = acronym.test(word);
+  for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
+    const before = text[at - 1] ?? "";
+    if (token && (/\w/.test(before) || /\w/.test(text[at + word.length] ?? ""))) continue;
+    if ((word === "定积分" && before === "不") || (word === "求导" && before === "反")) continue;
+    return at;
+  }
+  return -1;
+}
 function matchText(raw: string, query: ReturnType<typeof conditions>, heading = false) {
   const text = normalize(raw);
   const hits = new Map<string, number>();
   let first = -1, exact = -1;
   for (const [word, weight] of query.words) {
-    const at = text.indexOf(word);
+    const at = wordPosition(text, word);
     if (at < 0) continue;
     if (first === -1) first = at;
     hits.set(word, weight);
@@ -241,8 +253,8 @@ function matchText(raw: string, query: ReturnType<typeof conditions>, heading = 
     let at = text.indexOf(expression);
     while (at >= 0) {
       const end = at + expression.length;
-      if (!/[a-z0-9.+-]/.test(text[at - 1] ?? "") &&
-          !/^(?:[a-z0-9μ%]|\.\d|[+\-*/^][a-z0-9])/.test(text.slice(end, end + 2))) {
+      if (!/[a-z0-9.+*/^_-]/.test(text[at - 1] ?? "") &&
+          !/^(?:[a-z0-9μ%]|\.\d|[+\-*/^_][a-z0-9(+\-])/.test(text.slice(end, end + 2))) {
         if (exact === -1) exact = at;
         hits.set(expression, heading ? 18 : 50);
         break;
@@ -315,6 +327,8 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
   // 数值和公式继续走原有的精确条件和同题排序，不能靠相似度补进不相符的值。
   const corpus = mode === "hybrid" && !empty && !search.formulas.size && !search.quantities.size
     ? new Map<Passage, string>() : undefined;
+  const concept = corpus && namedConcept(search.rest);
+  if (concept) search.words = [...new Set([concept, tagKey(concept)])].map(word => [word, 11]);
   const tag = scope.tag ? tagKey(scope.tag) : "";
   for (const note of notes) {
     if (!matchesScope(note, scope)) continue;
