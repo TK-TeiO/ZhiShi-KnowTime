@@ -3,6 +3,7 @@ import {CalendarPlus} from "lucide-react";
 import {shift,type Data} from "./model";
 import {latestTrial,practiceMap,ratings,allQuestions} from "./bookPractice";
 import {clockAt,reviewLinks,type PlanRequest} from "./practicePlan";
+import {MasteryPanel} from "./MasteryPanel";
 import {ReviewBooking} from "./ReviewBooking";
 import type {BookRef} from "./bookRef";
 
@@ -14,11 +15,12 @@ type Props={
 export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,calendar}:Props){
   const [planning,plan]=useState(false),[filter,select]=useState(""),[limit,more]=useState(8);
   const tomorrow=shift(today,1);
+  const questions=useMemo(()=>allQuestions(data.notes,data.questionBanks),[data.notes,data.questionBanks]);
+  const index=useMemo(()=>practiceMap(data.bookPractice??[],bookId),[data.bookPractice,bookId]);
   const {rows,links}=useMemo(()=>{
     const from=shift(today,-6);
-    const index=practiceMap(data.bookPractice??[],bookId);
     const links=reviewLinks(data,bookId,tomorrow);
-    const rows=allQuestions(data.notes,data.questionBanks).flatMap(({note,refs,fromBank})=>{
+    const rows=questions.flatMap(({note,refs,fromBank})=>{
       const row=index.get(note.id),last=latestTrial(row),setup=row?.setup;
       if(!row||!setup||!last||last.day<from||last.day>today)return [];
       const name=[fromBank,setup.year,setup.number,setup.topic].filter(Boolean).join(" · ")||note.document!.title;
@@ -28,12 +30,13 @@ export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,ca
     }).sort((a,b)=>Number(b.retry)-Number(a.retry)||b.misses-a.misses||b.last.day.localeCompare(a.last.day));
     return {rows,links};
   },[data.notes,data.questionBanks,data.bookPractice,data.schedule,data.items,bookId,today,tomorrow]);
-  if(!rows.length&&!links.length)return null;
+  const panel=<MasteryPanel review data={data} bookName={bookName} bookId={bookId} today={today} questions={questions} journal={index} arrange={arrange} begin={begin}/>;
+  if(!rows.length&&!links.length)return panel;
   const retry=rows.filter(r=>r.retry);
   const chosen=new Set(links.flatMap(r=>r.ids));
   const available=rows.filter(r=>!chosen.has(r.id));
   const visible=rows.filter(r=>!filter||r.last.rating===filter);
-  return <section className="rv-practice">
+  return <>{panel}<section className="rv-practice">
     <header><h2>题集复盘 · 近 7 天</h2>
       {!!retry.length&&<button onClick={()=>begin(retry.map(r=>r.id))}>重练待巩固的 {retry.length} 题</button>}
       {!!available.length&&<button className="primary" onClick={()=>plan(true)}><CalendarPlus/>安排明日复习</button>}
@@ -56,5 +59,5 @@ export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,ca
     {!visible.length&&<p>这个分类暂时没有题目。</p>}
     {visible.length>limit&&<button onClick={()=>more(limit+10)}>再看 10 题</button>}
     {planning&&<ReviewBooking data={data} today={today} bookId={bookId} available={available} save={arrange} close={()=>plan(false)}/>}
-  </section>;
+  </section></>;
 }

@@ -3,7 +3,7 @@ import type {Bank} from "./questionBank.ts";
 export const subjects:Record<string,string>={english1:"英语一",english2:"英语二",politics:"政治",math1:"数学一",math2:"数学二",cs408:"408 计算机"};
 export const annualId=(subject:string,year:number)=>"upstream-"+subject+"-"+year;
 
-export function subjectOf(bank:Bank){
+export function subjectOf(bank:Pick<Bank,"id">){
   const match=/^upstream-([a-z0-9]+)-(\d{4})$/.exec(bank.id);
   return match&&Object.hasOwn(subjects,match[1])?match[1]:"";
 }

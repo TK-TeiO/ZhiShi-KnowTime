@@ -13,9 +13,10 @@ import {BookIndex} from "./BookIndex";
 import {BankLibrary,type BankProps} from "./BankLibrary";
 import {bankRows} from "./questionBank";
 import {inform} from "./PromptHost";
+import {MasteryPanel} from "./MasteryPanel";
 import {ExerciseDialog} from "./ExerciseDialog";
 import {RelatedQuestions} from "./RelatedQuestions";
-import {studyQuestions,practiceMap,type PracticeProps,type PracticeIndex} from "./bookPractice";
+import {studyQuestions,practiceMap,latestTrial,type PracticeProps,type PracticeIndex} from "./bookPractice";
 import {readBookRef,bookLinks,type BookRef,type Area} from "./bookRef";
 import {BookSelection,cropPage,areaStyle} from "./BookSelection";
 import {BookExcerptPanel,type ExcerptActions} from "./BookExcerptPanel";
@@ -26,7 +27,7 @@ import type {Bank} from "./questionBank";
 import {ResourceHub} from "./ResourceHub";
 import {useActivityTime} from "./useActivityTime";
 type Actions=ExcerptActions&PracticeProps&BankProps&{d:Data;patch:(update:Partial<Data>)=>void;openStudyNote:(entry:Entry)=>void;active:boolean;folded:boolean;showPanel:()=>void;ask:(q:string,refs?:BookRef[])=>void;jumpTo?:BookRef;consumed:()=>void;
-  reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
+  arrange:(input:import("./practicePlan").PlanRequest)=>Promise<void>;reviewQueue?:string[];reviewed:()=>void;link:(id:string,ref:BookRef)=>Promise<boolean>;
   prepareBackup:()=>Promise<string>;relink:Relink;practice:(id:string)=>void};
 type CopyInfo={count:number;files:number;required:number};
 type CopyProgress={phase:"journal"|"program"}|{phase:"shelf";done:number;count:number;copied:number;bytes:number};
@@ -56,10 +57,16 @@ export default function TextbookShelf(props:Actions){
   const currentCopy=useRef("");
   const questions=useMemo(()=>studyQuestions(props.notes),[props.notes]);
   const journal=useMemo(()=>practiceMap(props.records,props.bookId),[props.records,props.bookId]);
-  const [queue,start]=useState<string[]>([]),[paused,pause]=useState(false);
+  const [batch,setBatch]=useState({ids:[] as string[],index:0,session:0}),[paused,pause]=useState(false);
+  const start=(ids:string[])=>setBatch(prev=>({ids:[...new Set(ids)],index:0,session:prev.session+1}));
+  const activeId=batch.ids[batch.index],remaining=batch.ids.length-batch.index;
+  const previous=useMemo(()=>batch.ids.slice(0,batch.index).flatMap(id=>{
+    const rating=latestTrial(journal.get(id))?.rating;
+    return rating?[{id,rating}]:[];
+  }),[batch,journal]);
   const installed=useMemo(()=>bankRows(props.banks),[props.banks]);
   const readerQuestions=useMemo(()=>[...questions,...installed],[questions,installed]);
-  const question=questions.find(q=>q.note.id===queue[0])??installed.find(q=>q.note.id===queue[0]);
+  const question=questions.find(q=>q.note.id===activeId)??installed.find(q=>q.note.id===activeId);
   const practiceIndex:PracticeIndex={questions,journal,today:props.today,bookName:props.bookName,
     begin:(id,more)=>{start([id,...more]);pause(false)}};
   useEffect(()=>{
@@ -162,9 +169,9 @@ export default function TextbookShelf(props:Actions){
   return <div className="tb" role="region" aria-label="学习资料" hidden={!props.active}>
     {question&&paused&&<div className="ex-resume"><span>练习中 · {question.note.document!.title}</span>
       <button onClick={()=>pause(false)}>返回练习</button><button onClick={()=>start([])}>收起</button></div>}
-    {question&&!paused&&props.active&&<ExerciseDialog key={props.bookId+"/"+question.note.id}
-      {...props} row={question} onAnswering={showPractice} record={journal.get(question.note.id)} close={()=>start([])}
-      next={queue.length>1?()=>start(queue.slice(1)):undefined}
+    {question&&!paused&&props.active&&<ExerciseDialog key={batch.session+"/"+props.bookId+"/"+question.note.id}
+      {...props} previous={previous} repeat={start} remaining={remaining} row={question} onAnswering={showPractice} record={journal.get(question.note.id)} close={()=>start([])}
+      next={remaining>1?()=>setBatch({...batch,index:batch.index+1}):undefined}
       original={ref=>{
         const found=books.find(b=>b.id===ref.id);
         if(!found||found.pages<ref.page){inform("无法定位","请先在书架重新导入这份资料。");return}
@@ -195,7 +202,9 @@ export default function TextbookShelf(props:Actions){
           disabled={!!remove||locked} onClick={()=>{receive(undefined);switchView(t)}}>{t}</button>)}</div>
         {hub?<ResourceHub d={props.d} patch={props.patch} active={props.active} locked={locked}
           preview={b=>{receive(b);switchView("题库")}}/>:
-        view==="题库"?<BankLibrary {...props} {...practiceIndex} onExam={showExam} initialPreview={incoming} books={books} locked={locked}/>:
+        view==="题库"?<BankLibrary {...props} {...practiceIndex}
+          mastery={<MasteryPanel key={props.bookId+props.today} bookId={props.bookId} bookName={props.bookName} today={props.today} arrange={props.arrange} data={props.d} questions={readerQuestions} journal={journal}
+            begin={ids=>practiceIndex.begin(ids[0],ids.slice(1))}/>} onExam={showExam} initialPreview={incoming} books={books} locked={locked}/>:
         view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>
         {books.length>0&&<label className="tb-query"><Search/><input type="search" aria-label="搜索书架" placeholder="搜索书名和已索引的正文" value={query} maxLength={100} onChange={e=>search(e.target.value)}/></label>}

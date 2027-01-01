@@ -42,7 +42,7 @@ export function BankReview({rows,today,play,topic,focus}:{
         {!all.total&&!topic&&<button onClick={()=>move(older||latest)}>{older?"查看更早记录":"查看最近记录"}</button>}
         {!all.total&&topic&&<button onClick={()=>focus("")}>看全部考点</button>}
       </div>
-      <small>本计划、当前卷别，每题最多保留最近 10 次，只计当前题面的自评。{truncated&&"部分更早记录已超出保留范围。"}
+      <small>本计划、当前卷别，只计当前题面的自评。每题最近 10 次保留完整作答，更早仅计自评。{truncated&&"部分更早记录已超出保留范围。"}
         {all.total>0&&<>{span===14?"按天统计。":"每七天一组，标注起始日。"}绿色为独立完成，灰色为借助提示或需要重练。</>}</small>
       {all.total>0&&<div className="qb-chart">{buckets.map(d=><div key={d.from} title={d.from+(d.from===d.to?"":" 至 "+d.to)+" 独立完成 "+label(d)}>
         <small>{d.total||"–"}</small>
@@ -65,7 +65,8 @@ export function BankReview({rows,today,play,topic,focus}:{
           <div>
             <b>{row.q.volume} {row.q.number||row.i+1} · {nameOf(row)}</b>
             <small>本段 {count} 次 · {miss.day} {miss.rating}　目前{last.rating}</small>
-            {miss.cause.trim()&&<details><summary>查看当时的错因或提醒</summary><p>{miss.cause}</p></details>}
+            {miss.cause===undefined&&<small>早期记录仅保留自评。</small>}
+            {miss.cause?.trim()&&<details><summary>查看当时的错因或提醒</summary><p>{miss.cause}</p></details>}
           </div>
           <button onClick={()=>play([row.key])}>{row.draft?"继续草稿":"回到原题"}</button>
         </div>)}

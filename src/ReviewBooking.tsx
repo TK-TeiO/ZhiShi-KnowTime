@@ -7,7 +7,7 @@ import {clockAt,freeStart,planTasks,slotProblem,type PlanRequest} from "./practi
 type Props={
   data:Data;bookId:string;today:string;close:()=>void;
   suggested?:{time:string;minutes:number};
-  available:{id:string;name:string;retry:boolean}[];
+  available:{id:string;name:string;retry:boolean;status?:string}[];
   save:(plan:PlanRequest)=>Promise<void>;
 };
 export function ReviewBooking({data,bookId,today,close,available,save,suggested}:Props){
@@ -16,7 +16,7 @@ export function ReviewBooking({data,bookId,today,close,available,save,suggested}
   const day=shift(today,1),tasks=useMemo(()=>planTasks(data.items,bookId),[data.items,bookId]);
   const [task,select]=useState(()=>tasks.some(t=>t.id===data.task&&!t.done)?data.task:tasks.find(t=>!t.done&&t.id!==bookId)?.id??bookId);
   const [time,at]=useState(suggested?.time??"19:00"),[minutes,duration]=useState(suggested?.minutes??25);
-  const [picked,choose]=useState(()=>new Set(available.filter(t=>suggested||t.retry).map(t=>t.id)));
+  const [picked,choose]=useState(()=>new Set(available.filter(t=>suggested||t.retry||t.status!==undefined).map(t=>t.id)));
   const [busy,lock]=useState(false),[error,warn]=useState("");
   const [h,m]=time.split(":").map(Number),start=h*60+m;
   const input={ids:[...picked],task,start,minutes,day,bookId};
@@ -55,7 +55,7 @@ export function ReviewBooking({data,bookId,today,close,available,save,suggested}
       <div className="pr-questions">{available.map(q=><label key={q.id}>
         <input type="checkbox" checked={picked.has(q.id)} onChange={e=>{
           const list=new Set(picked);if(e.target.checked)list.add(q.id);else list.delete(q.id);choose(list);warn("");
-        }}/><span>{q.name}</span><small>{q.retry?"待巩固":"独立完成"}</small></label>)}</div>
+        }}/><span>{q.name}</span><small>{q.status??(q.retry?"待巩固":"独立完成")}</small></label>)}</div>
     </fieldset>
     {error&&<p role="alert">{error}</p>}
     <footer><small>{!picked.size?"请至少选择一道题":problem?"请先调整时段":time+"–"+clockAt(start+minutes)+" · "+picked.size+" 题"}</small>

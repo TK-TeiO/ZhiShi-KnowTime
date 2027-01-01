@@ -24,7 +24,7 @@ export type BankProps={
   banks?:Bank[];bankDraft?:BankDraft;token:string;updateBank:(change:BankChanges&ExamPatch)=>void;
   papers?:Paper[];reports?:Report[];parkedBanks?:BankDraft[];
 };
-type Props=BankProps&PracticeIndex&PracticeProps&{books:Book[];locked:boolean;initialPreview?:Bank;onExam:(active:boolean)=>void};
+type Props=BankProps&PracticeIndex&PracticeProps&{mastery:React.ReactNode;books:Book[];locked:boolean;initialPreview?:Bank;onExam:(active:boolean)=>void};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const countAnswers=(b:Bank)=>b.questions.filter(q=>q.answer.trim()).length;
 function short(b:Bank){
@@ -51,7 +51,7 @@ function randomSample(ids:string[],count:number){
   }
   return next.slice(0,count);
 }
-export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,begin,bookName,today,locked,bookId,records,
+export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,journal,begin,bookName,today,locked,bookId,records,
   papers=[],reports=[],parkedBanks=[],questions,initialPreview,onExam}:Props){
   const [id,open]=useState(""),[editing,edit]=useState(false);
   const [incoming,preview]=useState<Bank|undefined>(initialPreview),[url,link]=useState("");
@@ -307,6 +307,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       {max<ids.length&&<button onClick={()=>more(max+30)}>再看 30 题</button>}
       {!ids.length&&<p>当前筛选下没有题目。</p>}
     </>:<>
+      {mastery}
       <div className="qb-line qb-heading">
         <h3>我的题库　<small>{banks.length} 份</small></h3><span className="qb-grow"/>
         {banks.length>1&&!bankDraft&&<button disabled={busy||locked} aria-pressed={!!selection} onClick={()=>{clear();chooseBanks(selection?null:[])}}>合订题库</button>}

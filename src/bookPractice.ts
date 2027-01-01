@@ -23,7 +23,11 @@ export function questionImages({photo,visible,covers,more}:QuestionSetup){
   return photo?[{photo,visible,covers},...more??[]]:[];
 }
 export type Trial=TrialDraft&{day:string;rating:Rating;version:string;score?:number;maxScore?:number};
+// Only the ten latest trials retain free text and ink. Earlier outcomes
+// have no answers, scores or notes and are kept newest first.
+export type Outcome=Pick<Trial,"day"|"version"|"rating">;
 export type PracticeRecord={
+  earlier?:Outcome[];
   bookId:string;noteId:string;setup?:QuestionSetup;draft?:TrialDraft;
   attempts:Trial[];total:number;step:number;due?:string;
   reviewSlots?:string[];
@@ -95,5 +99,17 @@ export function recordTrial(row:PracticeRecord,day:string,rating:Rating):Practic
   const trial={...draft,day,rating,version:setupVersion(row.setup)};
   const grade=rating==="独立完成"?"会了":rating==="借助提示"?"模糊":"忘了";
   const timing=reviewTiming({step:row.step,due:row.due??day,last:row.due?latestTrial(row)?.day:undefined},grade,day);
-  return {...row,...timing,total:row.total+1,attempts:[trial,...row.attempts].slice(0,10),draft:undefined};
+  const attempts=[trial,...row.attempts];
+  const expired=attempts.slice(10).map(({day,version,rating})=>({day,version,rating}));
+  const earlier=expired.length?[...expired,...row.earlier??[]]:row.earlier;
+  return {...row,...timing,total:row.total+1,attempts:attempts.slice(0,10),earlier,draft:undefined};
+}
+
+export function currentOutcomes(record:PracticeRecord,today:string):(Outcome&{cause?:string})[]{
+  if(!record.setup)return [];
+  const version=setupVersion(record.setup);
+  return [...record.attempts,...record.earlier??[]].filter(t=>t.version===version&&t.day<=today);
+}
+export function incompleteHistory(record:PracticeRecord){
+  return record.total>record.attempts.length+(record.earlier?.length??0);
 }

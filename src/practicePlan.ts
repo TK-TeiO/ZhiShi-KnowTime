@@ -3,7 +3,7 @@ import {latestTrial,practiceMap,allQuestions,type PracticeRecord} from "./bookPr
 import type {Slot} from "./schedule.ts";
 import {overlap} from "./weekly.ts";
 
-export type PlanRequest={bookId:string;ids:string[];task:string;day:string;start:number;minutes:number};
+export type PlanRequest={bookId:string;ids:string[];task:string;day:string;start:number;minutes:number;practiceSnapshot?:{id:string;version:string;total:number}[]};
 export const clockAt=(minutes:number)=>String(Math.floor(minutes/60)).padStart(2,"0")+":"+String(minutes%60).padStart(2,"0");
 export function planTasks(items:Item[],bookId:string){
   const index=new Map(items.map(i=>[i.id,i]));
@@ -66,9 +66,13 @@ export function addReview(data:Data,request:PlanRequest,today:string){
   const booked=new Set(reviewLinks(data,bookId,day).flatMap(s=>s.ids));
   const notes=new Set(allQuestions(data.notes,data.questionBanks).map(q=>q.note.id));
   if(!selected.size)throw Error("请选择至少一道题。");
+  // Only the local long-term review supplies a snapshot. Existing seven-day
+  // and external-assistant requests retain their original eligibility window.
+  const snapshot=request.practiceSnapshot&&new Map(request.practiceSnapshot.map(s=>[s.id,s]));
   for(const id of selected){
-    const last=latestTrial(map.get(id));
-    if(!last||!notes.has(id)||last.day<from||last.day>today||booked.has(id))
+    const row=map.get(id),last=latestTrial(row),expected=snapshot?.get(id);
+    const valid=last&&(snapshot?expected&&expected.version===last.version&&expected.total===row?.total&&!row.draft:last.day>=from);
+    if(!valid||!last||!notes.has(id)||last.day>today||booked.has(id))
       throw Error("所选题目已变更或已安排，请重新选择。");
   }
   const slot={id:uid(),task,day,start,end:start+minutes,weekly:false};

@@ -12,19 +12,21 @@ import {problemNote} from "./bankBridge";
 import type {Entry} from "./model";
 
 type Props=PracticeProps&{
-  token:string;
+  token:string;remaining:number;previous:{id:string;rating:Rating}[];repeat:(ids:string[])=>void;
   onAnswering:(active:boolean)=>void;
   studyNote:(entry:Entry)=>void;
   row:QuestionRow;record?:PracticeRecord;next?:()=>void;close:()=>void;
   original:(ref:BookRef)=>void;visit:()=>void;hint:(text:string)=>void;
 };
 
+import {progressOf} from "./mastery";
+import {currentOutcomes} from "./bookPractice";
 import {ExercisePad} from "./ExercisePad";
 import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
 import {ReportProblem} from "./CorrectionPanel";
 
-export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote,onAnswering}:Props){
+export function ExerciseDialog({token,remaining,previous,repeat,row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote,onAnswering}:Props){
   const {note,refs}=row;
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -59,7 +61,7 @@ export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecor
   }
   async function forget(){
     if(!await ask({title:"清除本题练习数据？",subject:bookName+" · "+note.document!.title,
-      message:"删除当前计划中这道题的设置、作答、错因和复习安排。保留原笔记、教材和其他计划的练习记录。此操作无法撤销。",
+      message:"删除当前计划中这道题的设置、作答、错因、历史自评和复习关联。已排入周历的时段会保留。保留原笔记、教材和其他计划的练习记录。此操作无法撤销。",
       action:"确认清除",danger:true}))return;
     pending.current=null;clearTimeout(timer.current);
     forgetRecord(note.id);close();
@@ -72,6 +74,9 @@ export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecor
     return ()=>onAnswering(false);
   },[onAnswering,answering]);
   const last=current.attempts[0];
+  const results=finished&&last&&remaining===1&&previous.length?[...previous,{id:note.id,rating:last.rating}]:[];
+  const pendingIds=results.filter(t=>t.rating!=="独立完成").map(t=>t.id);
+  const progress=finished?progressOf(currentOutcomes(current,today)):undefined;
   async function saveSetup(){
     const clean={...setup,question:setup.question.trim(),answer:setup.answer.trim(),topic:setup.topic.trim(),number:setup.number.trim()};
     const modified=!!current.setup&&setupVersion(current.setup)!==setupVersion(clean);
@@ -104,7 +109,7 @@ export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecor
   }
   const heading=[setup.year,setup.number,setup.topic].filter(Boolean).join(" · ");
   return <dialog ref={dialog} aria-label="题集练习" className="ex-dialog" onCancel={e=>{e.preventDefault();leave()}}>
-    <header><div><small>{bookName}　/　{editing?"设置练习":row.fromBank||"我的题集"}</small>
+    <header><div><small>{bookName}　/　{editing?"设置练习":row.fromBank||"我的题集"}{previous.length+remaining>1?"　·　本组 "+(previous.length+1)+" / "+(previous.length+remaining):""}</small>
       <h2>{editing?note.document!.title:heading||"独立练习"}</h2></div>
       <button onClick={leave} aria-label="退出练习"><X/></button></header>
     <div className="ex-columns">
@@ -163,7 +168,12 @@ export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecor
         </>:<>
           {finished&&last?<><div className="ex-callout"><h3><Check/>本次自评 · {last.rating}</h3>
             <p>下次复习 {current.due}　·　累计 {current.total} 次</p>
+            <p>{progress?.stable?"最近两个练习日均独立完成，按到期日复习。":progress?.retry?"已列入待巩固，下次先试着独立完成。":"这次已独立完成。换一天再试，检验是否记得住。"}</p>
             {last.cause&&<div className="ex-prose">{last.cause}</div>}</div>
+            {!!results.length&&<div className="ex-callout"><h3>本组完成 · {results.length} 题</h3>
+              <p>{ratings.map(r=>r+" "+results.filter(t=>t.rating===r).length).join("　")}</p>
+              {!!pendingIds.length&&<button className="tb-cta" onClick={()=>repeat(pendingIds)}>再练本组待巩固的 {pendingIds.length} 题</button>}
+            </div>}
             <div className="ex-buttons"><button onClick={()=>void retry()}><RotateCcw/>再练一次</button>
               {next&&<button className="tb-cta" onClick={next}>下一题<ArrowRight/></button>}
               <button onClick={leave}>结束练习</button></div>

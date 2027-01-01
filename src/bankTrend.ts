@@ -1,10 +1,10 @@
 import {shift} from "./model.ts";
-import {setupVersion,type PracticeRecord,type Trial} from "./bookPractice.ts";
+import {currentOutcomes,incompleteHistory,type PracticeRecord,type Outcome} from "./bookPractice.ts";
 import type {Problem} from "./questionBank.ts";
 
 export type TrendRow={key:string;i:number;q:Problem;record?:PracticeRecord;due:boolean;draft:boolean};
 type Counts={total:number;alone:number};
-type Evidence={row:TrendRow;last:Trial;miss:Trial;count:number};
+type Evidence={row:TrendRow;last:Outcome;miss:Outcome&{cause?:string};count:number};
 type Topic={name:string;prior:Counts;recent:Counts;misses:Evidence[]};
 export const nameOf=(r:TrendRow)=>r.q.topic.trim()||"未标考点";
 const empty=():Counts=>({total:0,alone:0});
@@ -21,11 +21,10 @@ export function bankTrend(rows:TrendRow[],today:string,end:string,span:14|28|84,
   for(const row of rows){
     const rec=row.record;
     if(!rec?.setup)continue;
-    const version=setupVersion(rec.setup),name=nameOf(row);
+    const name=nameOf(row);
     const active=!selected||selected===name;
-    let evidence:Evidence|undefined,last:Trial|undefined;
-    for(const trial of rec.attempts){
-      if(trial.version!==version||trial.day>today)continue;
+    let evidence:Evidence|undefined,last:Outcome|undefined;
+    for(const trial of currentOutcomes(rec,today)){
       last??=trial; // newest first, including attempts after the displayed period
       if(!first||trial.day<first)first=trial.day;
       if(trial.day>latest)latest=trial.day;
@@ -48,7 +47,7 @@ export function bankTrend(rows:TrendRow[],today:string,end:string,span:14|28|84,
         evidence.count++;
       }
     }
-    if(active&&rec.total>rec.attempts.length)truncated=true;
+    if(active&&incompleteHistory(rec))truncated=true;
   }
   const topics=[...groups.values()].sort((a,b)=>b.misses.length-a.misses.length||b.recent.total-a.recent.total);
   const retry=(e:Evidence)=>e.last.rating!=="独立完成";
