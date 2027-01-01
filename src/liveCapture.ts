@@ -3,6 +3,8 @@ import { RecentMedia, voiceFrames, SEGMENT_MS, WINDOW_MS, LIMIT_BYTES } from "./
 import type { Clip, Sample, LiveSummary } from "./liveMemory";
 
 import type { LiveProvider } from "./liveProvider";
+import { SessionHistory } from "./liveSession";
+import { LiveSpeaker, type VoiceChoice } from "./liveSpeaker";
 import { ScreenTalk } from "./screenTalk";
 import { probeHeight, probeWidth } from "./sceneChange";
 
@@ -38,6 +40,8 @@ class CaptureError extends Error {}
 export class CaptureSession {
   readonly service: LiveProvider;
   readonly talk: ScreenTalk;
+  readonly history=new SessionHistory();
+  readonly speaker:LiveSpeaker;
   private closed = false;
   private voice?: VoiceLoop;
   private voiceOnly = false;
@@ -46,13 +50,16 @@ export class CaptureSession {
     return this.manual.signal;
   }
   skipTurn() {
+    this.speaker.stop();
     this.voice?.skipTurn();
   }
   private broadcast: (event: VoiceUpdate) => void;
   pauseVoice(paused: boolean) {
+    if(paused)this.speaker.stop();
     this.voice?.setPaused(paused);
   }
   playing(value: boolean) {
+    if(value)this.speaker.stop();
     this.talk.hold("replay", value);
     this.voice?.duringPlayback(value);
   }
@@ -81,18 +88,37 @@ export class CaptureSession {
     show: (state: LiveSummary) => void,
     fail: (reason: string) => void,
     broadcast: (event: VoiceUpdate) => void,
+    choice:VoiceChoice | undefined,
+    status:(value:string)=>void,
   ) {
     this.video = video;
-    this.service = service;
+    this.service = {...service,ask:(input,signal)=>service.ask(input.segmentOnly?input:{
+      ...input,turn:input.turn??this.history.begin(input.question),
+    },signal)};
     this.show = show;
     this.fail = fail;
-    this.talk = new ScreenTalk(service, (text, memory) => {
-      this.voice?.rememberComment(text);
-      broadcast({ stage: "answer", text, memory, proactive: true, manual: !this.microphone });
+    let latest:VoiceUpdate|undefined;
+    this.speaker=new LiveSpeaker(choice,(busy,playing,label)=>{
+      this.talk.hold("speech",busy);
+      this.voice?.holdOutput(playing,choice?.interrupt);
+      if(!this.closed){
+        status(label);
+        if(latest && latest.speaking!==busy)broadcast(latest={...latest,speaking:busy});
+      }
+    });
+    const deliver=(event:VoiceUpdate)=>{
+      if(this.closed)return;
+      latest=undefined;
+      this.speaker.stop();
+      broadcast(latest={...event,speaking:false});
+      if(event.stage==="answer")this.speaker.say(event.text);
+    };
+    this.talk = new ScreenTalk(this.service, (text, memory) => {
+      deliver({ stage: "answer", text, memory, proactive: true, manual: !this.microphone });
     });
     this.broadcast = event => {
       this.talk.hold("voice", !["ready", "answer", "error"].includes(event.stage));
-      broadcast(event);
+      deliver(event);
     };
   }
   private exit(reason: string) {
@@ -370,6 +396,8 @@ export class CaptureSession {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.speaker.stop();
+    this.history.setEnabled(false);
     this.talk.enable(false);
     this.manual.abort();
     this.voice?.close();

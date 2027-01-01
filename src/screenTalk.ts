@@ -3,7 +3,7 @@ import type { Sample } from "./liveMemory";
 import { SceneChange } from "./sceneChange.ts";
 import { cueMatch, landmarks, visualMatch } from "./sceneMemory.ts";
 
-type Hold = "voice" | "manual" | "replay" | "pet" | "source";
+type Hold = "voice" | "manual" | "replay" | "pet" | "source" | "speech";
 type Render = (frames: Sample[], now: number) => Promise<string>;
 const maxAge = 20_000;
 

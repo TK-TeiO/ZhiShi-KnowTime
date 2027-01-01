@@ -28,6 +28,9 @@ import { beginPetSession, rateComment, usePetMemory, prepareRecall } from "./pet
 import { MemoryControl } from "./PetMemoryPanel";
 import {scenes,sceneQuestion,segmentRange,type Scene,type SegmentAnswer} from "./liveScenes";
 import {LiveNotebook,type SaveLiveNote} from "./LiveNotebook";
+import {ReplyOptions,SessionPanel} from "./LiveOptions";
+import type {VoiceChoice} from "./liveSpeaker";
+import type {SessionHistory} from "./liveSession";
 import "./live.css";
 
 const topic = "zhishi-companion-panel";
@@ -62,7 +65,7 @@ export function usePetSpeech() {
 
 export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   const state = voice.stage;
-  const canInterrupt = state === "thinking" || state === "decoding";
+  const canInterrupt = voice.speaking || state === "thinking" || state === "decoding";
   const action = canInterrupt ? "打断" : state === "paused" ? "继续对话" : "暂停对话";
   const labels = {
     replay: "回放中", thinking: "正在想…", listening: "正在听…", paused: "已暂停",
@@ -108,7 +111,7 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
           </button>
         )}
         {voice.proactive && <button title="关闭主动搭话并记住选择" onClick={() => send(true)}>先安静</button>}
-        {state !== "replay" && !voice.manual && <button onClick={() => send()}>{action}</button>}
+        {state !== "replay" && (!voice.manual || voice.speaking) && <button onClick={() => send()}>{action}</button>}
       </div>
       <span className="speech-scroll" data-compact={long && compact}>
         <span ref={content}>{body}</span>
@@ -247,7 +250,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     [error, report] = useState("");
   const [seconds, range] = useState(15),
     [question, write] = useState("刚才发生了什么？");
-  const [sheet, preview] = useState<Sheet & { expires: number }>(),
+  const [sheet, preview] = useState<Sheet & { expires: number;turn?:ReturnType<SessionHistory["begin"]> }>(),
     [answer, reply] = useState<SegmentAnswer>(),
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
@@ -272,7 +275,23 @@ export const LiveCompanion = memo(function LiveCompanion({
     controller?.abort();
     work(false);
   }
-  const { book } = usePetMemory();
+  const { book,epoch } = usePetMemory();
+  const [choice,selectVoice]=useState<VoiceChoice>();
+  const [speechStatus,setSpeechStatus]=useState("");
+  const [keepSession,keep]=useState(true);
+  const [,refreshHistory]=useState(0);
+  const historyOn=keepSession&&book.enabled;
+  function clearSession(){
+    session.current?.history.clear();
+    if(pending.current && scene==="自由提问")cancelRequest();
+    session.current?.speaker.stop();
+    discardPreview();
+    refreshHistory(n=>n+1);
+  }
+  useLayoutEffect(()=>{
+    session.current?.history.setEnabled(historyOn);
+    clearSession();
+  },[epoch,historyOn]);
   const canWatch = selected.images && !issue && !summary?.voiceOnly;
   const proactive = mode === "talk" && canWatch;
   const silent = mode === "silent" && canWatch && book.enabled;
@@ -283,6 +302,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   const manual = editing || making || !!sheet || busy;
   const memories = sheet && scene==="自由提问" ? prepareRecall(question) : undefined;
   useLayoutEffect(() => {
+    if(!petOpen && currentVoice.current?.proactive)session.current?.speaker.stop();
     talk?.hold("pet", !petOpen);
     talk?.hold("manual", manual);
     talk?.enable(watching, silent);
@@ -307,6 +327,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     chooseMode("off");
   }
   function chooseMode(next: "off" | "silent" | "talk") {
+    if(currentVoice.current?.proactive)session.current?.speaker.stop();
     session.current?.talk.enable(false);
     remember({ proactive: next === "talk", observeOnly: next === "silent" });
     if (next !== "off" && session.current) wake();
@@ -357,6 +378,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     session.current = null;
     onActive(false);
     old?.close();
+    selectVoice(undefined);setSpeechStatus("");
     publish();
     shareStatus("idle");
     update(null);
@@ -402,7 +424,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     report("");
     wait(true);
     beginPetSession();
-    const active = new CaptureSession(
+    const active:CaptureSession = new CaptureSession(
       video.current,
       service,
       (s) => {
@@ -420,7 +442,10 @@ export const LiveCompanion = memo(function LiveCompanion({
       (event) => {
         if (session.current === active) publish(event);
       },
+      choice,
+      label=>{if(session.current===active)setSpeechStatus(label);},
     );
+    active.history.setEnabled(historyOn);
     session.current = active;
     onActive(true);
     shareStatus("starting");
@@ -438,6 +463,10 @@ export const LiveCompanion = memo(function LiveCompanion({
       if (session.current === active) end(captureMessage(e));
     }
   }
+  function changeQuestion(text:string){
+    if(scene==="自由提问"&& (sheet||making))discardPreview();
+    write(text);
+  }
   async function make() {
     const s = session.current;
     if (!s || making) return;
@@ -453,7 +482,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         report("所选内容已过期，请重新预览。");
         return;
       }
-      preview({ ...snapshot, expires });
+      preview({ ...snapshot, expires,turn:scene==="自由提问" ? s.history.begin(question) : undefined });
     } catch (e) {
       if (current()) report(captureMessage(e));
     } finally {
@@ -480,7 +509,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       const { text: result, accept } = await s.service.ask(
         {
           question:sceneQuestion(scene,question),
-          segmentOnly:scene!=="自由提问",
+          segmentOnly:scene!=="自由提问",turn:sheet.turn,
           image: sheet.image,
           count: sheet.count,
           captions: sheet.captions,
@@ -656,7 +685,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                 </button>
               )}
             </div>
+            <ReplyOptions choice={choice} select={v=>{selectVoice(v);setSpeechStatus("");}}
+              active={session.current} locked={on} status={speechStatus}/>
             <MemoryControl compact />
+            {book.enabled&&<SessionPanel active={session.current} enabled={historyOn} clear={clearSession} toggle={keep}/>}
+
             {issue && (
               <p role="status" className="live-warning">
                 {issue}
@@ -767,7 +800,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div>
                     <b>麦克风对话 · 免按键</b>
                     <small>
-                      {localAsr==="local"?"内置千问":localProfile?.local?localProfile.label:"听写服务不可用"} · 本机听写。说完自动提问，回答显示在桌宠上方，不朗读。
+                      {localAsr==="local"?"内置千问":localProfile?.local?localProfile.label:"听写服务不可用"} · 本机听写。说完自动提问，回答显示在桌宠上方，可选 MOSS 语音。
                     </small>
                   </div>
                   <input
@@ -783,7 +816,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   {mic
                     ? "开启后会将发言转写、" +
                       (selected.images ? "已共享的近期画面、" : "") +
-                      "共享对白和上一轮对话自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
+                      "共享对白和已开启的记忆自动发给当前桌宠服务，可能消耗额度。不传原始音视频，建议戴耳机。"
                     : silent
                       ? "收起桌宠可暂停观察。记下的经历可在记忆图谱中查看和删除。"
                     : proactive
@@ -823,7 +856,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div className="live-voice">
                     <div>
                       <b>{voice.proactive ? "桌宠主动搭话" : "麦克风对话"}</b>
-                      {(voice.stage === "thinking" ||
+                      {(voice.speaking || voice.stage === "thinking" ||
                         voice.stage === "decoding") && (
                         <button onClick={() => session.current?.skipTurn()}>
                           打断
@@ -847,7 +880,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                         ? "回到实时后继续，已暂停的对话需手动恢复。"
                         : voice.stage === "paused"
                           ? "已暂停自动提问。点「停止采集」可关闭麦克风。"
-                          : "说完稍停，自动发送。回答显示后可直接接着说。要改口时点「打断」。"}
+                          : "说完稍停，自动发送。要改口时点「打断」。"}
                     </small>
                   </div>
                 )}
@@ -870,6 +903,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                               {memories.items.map(m => <span key={m.id}> · {m.text}</span>)}
                             </span>
                           )}
+                          {sheet.turn?.context&&memories&&<span className="live-caption">将附带本场内容<br/>{sheet.turn.context}</span>}
                           {sheet.captions && (
                             <span className="live-caption">
                               将附带媒体转写「{sheet.captions}」
@@ -921,11 +955,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                       value={question}
                       maxLength={1600}
                       disabled={busy}
-                      onChange={(e) => write(e.target.value)}
+                      onChange={(e) => changeQuestion(e.target.value)}
                       placeholder="想问什么？"
                       rows={2}
                     />
-                    <Dictation key={"dictation-"+scene} target={field} change={write} placeholderText={scenes[scene].question} disabled={busy || making || mic}/>
+                    <Dictation key={"dictation-"+scene} target={field} change={changeQuestion} placeholderText={scenes[scene].question} disabled={busy || making || mic}/>
                     {mic&&<small>正在连续听写，停止采集并只共享画面后可使用单次语音输入。</small>}
                     {sheet&&scene!=="自由提问"&&<>
                       <details className="live-task"><summary>查看本次完整问题</summary>{sceneQuestion(scene,question)}</details>

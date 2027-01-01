@@ -709,6 +709,8 @@ fn main() {
             custom_service::synthesize_custom,
             moss::moss_profile,
             moss::read_english,
+            moss::pet::pet_moss_voices,
+            moss::pet::pet_moss_reply,
             codex_status,
             test_codex,
             chat_models::chat_codex_models,

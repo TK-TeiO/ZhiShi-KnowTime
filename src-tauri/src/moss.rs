@@ -1,5 +1,7 @@
-//! English practice only. The webview never chooses a host or receives a stored key.
+//! English practice and opt-in Chinese companion replies. The webview never chooses a host or receives a stored key.
 use super::{data_dir, local_protection::protect, R};
+#[path = "moss_pet.rs"]
+pub mod pet;
 use reqwest::{redirect::Policy, Client, RequestBuilder};
 use serde_json::{json, Value};
 use std::{
@@ -180,10 +182,13 @@ async fn fetch(request: RequestBuilder, key: &str, max: usize) -> R<Vec<u8>> {
 
 // Retain only public voice labels, never preview URLs, private voices or response metadata.
 fn voices(data: &Value, key: &str) -> R<Value> {
+    public_voices(data, key, "en-US")
+}
+fn public_voices(data: &Value, key: &str, language: &str) -> R<Value> {
     let mut rows = Vec::new();
     let entries = data["data"].as_array().ok_or("MOSS 音色列表格式不符。")?;
     for item in entries.iter().take(100) {
-        if item["language"] != "en-US" {
+        if item["language"] != language {
             continue;
         }
         let Some(id) = item["id"].as_str().or_else(|| item["voice_id"].as_str()) else {
@@ -207,6 +212,7 @@ fn voices(data: &Value, key: &str) -> R<Value> {
             continue;
         }
         let accent = match item["accent"].as_str() {
+            _ if language == "zh-CN" => "中文",
             Some("american") => "美式",
             Some("british") => "英式",
             _ => "英语",
@@ -222,7 +228,7 @@ fn voices(data: &Value, key: &str) -> R<Value> {
         );
     }
     if rows.is_empty() {
-        return Err("没有可用的 MOSS 英文音色，原设置保留。".into());
+        return Err("没有可用的 MOSS 音色，原设置保留。".into());
     }
     rows.sort_by_key(|v| {
         let name = v["name"].as_str().unwrap_or_default();
@@ -334,6 +340,10 @@ pub(super) fn validate_text(text: &str) -> R<&str> {
     {
         return Err("请用 480 字以内的英文单词或短句试听。".into());
     }
+    check_private(text)
+}
+
+fn check_private(text: &str) -> R<&str> {
     let lower = text.to_ascii_lowercase();
     if lower.contains("://")
         || lower.contains("www.")

@@ -2,7 +2,6 @@ import {voiceRoutes} from "./voiceRoutes";
 import {customService} from "./customServices";
 import { call } from "./model";
 import type { LiveProvider } from "./liveProvider";
-import { memoryEpoch } from "./petStore";
 import { Utterance } from "./voiceVad";
 import { encode, prepareTap, tap } from "./audioTap";
 
@@ -21,6 +20,7 @@ export type VoiceUpdate = {
   manual?: boolean;
   proactive?: boolean;
   memory?: string;
+  speaking?: boolean;
 };
 type Caption = { order: number; time: number; words: string };
 type Snapshot = { image: string; count: number };
@@ -50,8 +50,15 @@ export class VoiceLoop {
   private paused = false;
   private replay = false;
   private working = false;
+  private output=false;
+  private allowInterrupt=false;
+  holdOutput(on:boolean, allowInterrupt=false){
+    if(this.output===on)return;
+    this.output=on;this.allowInterrupt=allowInterrupt;
+    this.background?.reset();
+    if(!allowInterrupt)this.input?.reset();
+  }
   private request?: AbortController;
-  private previous?: { time: number; question: string; answer: string; epoch: number };
   private notify: (text: string) => void;
   constructor(
     ctx: AudioContext,
@@ -100,6 +107,7 @@ export class VoiceLoop {
         this.ended ||
         this.paused ||
         this.replay ||
+        (this.output && (!isMic || !this.allowInterrupt)) ||
         (isMic && this.working)
       )
         return;
@@ -127,17 +135,11 @@ export class VoiceLoop {
   }
   recent(start = now() - 30000, end = now(), through = this.captionOrder) {
     this.captions = this.captions.filter((c) => c.time >= now() - 30000);
-    if (this.previous && (now() - this.previous.time > 30000 || this.previous.epoch !== memoryEpoch()))
-      this.previous = undefined;
     return this.captions
       .filter((c) => c.time >= start && c.time <= end && c.order <= through)
       .map((c) => c.words)
       .join("　")
       .slice(-540);
-  }
-  rememberComment(answer: string) {
-    if (this.input && !this.ended)
-      this.previous = { time: now(), question: "", answer, epoch: memoryEpoch() };
   }
   private async turn(pcm: Int16Array) {
     if (this.working || this.ended || this.paused || this.replay) return;
@@ -150,6 +152,8 @@ export class VoiceLoop {
     const valid = () =>
       id === this.epoch && !this.ended && !this.paused && !this.replay;
     this.emit({ stage: "decoding", text: "正在本机听写…" });
+    // Enqueue the microphone before requesting a final media caption on the shared recognizer.
+    const recognition=this.recognize(pcm);
     this.background?.flush();
     // 只等本次发言结束时已开始的听写。同一时刻的后续字幕也不带入。
     const ended = now(),
@@ -161,7 +165,7 @@ export class VoiceLoop {
     ]);
     const visual = this.snapshot().catch(() => ({ image: "", count: 0 }));
     try {
-      const heard = (await this.recognize(pcm)).trim();
+      const heard = (await recognition).trim();
       if (!valid()) return;
       if (!heard) {
         this.emit({ stage: "ready", text: "没听清这句，能再说一次吗？" });
@@ -169,11 +173,10 @@ export class VoiceLoop {
       }
       this.emit({ stage: "thinking", text: "正在想…", heard });
       // 字幕的等待上限从发言结束计时，与听写和截图并行。
-      const [frame] = await Promise.all([visual, captionsReady]);
+      const frame=await visual;
+      if(captionsReady)await Promise.race([captionsReady,new Promise(resolve=>setTimeout(resolve,180))]);
       if (!valid()) return;
       const captions = this.recent(ended - 15000, ended, through);
-      const previous = this.previous;
-      const epoch = memoryEpoch();
       const request = (this.request = new AbortController());
       const { text: answer, accept } = await this.provider.ask(
         {
@@ -181,18 +184,11 @@ export class VoiceLoop {
           question: heard,
           captions,
           voice: true,
-          previous,
         },
         request.signal,
       );
       if (!valid()) return;
       accept();
-      this.previous = {
-        epoch,
-        time: now(),
-        question: heard,
-        answer: answer.slice(0, 300),
-      };
       this.emit({ stage: "answer", text: answer, heard });
     } catch (e) {
       if (valid()) this.emit({ stage: "error", text: String(e).slice(0, 250) });
@@ -254,6 +250,5 @@ export class VoiceLoop {
     this.taps.forEach((stop) => stop());
     this.taps = [];
     this.captions = [];
-    this.previous = undefined;
   }
 }

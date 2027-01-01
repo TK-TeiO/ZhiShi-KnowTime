@@ -466,11 +466,20 @@ label.live-option:has(:checked) {
 .live-task {font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
 .live-task summary {cursor:pointer;color:var(--green)}
 
-/* Keep the shared picture and Stop control visible while editing a long segment note. */
-@media (min-width:721px) and (min-height:510px) {
-  .live-dialog[open][data-segment=true] {display:flex;flex-direction:column;overflow:hidden}
-  .live-dialog[data-segment=true] .live-content {min-height:0}
-  .live-dialog[data-segment=true] :is(.live-left,.live-side) {min-height:0;overflow:auto;padding:2px 5px}
-  .live-dialog[data-segment=true] :is(.live-left,.live-side)>* {flex-shrink:0}
+.live-extras {border:1px solid var(--edge);border-radius:13px;padding:12px;display:grid;gap:7px;font-size:13px;line-height:1.55}
+.live-extras>div:first-child {display:flex;justify-content:space-between;align-items:center;gap:8px}
+.live-extras select {width:100%;max-width:100%;min-width:0}
+.live-extras small {color:var(--muted);overflow-wrap:anywhere}
+.live-extras summary {color:var(--green);cursor:pointer}
+.live-dialog .live-extras button {color:var(--green);background:var(--soft);padding:5px 10px;font-size:12px}
+.live-recall {max-height:180px;overflow:auto;overflow-wrap:anywhere;margin:8px 0}
+.live-recall p {font-size:12px;line-height:1.6;margin:4px 0 10px}
+@media (min-width:721px) and (min-height:510px){
+  .live-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+  .live-dialog .live-content{min-height:0}
+  .live-dialog :is(.live-left,.live-side){min-height:0;overflow:auto;padding:2px 5px}
+  .live-dialog :is(.live-left,.live-side)>*{flex-shrink:0}
 }
-.live-dialog[data-segment=true]>header {position:sticky;top:0;z-index:2;background:var(--surface)}
+
+.live-caption {white-space:pre-wrap;overflow-wrap:anywhere}
+.live-dialog>header {position:sticky;top:0;z-index:2;background:var(--surface)}

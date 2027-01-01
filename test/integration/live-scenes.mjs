@@ -6,7 +6,7 @@ import {setTimeout as wait} from "node:timers/promises";
 import {desktop} from "../desktop/desktop.mjs";
 import {fixture} from "./flow.mjs";
 
-const out=resolve("测试输出/实时陪伴片段"),exe=resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe");
+const out=resolve("测试输出/陪伴对话与记忆"),exe=resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe");
 await mkdir(out,{recursive:true});
 const requests=[];
 const server=createServer(async(req,res)=>{
@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
   requests.push(raw);
   const slow=raw.includes("故意延迟");
   if(slow)await wait(1400);
-  const content=slow?"过期回答":raw.includes("视频陪看")?"模拟陪看 · 桌面出现两块面积不同的方格，片段没有说明原因。":
+  const content=slow?"过期回答":raw.includes("用户的问题：这局准备")?"模拟伙伴 · 先守白塔。":raw.includes("视频陪看")?"模拟陪看 · 桌面出现两块面积不同的方格，片段没有说明原因。":
     raw.includes("游戏复盘")?"模拟复盘 · 先看剩余步数，再选落点。":raw.includes("再举例")?"模拟例题 · 边长从 3 变成 6，面积从 9 变成 36。":"模拟要点 · 正方形的面积等于边长的平方。自测：边长翻倍，面积会怎样变化？";
   res.writeHead(200,{"Content-Type":"application/json"});
   res.end(JSON.stringify({choices:[{message:{role:"assistant",content}}]}));
@@ -44,11 +44,11 @@ async function syntheticScreen(p){
     const timer=setInterval(draw,100);
     const media=canvas.captureStream(10);
     window.fakeTrack=media.getVideoTracks()[0];
-    Object.defineProperty(navigator.mediaDevices,"getDisplayMedia",{value:async opts=>{
+    Object.defineProperty(navigator.mediaDevices,"getDisplayMedia",{configurable:true,value:async opts=>{
       if(opts.audio)throw Error("不应采集音频");
       return media;
     }});
-    Object.defineProperty(navigator.mediaDevices,"getUserMedia",{value:async()=>{throw Error("禁止采集真实设备")}});
+    Object.defineProperty(navigator.mediaDevices,"getUserMedia",{configurable:true,value:async()=>{throw Error("禁止采集真实设备")}});
     window.addEventListener("pagehide",()=>clearInterval(timer),{once:true});
   });
 }
@@ -120,6 +120,28 @@ try{
       await wait(1500);
       assert.equal(await dialog.locator(".live-answer").count(),0);
       assert.equal(read().notes.filter(n=>n.document?.section==="实时陪伴").length,1);
+      await syntheticScreen(p);
+      await click(dialog,"启用 MOSS 中文回复");
+      await dialog.getByText(/请在设置的 AI 服务中心连接 MOSS/).waitFor();
+      await click(dialog,"选择画面并开始");
+      await dialog.locator(".live-clips button").first().waitFor();
+      await field.fill("这局准备先守白塔，留一张盾牌");
+      await preview();await send();await result("模拟伙伴");
+      await dialog.getByText(/近期对话 1 轮 · 本场要点 1 条/).click();
+      await field.fill("还要留什么？");await preview();
+      await dialog.locator(".live-caption").filter({hasText:/本场内容.*盾牌/}).waitFor();
+      await shot("06 本场记忆");
+      await send();await result("模拟要点");
+      assert.match(requests.at(-1),/盾牌/);
+      await scene.selectOption("游戏复盘");await preview();await send();await result("模拟复盘");
+      assert.doesNotMatch(requests.at(-1),/盾牌|白塔/);
+      await scene.selectOption("自由提问");
+      await click(dialog,"清空本场记忆");
+      await dialog.getByText(/近期对话 0 轮 · 本场要点 0 条/).waitFor();
+      await preview();await send();await result("模拟要点");
+      assert.doesNotMatch(requests.at(-1),/盾牌|白塔/);
+      await click(dialog,"停止采集");
+      assert.doesNotMatch(JSON.stringify(read()),/白塔|盾牌/);
       const next=await start();await click(next,"知识笔记");
       await next.getByText("虚构网课 · 正方形面积",{exact:true}).first().waitFor({timeout:12000});
       assert.equal(read().notes.filter(n=>n.document?.section==="实时陪伴").length,1);
@@ -133,12 +155,21 @@ try{
   });
 }finally{server.closeAllConnections();server.close()}
 if(process.argv.includes("--keep-example")){
-  const demo=fixture();demo.notes=[saved];
+  const demo=fixture();
+  const {sceneNote}=await import("../../src/liveScenes.ts");
+  const {compileNote}=await import("../../src/noteIntake.ts");
+  const text="【虚构游戏示例 · 仅用于对照】\n你说 · 这局准备先守白塔，留一张盾牌\n模拟伙伴 · 先守白塔。\n你问 · 还要留什么？\n\n在实时陪伴里选自由提问。开启桌宠记忆，发送第一句后展开本场记忆，查看对话和要点。预览第二问会附带早先的约定。清空本场后确认预览不再附带本场内容。\n\n这是独立的说明笔记，未保存任何真实对话。语音回复需在自己配置了 MOSS 的程序中另行开启。";
+  const sample=compileNote(sceneNote("自由提问","虚构游戏 · 白塔与盾牌",text),[],undefined,"session-example",saved.day);
+  demo.notes=[sample,saved];
   await desktop(exe,demo,async(start,read,library)=>{
     const p=await start();p.setDefaultTimeout(12000);
+    await click(p,"知识笔记");
+    await p.getByText("虚构游戏 · 白塔与盾牌",{exact:true}).first().click();
+    await p.getByText(/仅用于对照/).first().waitFor();
+    await p.screenshot({path:join(out,"07 虚构示例.png")});
     await click(p,"学习资料");await click(p,"备份与迁移");await click(p,"选择文件夹");
     await p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:30000});
     await cp(join(library,"知时学习迁移副本"),join(out,"独立体验"),{recursive:true,force:false,errorOnExist:true});
   });
 }
-console.log("三场景、片段与实时切换、预览作废、取消迟到回复、分场草稿、编辑保存、停止清理、重开通过。虚构画面和回环服务，无真实采集。");
+console.log("本场上下文预览、清空、片段隔离、无 MOSS 配置、三场景、片段与实时切换、预览作废、取消迟到回复、分场草稿、编辑保存、停止清理、重开通过。虚构画面和回环服务，无真实采集。");
