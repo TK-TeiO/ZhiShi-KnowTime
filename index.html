@@ -6,7 +6,11 @@
     <title>知时</title>
   </head>
   <body style="margin: 0">
-    <div id="root"></div>
+    <div id="root"><div id="boot" role="status" style="position:fixed;inset:0;display:grid;place-content:center;background:#f6f7f5;color:#285550;font:15px system-ui;text-align:center;gap:12px">
+      <strong style="font-size:24px;letter-spacing:.16em">知时</strong>
+      <span id="boot-status">正在打开学习库…</span>
+    </div></div>
+    <script>if(location.hash==="#pet")document.getElementById("boot").remove()</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

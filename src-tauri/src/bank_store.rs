@@ -86,10 +86,12 @@ fn read(db: &Connection, revision: i64, id: &str) -> R<String> {
 }
 
 #[tauri::command]
-pub async fn load_bank(revision: i64, id: String) -> R<String> {
+pub async fn load_bank(revision: i64, id: String) -> R<tauri::ipc::Response> {
     let _guard = crate::STORAGE_GATE.lock().map_err(err)?;
     let _file = crate::storage::lock()?;
+    // Send the already serialized document without escaping it as a second JSON string.
     read(&crate::storage::db()?, revision, &id)
+        .map(|body| tauri::ipc::Response::new(body.into_bytes()))
 }
 
 #[cfg(test)]

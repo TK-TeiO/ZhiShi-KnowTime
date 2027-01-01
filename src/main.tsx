@@ -2446,18 +2446,31 @@ if (location.hash==="#card-examples") {
     body: (Partial<Data> & { messages?: Message[];storedBankIds?:string[] }) | null;
   }>("load")
     .then(async (r) => {
+      performance.mark("boot-library");
       revision = r.revision;
       const { messages, chat, storedBankIds, ...saved } = r.body ?? {};
       if(storedBankIds!==undefined){
         if(!native||saved.questionBanks||!Array.isArray(storedBankIds)||!storedBankIds.length||
           new Set(storedBankIds).size!==storedBankIds.length)throw Error("题库目录异常");
         saved.questionBanks=[];
-        for(const id of storedBankIds){
-          const bank=savedBank(JSON.parse(await call<string>("load_bank",{revision,id})));
+        const label=document.getElementById("boot-status");
+        const decoder=new TextDecoder("utf-8",{fatal:true});
+        const fetchBank=(id:string)=>call<ArrayBuffer>("load_bank",{revision,id});
+        let pending=fetchBank(storedBankIds[0]);
+        for(const [i,id] of storedBankIds.entries()){
+          if(label) label.textContent="正在读取题库 · "+(i+1)+" / "+storedBankIds.length;
+          const raw=await pending;
+          if(i+1<storedBankIds.length){
+            pending=fetchBank(storedBankIds[i+1]);
+            // A corrupt current bank must not mask the validation error with an unhandled rejection.
+            void pending.catch(()=>{});
+          }
+          const bank=savedBank(JSON.parse(decoder.decode(raw)));
           if(bank.id!==id)throw Error("题库编号不符");
           saved.questionBanks.push(bank);
         }
       }
+      performance.mark("boot-banks");
       committedBanks=saved.questionBanks;
       const config = { ...blank(), ...(!r.body?freshRouting():{}), ...saved };
       committedNotes=config.notes;
