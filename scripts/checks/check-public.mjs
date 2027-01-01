@@ -76,6 +76,8 @@ const approved = new Set([
   "scripts/checks/check-public.mjs",
   "scripts/checks/check-assets.mjs",
   "src/mascots.json",
+  "src/pastPaperMap.json",
+  "src/pastPaperSources.json",
   ".github/workflows/windows.yml",
   "src-tauri/Cargo.lock",
   "src-tauri/Cargo.toml",

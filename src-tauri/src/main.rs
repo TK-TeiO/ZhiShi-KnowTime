@@ -27,6 +27,7 @@ mod copy_target;
 mod textbooks;
 mod bank_download;
 mod bank_store;
+mod past_papers;
 mod resource_publish;
 mod sync_device;
 #[cfg(windows)]
@@ -667,6 +668,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             textbooks::book_pick,
             bank_store::load_bank,
+            past_papers::fetch_paper,
+            past_papers::unpack_paper,
             bank_download::download_question_bank,
             bank_download::download_resource,
             resource_publish::publish_resource,

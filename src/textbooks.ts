@@ -6,7 +6,7 @@ import {SlideDeck,SlidePage} from "./slides";
 import {FlowBook,FlowPage} from "./flowBooks";
 
 GlobalWorkerOptions.workerSrc=worker;
-const resources=new URL(import.meta.env.DEV?"/node_modules/pdfjs-dist/":"/pdf/",location.href).href;
+export const resources=new URL(import.meta.env.DEV?"/node_modules/pdfjs-dist/":"/pdf/",location.href).href;
 export type Position={page:number;zoom:number;term:string;y:number};
 export type Book={id:string;format:"PDF"|"PPTX"|"MD"|"DOCX"|"EPUB";title:string;pages:number;size:number;pos:Partial<Position>;indexed:number};
 export type ReaderDoc=PDFDocumentProxy|SlideDeck|FlowBook;

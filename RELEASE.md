@@ -4,6 +4,7 @@
 
 ## 本版变化
 
+- [历年真题按需下载](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#历年真题按需下载)覆盖英语一、英语二、政治、数学一、数学二和 408。按年选择，从第三方发布页获取合集并在本机整理。2027 年为回忆版。原卷不随程序分发。
 - 题集练习支持按需请求 AI 提示、翻译或讲解。发送前可核对题干和所选题图。
 - 「查我的笔记」优先显示同一问中命中多个数值或公式的结果，方便核对分散在原题、推导和表格里的条件。
 - 保存草稿时可复用未改动的大题库，减少重复写入题图。
@@ -25,7 +26,8 @@
 1. **刚开始用**　先在 [README 中猜一猜](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#披萨挑战)，展开答案，再试试第二问。软件内可从「学习资料 → 题库」试做自编题，打开 AI 辅助并检查发送预览，可不发送直接取消。
 2. **有一节自习时间**　按[咖啡馆示例](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#咖啡馆排队实验)导入三份自编资料，试做五题。你能解释为什么两种制作顺序的平均等待时间不同吗？
 3. **常读双栏教材**　用自编两栏页面，手动分栏、勾选两行存为笔记。重开后核对文字顺序、完整选区图和回原文的位置。
-4. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
+4. **试做一套真题**　在「学习资料 → 题库 → 历年真题 · 选科下载」选科目和年份，下载并预览一题，核对题图是否完整。确认安装后可离线练习。
+5. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
 
 [反馈试用体验](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=experience.md) · [介绍原创计划书、笔记或题库](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=materials.md) · [投稿指南](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/community/submissions/README.md)
 

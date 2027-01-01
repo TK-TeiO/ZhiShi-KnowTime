@@ -13,6 +13,7 @@ import {example,sourceMap} from "./bankImport";
 import {BankEditor} from "./BankEditor";
 import {reviewedEdition} from "./bankProgress";
 import {BankPreview} from "./BankPreview";
+import {PastPaperPicker} from "./PastPaperPicker";
 import {ProblemText} from "./ProblemText";
 import {verifyBankImages} from "./bankImages";
 import {collectVolumes,extractVolume,volumeList} from "./bankVolumes";
@@ -308,6 +309,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       <div className="qb-grid">{banks.map(b=><button key={b.id} onClick={()=>go(b.id)}>
         <BookOpen/><span><b>{b.title}</b><small>{short(b)}{papers.some(p=>p.bankId===b.id&&p.bookId===bookId)?" · 模拟未结束":""}</small></span><ChevronRight/></button>)}</div>
       <h3 className="qb-heading">找题库</h3>
+      <PastPaperPicker disabled={busy||locked} preview={bank=>{clear();preview(bank)}}/>
       <div className="qb-two">
         <div className="qb-panel"><h3>408 · 页面置换与内存管理</h3>
           <p>知时自编 · 5 道题含提示与解析。用它体验完整流程，不计作历年真题。</p>
