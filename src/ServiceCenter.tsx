@@ -40,7 +40,7 @@ const modelName=(d:ServiceConfig)=>serviceName(d.provider,d);
 const learning=[
   ["notes","笔记整理","整理笔记、提炼回答、笔记问答和分区分析"],
   ["cards","AI 制卡","扫描笔记和手动选材制卡"],
-  ["assessment","学习成果检测","教会伙伴时的提问与反馈"],
+  ["assessment","学习成果检测","练习辅助、AI 复盘与伙伴检测"],
 ] as const;
 
 function Field({title,hint,value,choose,children,disabled,icon:Icon}:{

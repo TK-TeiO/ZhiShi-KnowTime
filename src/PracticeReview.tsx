@@ -8,11 +8,11 @@ import {ReviewBooking} from "./ReviewBooking";
 import type {BookRef} from "./bookRef";
 
 type Props={
-  data:Data;bookName:string;bookId:string;today:string;
+  token:string;data:Data;bookName:string;bookId:string;today:string;
   begin:(ids:string[])=>void;book:(source:BookRef)=>void;
   arrange:(input:PlanRequest)=>Promise<void>;calendar:()=>void;
 };
-export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,calendar}:Props){
+export function PracticeReview({token,data,bookName,bookId,today,begin,book,arrange,calendar}:Props){
   const [planning,plan]=useState(false),[filter,select]=useState(""),[limit,more]=useState(8);
   const tomorrow=shift(today,1);
   const questions=useMemo(()=>allQuestions(data.notes,data.questionBanks),[data.notes,data.questionBanks]);
@@ -30,7 +30,7 @@ export function PracticeReview({data,bookName,bookId,today,begin,book,arrange,ca
     }).sort((a,b)=>Number(b.retry)-Number(a.retry)||b.misses-a.misses||b.last.day.localeCompare(a.last.day));
     return {rows,links};
   },[data.notes,data.questionBanks,data.bookPractice,data.schedule,data.items,bookId,today,tomorrow]);
-  const panel=<MasteryPanel review data={data} bookName={bookName} bookId={bookId} today={today} questions={questions} journal={index} arrange={arrange} begin={begin}/>;
+  const panel=<MasteryPanel token={token} review data={data} bookName={bookName} bookId={bookId} today={today} questions={questions} journal={index} arrange={arrange} begin={begin}/>;
   if(!rows.length&&!links.length)return panel;
   const retry=rows.filter(r=>r.retry);
   const chosen=new Set(links.flatMap(r=>r.ids));

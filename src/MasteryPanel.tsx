@@ -1,5 +1,5 @@
 import {useMemo,useRef,useState} from "react";
-import {CalendarPlus,ChevronRight,Play} from "lucide-react";
+import {CalendarPlus,ChevronRight,Play,Sparkles} from "lucide-react";
 import type {PracticeRecord,QuestionRow} from "./bookPractice";
 import {latestTrial} from "./bookPractice";
 import {shift,type Data} from "./model";
@@ -7,10 +7,11 @@ import {reviewLinks,type PlanRequest} from "./practicePlan";
 import {ReviewBooking} from "./ReviewBooking";
 import {masteryRows,matchesMode,modes,monthly,practiceBatch,topicStats,type MasteryRow,type Mode} from "./mastery";
 import {mistakesOf,phases,reviewList,type Phase} from "./mistakeReview";
+import {PracticeInsight} from "./PracticeInsight";
 import "./mastery.css";
 
 type Props={
-  data:Data;bookId:string;bookName:string;today:string;questions:QuestionRow[];journal:Map<string,PracticeRecord>;
+  token:string;data:Data;bookId:string;bookName:string;today:string;questions:QuestionRow[];journal:Map<string,PracticeRecord>;
   begin:(ids:string[])=>void;arrange:(plan:PlanRequest)=>Promise<void>;review?:boolean;
 };
 const ratio=(n:number,total:number)=>total?n+" / "+total+" · "+Math.round(n*100/total)+"%":"暂无自评";
@@ -40,12 +41,13 @@ export function MasteryPanel({review,...props}:Props){
     {open&&<Workbench {...props} review={review} rows={rows}/>}
   </section>;
 }
-function Workbench({rows,begin,today,data,bookId,arrange,review}:Props&{rows:MasteryRow[]}){
+function Workbench({rows,token,begin,today,data,bookId,arrange,review}:Props&{rows:MasteryRow[]}){
   const [source,pick]=useState(""),[group,focus]=useState(""),[search,find]=useState("");
   const [mode,select]=useState<Mode>(review?"待巩固":"今日推荐");
   const [month,setMonth]=useState(""),[phase,setPhase]=useState<Phase>("");
   const tabs=useRef<HTMLDivElement>(null);
   const [limit,change]=useState(10),[shown,more]=useState(8),[months,extend]=useState(6);
+  const [analyze,showInsight]=useState(false);
   const [booking,plan]=useState<MasteryRow[]>();
   const sources=useMemo(()=>new Map(rows.map(r=>[r.source,r.title])),[rows]);
   const scope=useMemo(()=>rows.filter(r=>!source||r.source===source),[source,rows]);
@@ -80,7 +82,11 @@ function Workbench({rows,begin,today,data,bookId,arrange,review}:Props&{rows:Mas
         <option value="">全部考点</option>
         {groups.map(g=><option value={g.group} key={g.group}>{g.name}（待巩固 {g.retry}）</option>)}
       </select></label>
+      <button className="mp-insight" onClick={()=>showInsight(true)}><Sparkles size={15}/>AI 复盘</button>
     </div>
+    {analyze&&<PracticeInsight token={token} today={today} rows={current} filtered={candidates}
+      label={[mode,history&&month,history&&phase,term&&"已用关键词"].filter(Boolean).join(" · ")}
+      month={history?month:""} close={()=>showInsight(false)} practice={id=>{showInsight(false);begin([id])}}/>}
     <div className="mp-stats">
       <div>已练 / 总题数<b>{tried} / {current.length}</b></div>
       <div>连续独立 / 已练<b>{stable} / {tried}</b></div>

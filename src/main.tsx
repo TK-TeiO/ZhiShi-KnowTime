@@ -1693,7 +1693,7 @@ function App({ initial }: { initial: Data }) {
                 items={d.items}
                 onDay={selectDay}
               >
-              <PracticeReview key={partnerBook+today} data={d} today={today} arrange={arrangeReview}
+              <PracticeReview token={key} key={partnerBook+today} data={d} today={today} arrange={arrangeReview}
                 book={source=>go(booksPage,()=>{hideBookPanel(false);setBookJump({...source})})}
                 calendar={()=>go(4,()=>jumpReview(reviewLinks(d,partnerBook,shift(today,1))[0]?.slot))}
                 bookId={partnerBook} bookName={find(partnerBook)?.name||"当前计划书"}

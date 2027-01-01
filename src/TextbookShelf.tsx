@@ -203,7 +203,7 @@ export default function TextbookShelf(props:Actions){
         {hub?<ResourceHub d={props.d} patch={props.patch} active={props.active} locked={locked}
           preview={b=>{receive(b);switchView("题库")}}/>:
         view==="题库"?<BankLibrary {...props} {...practiceIndex}
-          mastery={<MasteryPanel key={props.bookId+props.today} bookId={props.bookId} bookName={props.bookName} today={props.today} arrange={props.arrange} data={props.d} questions={readerQuestions} journal={journal}
+          mastery={<MasteryPanel token={props.token} key={props.bookId+props.today} bookId={props.bookId} bookName={props.bookName} today={props.today} arrange={props.arrange} data={props.d} questions={readerQuestions} journal={journal}
             begin={ids=>practiceIndex.begin(ids[0],ids.slice(1))}/>} onExam={showExam} initialPreview={incoming} books={books} locked={locked}/>:
         view!=="我的书架"?<BookIndex key={view} {...practiceIndex} notes={props.notes} visit={props.visit} exercises={view==="我的题集"}
           {...{books,query,search,locked}} locate={ref=>{const b=books.find(b=>b.id===ref.id);if(b){open(b);setTarget(ref);say("")}}}/>:<>

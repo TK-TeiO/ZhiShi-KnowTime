@@ -1,5 +1,6 @@
 import {currentOutcomes,incompleteHistory,readyToReview,type Outcome,type PracticeRecord,type QuestionRow} from "./bookPractice.ts";
 import {subjects,subjectOf} from "./pastSubject.ts";
+import {localOnly} from "./excerpts.ts";
 import {shift} from "./model.ts";
 
 export function progressOf(history:Outcome[]){
@@ -34,7 +35,7 @@ export function masteryRows(questions:QuestionRow[],journal:Map<string,PracticeR
     const topic=setup?.topic.trim()||"未标考点";
     const history=record?currentOutcomes(record,today):[];
     const state=progressOf(history);
-    rows.push({id,source,title,topic,group:JSON.stringify([source,topic]),history,record,...state,
+    rows.push({id,source,title,topic,restricted:localOnly(q.note),group:JSON.stringify([source,topic]),history,record,...state,
       name:q.note.document?.title||setup?.question||"未命名题目",year:setup?.year||"",setup,
       draft:!!record?.draft,due:!!state.last&&readyToReview(record,today),
       incomplete:!!record&&incompleteHistory(record)});

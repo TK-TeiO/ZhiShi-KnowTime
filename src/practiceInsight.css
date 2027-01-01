@@ -1,0 +1,29 @@
+.mp .mp-line .mp-insight {margin-left:auto;color:var(--green);font-weight:600}
+.insight-dialog {margin:auto;width:min(590px,94vw);max-height:90dvh;padding:0;overflow:hidden;border:1px solid var(--edge);border-radius:18px;background:var(--surface);color:var(--ink);font-size:14px;line-height:1.6;text-align:left}
+.insight-dialog[open] {display:flex;flex-direction:column}
+.insight-dialog::backdrop {background:#14213265}
+.insight-dialog :is(.insight-top,footer) {display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 22px}
+.insight-top {border-bottom:1px solid var(--edge)}
+.insight-top h2 {display:flex;align-items:center;gap:9px;margin:0 auto 0 0;font-size:19px}
+.insight-scroll {overflow:auto;padding:16px 22px;overflow-wrap:anywhere}
+.insight-dialog fieldset {border:0;margin:0;padding:0;min-width:0}
+.insight-dialog label {display:grid;gap:5px;font-weight:600;margin:0 0 8px}
+.insight-dialog small {display:block;color:var(--muted);line-height:1.6;font-size:13px}
+.insight-dialog label.insight-option {display:flex;align-items:center;font-weight:400;gap:8px}
+.insight-dialog small+label {margin-top:12px}
+.insight-dialog :is(button,select,textarea) {color:inherit;font:inherit;font-weight:400;border:1px solid var(--edge);border-radius:9px;padding:7px 11px;background:var(--surface)}
+.insight-dialog :is(select,textarea) {width:100%;min-width:0}
+.insight-dialog textarea {resize:vertical}
+.insight-dialog button {display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.insight-dialog button:disabled {opacity:.55;cursor:default}
+.insight-dialog .insight-primary {background:var(--ink);color:var(--paper);font-weight:600}
+.insight-dialog :is(summary,button:hover) {color:var(--green);cursor:pointer}
+.insight-dialog .insight-primary:hover {color:var(--paper)}
+.insight-dialog pre,.insight-result p {font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.insight-dialog pre,.insight-evidence {padding:12px;border-radius:10px;background:var(--soft)}
+.insight-dialog pre {font-size:13px;user-select:text}
+.insight-dialog footer {border-top:1px solid var(--edge);justify-content:flex-end}
+.insight-dialog footer small {flex-basis:100%}
+.insight-result {margin-top:14px;border-top:1px solid var(--edge);padding-top:16px}
+.insight-result p button {font-size:13px;line-height:1.5;padding:0 5px;background:var(--mint)}
+.insight-dialog [role=alert] {color:var(--warn,#b03824)}
