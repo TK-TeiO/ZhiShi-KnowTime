@@ -19,6 +19,7 @@ export type VisualQuestion = {
   question: string;
   image: string;
   count: number;
+  segmentOnly?: boolean;
   voice?: boolean;
   initiative?: boolean;
   silentOnly?: boolean;
@@ -62,7 +63,7 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
     images,
     issue,
     sceneBook,
-    async ask({ image, count, question, captions, voice, previous, initiative, scene, silentOnly }, signal) {
+    async ask({ image, count, question, captions, voice, previous, initiative, scene, silentOnly, segmentOnly }, signal) {
       if (issue) throw new Error(issue);
       if (initiative && (!images || !image || count < 3))
         throw new Error("主动搭话需要共享画面。");
@@ -70,7 +71,8 @@ export function petProvider(d: ServiceConfig, token: string): LiveProvider {
         image = "";
         count = 0;
       }
-      const plan = prepareRecall(question, initiative, scene?.target);
+      const plan = segmentOnly ? undefined : prepareRecall(question, initiative, scene?.target);
+      if(segmentOnly) previous=undefined;
       if ((scene && plan?.epoch !== scene.epoch) || (silentOnly && (!initiative || !scene || !plan)))
         return { text: "[略过]", accept: () => undefined };
       const history = plan ? memoryPrompt(plan, !!initiative, silentOnly) : "";

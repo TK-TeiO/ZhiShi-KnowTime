@@ -26,6 +26,8 @@ import type { Clip, LiveSummary } from "./liveMemory";
 import type { LiveProvider } from "./liveProvider";
 import { beginPetSession, rateComment, usePetMemory, prepareRecall } from "./petStore";
 import { MemoryControl } from "./PetMemoryPanel";
+import {scenes,sceneQuestion,segmentRange,type Scene,type SegmentAnswer} from "./liveScenes";
+import {LiveNotebook,type SaveLiveNote} from "./LiveNotebook";
 import "./live.css";
 
 const topic = "zhishi-companion-panel";
@@ -206,6 +208,7 @@ function Replay({ clip, back }: { clip: Clip; back: () => void }) {
 
 export const LiveCompanion = memo(function LiveCompanion({
   wake,
+  saveNote,
   petOpen,
   choices,
   remember,
@@ -213,6 +216,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   configure,
   onActive,
 }: {
+  saveNote:SaveLiveNote;
   wake: () => void;
   petOpen: boolean;
   choices: Data["liveChoices"];
@@ -244,9 +248,30 @@ export const LiveCompanion = memo(function LiveCompanion({
   const [seconds, range] = useState(15),
     [question, write] = useState("刚才发生了什么？");
   const [sheet, preview] = useState<Sheet & { expires: number }>(),
-    [answer, reply] = useState(""),
+    [answer, reply] = useState<SegmentAnswer>(),
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
+  const responseView=useRef<HTMLDivElement>(null);
+  const [scene,chooseScene]=useState<Scene>("自由提问");
+  const inputs=useRef<Partial<Record<Scene,string>>>({});
+  const pending=useRef<AbortController|null>(null);
+  const segment=scene!=="自由提问"&&!summary?.voiceOnly;
+  const noMaterial=segment&&sheet&&!sheet.image&&!sheet.captions?.trim()&&question.trim()===scenes[scene].question;
+  useLayoutEffect(()=>{
+    if(answer&&segment&&dialog.current?.open)responseView.current?.scrollIntoView({block:"nearest"});
+  },[answer,segment]);
+  function switchScene(next:Scene){
+    if(busy||scene===next)return;
+    inputs.current[scene]=question;
+    discardPreview();reply(undefined);report("");
+    chooseScene(next);write(inputs.current[next]??scenes[next].question);
+  }
+  function cancelRequest(){
+    const controller=pending.current;
+    pending.current=null;
+    controller?.abort();
+    work(false);
+  }
   const { book } = usePetMemory();
   const canWatch = selected.images && !issue && !summary?.voiceOnly;
   const proactive = mode === "talk" && canWatch;
@@ -256,7 +281,7 @@ export const LiveCompanion = memo(function LiveCompanion({
   const [comment, setComment] = useState("");
   const talk = summary && !summary.voiceOnly ? session.current?.talk : undefined;
   const manual = editing || making || !!sheet || busy;
-  const memories = sheet ? prepareRecall(question) : undefined;
+  const memories = sheet && scene==="自由提问" ? prepareRecall(question) : undefined;
   useLayoutEffect(() => {
     talk?.hold("pet", !petOpen);
     talk?.hold("manual", manual);
@@ -336,8 +361,10 @@ export const LiveCompanion = memo(function LiveCompanion({
     shareStatus("idle");
     update(null);
     play();
-    reply("");
-    write("刚才发生了什么？");
+    cancelRequest();
+    reply(undefined);
+    chooseScene("自由提问");inputs.current={};
+    write(scenes.自由提问.question);
     wait(false);
     work(false);
     report(reason);
@@ -435,36 +462,41 @@ export const LiveCompanion = memo(function LiveCompanion({
   }
   async function send() {
     const s = session.current;
-    if (!s || !sheet || busy || !question.trim()) return;
+    if (!s || !summary || !sheet || noMaterial || busy || pending.current || !question.trim()) return;
     if (performance.now() >= sheet.expires) {
       preview(undefined);
       report("预览已过期，请重新生成。");
       return;
     }
+    const controller=new AbortController();
+    pending.current=controller;
+    const current=()=>s===session.current&&pending.current===controller;
+    const span=segmentRange(summary.started,sheet.at,seconds,clip);
     work(true);
     report("");
-    reply("");
+    reply(undefined);
     preview(undefined);
     try {
       const { text: result, accept } = await s.service.ask(
         {
-          question,
+          question:sceneQuestion(scene,question),
+          segmentOnly:scene!=="自由提问",
           image: sheet.image,
           count: sheet.count,
           captions: sheet.captions,
         },
-        s.signal,
+        AbortSignal.any([s.signal,controller.signal]),
       );
-      if (s === session.current) {
+      if (current()) {
         accept();
-        reply(result);
+        reply({text:result,range:span,scene});
         if (captureMode.current === "screen")
           publish({ stage: "answer", text: result, manual: true });
       }
     } catch (e) {
-      if (s === session.current) report(String(e));
+      if (current()) report(String(e));
     } finally {
-      if (s === session.current) work(false);
+      if (current()){pending.current=null;work(false)}
     }
   }
   const on = !!summary || waiting;
@@ -539,6 +571,7 @@ export const LiveCompanion = memo(function LiveCompanion({
         ref={dialog}
         id="live-companion"
         className="live-dialog"
+        data-segment={segment&&!!summary}
         aria-label="实时陪伴"
         onCancel={(e) => {
           e.preventDefault();
@@ -697,6 +730,12 @@ export const LiveCompanion = memo(function LiveCompanion({
             )}
           </div>
           <div className="live-side">
+            {!summary?.voiceOnly&&<label className="live-scene">陪伴场景
+              <select aria-label="陪伴场景" value={scene} disabled={busy||waiting} onChange={e=>switchScene(e.target.value as Scene)}>
+                {(Object.keys(scenes) as Scene[]).map(name=><option key={name}>{name}</option>)}
+              </select>
+            </label>}
+            {segment&&<small>{scenes[scene].rule} 本次手动请求不读写桌宠记忆。自动观察与麦克风另行控制。</small>}
             {!summary ? (
               <>
                 <h3>这次想分享什么？<small>记住上次勾选</small></h3>
@@ -815,7 +854,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                 {!summary.voiceOnly && (
                   <>
                     <h3>
-                      问问桌宠 <small>手动提问</small>
+                      {scene==="自由提问"?"问问桌宠":scene} <small>手动提问</small>
                     </h3>
                     {sheet ? (
                       <>
@@ -874,6 +913,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                       </div>
                     )}
                     <textarea
+                      key={scene}
                       ref={field}
                       aria-label="向桌宠提问"
                       onFocus={() => setEditing(true)}
@@ -885,14 +925,18 @@ export const LiveCompanion = memo(function LiveCompanion({
                       placeholder="想问什么？"
                       rows={2}
                     />
-                    <Dictation target={field} change={write} placeholderText="刚才发生了什么？" disabled={busy || making || mic}/>
+                    <Dictation key={"dictation-"+scene} target={field} change={write} placeholderText={scenes[scene].question} disabled={busy || making || mic}/>
                     {mic&&<small>正在连续听写，停止采集并只共享画面后可使用单次语音输入。</small>}
-                    {sheet ? (
+                    {sheet&&scene!=="自由提问"&&<>
+                      <details className="live-task"><summary>查看本次完整问题</summary>{sceneQuestion(scene,question)}</details>
+                      {!sheet.image&&!sheet.captions&&<small>没有画面或媒体转写，请在问题里描述片段，或改用支持看图的服务。</small>}
+                    </>}
+                    {busy?<button onClick={()=>{cancelRequest();report("已停止等待，已发出的请求仍可能计费。")}}>停止等待</button>:sheet ? (
                       <div className="live-send">
                         <button onClick={() => preview(undefined)}>取消</button>
                         <button
                           className="primary"
-                          disabled={!question.trim() || busy}
+                          disabled={!question.trim() || busy || !!noMaterial}
                           onClick={send}
                         >
                           <Send />
@@ -910,9 +954,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                         }
                         onClick={make}
                       >
-                        {busy
-                          ? "桌宠正在回答…"
-                          : making
+                        {making
                             ? "整理画面中…"
                             : selected.images
                               ? "预览要发送的画面"
@@ -925,10 +967,12 @@ export const LiveCompanion = memo(function LiveCompanion({
                   </>
                 )}{" "}
                 {!sheet && answer && (
-                  <div className="live-answer" role="status">
-                    {answer}
+                  <div className="live-answer" ref={responseView} role="status">
+                    {answer.scene!=="自由提问"&&<strong>{answer.scene} · 共享 {answer.range}<br/></strong>}
+                    {answer.text}
                   </div>
                 )}
+                {!summary.voiceOnly&&<LiveNotebook key={summary.started} scene={scene} answer={sheet?undefined:answer} save={saveNote}/>}
               </>
             )}
             {error && (

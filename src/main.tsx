@@ -1267,6 +1267,7 @@ function App({ initial }: { initial: Data }) {
         </button>
         <LibraryPanel controls={github} />
         <LiveCompanion
+          saveNote={saveIntake}
           petOpen={pet}
           choices={d.liveChoices}
           remember={choice => patch({ liveChoices: { ...ref.current.liveChoices, ...choice } })}

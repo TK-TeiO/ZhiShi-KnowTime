@@ -27,6 +27,7 @@ const approved = new Set([
   "test/integration/bank-trend.mjs",
   "test/integration/mastery.mjs",
   "test/integration/practice-insight.mjs",
+  "test/integration/live-scenes.mjs",
   "test/desktop/native-picker.mjs",
   "test/desktop/native-picker.ps1",
   "test/desktop/shelf-copy.mjs",

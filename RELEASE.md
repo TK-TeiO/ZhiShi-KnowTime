@@ -1,14 +1,15 @@
-# 知时 v0.93.0
+# 知时 v0.94.0
 
 下载下方的 **ZhiShi-Windows-x64.zip**，解压后运行「知时.exe」。Windows x64，需要 WebView2，程序尚未签名。升级前退出并备份整个数据目录。可用同页的 SHA256SUMS 核对下载包。
 
 ## 本版变化
 
+- 「实时陪伴」支持网课整理、视频陪看和游戏复盘。可以选一段回放提问，把几段回答校对后存为文字笔记。
 - 新增「AI 复盘」。可自选范围、编辑问题，查看将发送的自评摘要。按需调用已配置的服务或复制给外部助手，建议可按编号回到原题核对。
 - 从「长期趋势」按月回看错题，按目前的掌握状态筛选。可搜当月仍保留的多条错因，直接重练或预约。
 - 「刷题与错题本」按来源和考点混合练习，支持按错因查找、整组回练和旧题排到明天。
 - 「总结回顾」增加长期掌握度。按跨日独立完成和逐月自评观察变化，完整作答仍保留最近 10 次，旧版丢失的明细无法恢复。
-- [历年真题按需下载](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.93.0/README.md#历年真题按需下载)覆盖英语一、英语二、政治、数学一、数学二和 408。按科目一次下载全部年份，在本机按年整理，已安装的年份自动跳过。2027 年为回忆版。原卷不随程序分发。
+- [历年真题按需下载](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.94.0/README.md#历年真题按需下载)覆盖英语一、英语二、政治、数学一、数学二和 408。按科目一次下载全部年份，在本机按年整理，已安装的年份自动跳过。2027 年为回忆版。原卷不随程序分发。
 - 「我的题库」按科目折叠历年真题，展开后逐年练习。已有单年版可补齐缺年。独立导入的合订版与本入口分开保存。
 - 新整理的题图保留原像素尺寸，使用四级灰度。原有题库、草稿和作答不会因补齐缺年被替换。
 
@@ -25,14 +26,15 @@
 
 任选一项，告诉我们哪一步最费解，或者你顺利完成了什么。
 
-1. **刚开始用**　先在 [README 中猜一猜](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.93.0/README.md#披萨挑战)，展开答案，再试试第二问。软件内可从「学习资料 → 题库」试做自编题，打开 AI 辅助并检查发送预览，可不发送直接取消。
-2. **有一节自习时间**　按[咖啡馆示例](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.93.0/README.md#咖啡馆排队实验)导入三份自编资料，试做五题。你能解释为什么两种制作顺序的平均等待时间不同吗？
+1. **刚开始用**　先在 [README 中猜一猜](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.94.0/README.md#披萨挑战)，展开答案，再试试第二问。软件内可从「学习资料 → 题库」试做自编题，打开 AI 辅助并检查发送预览，可不发送直接取消。
+2. **有一节自习时间**　按[咖啡馆示例](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.94.0/README.md#咖啡馆排队实验)导入三份自编资料，试做五题。你能解释为什么两种制作顺序的平均等待时间不同吗？
 3. **常读双栏教材**　用自编两栏页面，手动分栏、勾选两行存为笔记。重开后核对文字顺序、完整选区图和回原文的位置。
 4. **试做一套真题**　在「学习资料 → 题库 → 历年真题 · 选科下载」选择 408，点「整科下载并预览」，切到 2009 年核对一题。确认安装后，重开并从同一科目选另一年练习。
 5. **换一天再练**　在自编题中留一句错因，到「学习资料 → 题库 → 刷题与错题本」查找并预约明天。重开后到「总结回顾 → 长期掌握度」点本月「回看错题」，搜之前写下的错因。再独立完成一次，查看这道题是否还在「历史错题」中。
 6. **问问 AI**　打开「长期掌握度 → AI 复盘」，切换选题范围，比较勾选错因前后的预览。不配置服务也可以复制摘要。若已连接模型，可以请它建议下一步并点编号核对记录。
-7. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.93.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
+7. **试试片段整理**　用自编课件打开「实时陪伴 → 网课整理」，关闭自动观察和麦克风。选择回放查看发送预览，也可取消。若已配置看图服务，确认发送后将回答校对存为笔记，停止共享后重开查看。
+8. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.94.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
 
-[反馈试用体验](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=experience.md) · [介绍原创计划书、笔记或题库](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=materials.md) · [投稿指南](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.93.0/community/submissions/README.md)
+[反馈试用体验](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=experience.md) · [介绍原创计划书、笔记或题库](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=materials.md) · [投稿指南](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.94.0/community/submissions/README.md)
 
 只分享原创或已获授权公开分发的内容。请勿上传原教材、原卷、私人学习记录或密钥。
