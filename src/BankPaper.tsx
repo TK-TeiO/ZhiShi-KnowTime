@@ -4,15 +4,16 @@ import {date} from "./model";
 import {ProblemText} from "./ProblemText";
 import {ask} from "./PromptHost";
 import {ratings,type PracticeRecord} from "./bookPractice";
+import {ExerciseAI} from "./ExerciseAI";
 import {ExercisePad} from "./ExercisePad";
 import {figures,problemKey,type Bank} from "./questionBank";
 import {answered as hasWork,needsReview,scoreLabel,paperTime,paperSummary,type Paper,type SheetAnswer,type Report,type ExamPatch} from "./bankExam";
 
 type Props={
-  paper:Paper;bank:Bank;bookName:string;records:PracticeRecord[];reports:Report[];
+  token:string;paper:Paper;bank:Bank;bookName:string;records:PracticeRecord[];reports:Report[];
   papers:Paper[];update:(p:ExamPatch)=>void;close:()=>void;
 };
-export function BankPaper({paper:p,bank,bookName,records,reports,papers,update,close}:Props){
+export function BankPaper({token,paper:p,bank,bookName,records,reports,papers,update,close}:Props){
   const [now,tick]=useState(Date.now);
   const [pad,setPad]=useState<string>();
   const [error,warn]=useState("");
@@ -95,6 +96,7 @@ export function BankPaper({paper:p,bank,bookName,records,reports,papers,update,c
         {(done?!!a.work.trim():!writing)&&<label>本题作答<textarea rows={5} readOnly={done} maxLength={6000} value={a.work} onChange={e=>change({work:e.target.value})}/></label>}
         {done&&<>
           <h3>参考答案{q.ai?" · AI 整理":""}</h3><pre><ProblemText text={q.answer||"未提供答案，请根据原卷自行核对。"}/></pre>
+          <ExerciseAI key={a.key} token={token} question={q.question} pictures={figures(q)}/>
           {hasWork(a)?<>
             {q.points&&<div className="qb-line">
               <label>自评分（满分 {q.points}）<input aria-label="本题自评分" type="number" min="0" max={q.points} step="0.5"

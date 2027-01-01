@@ -36,7 +36,7 @@ const server=createServer(async(req,res)=>{
   let raw="";
   for await(const chunk of req)raw+=chunk;
   requests.push(raw);
-  const content=requests.length===1?"{}":JSON.stringify([{number:"1",topic:"地址转换",question:"一页 4 KiB，偏移占多少位？",answer:"12 位"}]);
+  const content=raw.includes("若有编号的画线部分")?"虚构参考译文":requests.length===1?"{}":JSON.stringify([{number:"1",topic:"地址转换",question:"一页 4 KiB，偏移占多少位？",answer:"12 位"}]);
   res.writeHead(200,{"Content-Type":"text/event-stream"});
   res.end("data: "+JSON.stringify({choices:[{delta:{content}}]})+"\n\ndata: [DONE]\n\n");
 });
@@ -52,7 +52,7 @@ const exportFile=async(p,click,action="导出分享")=>{
   return p.evaluate(()=>window.qbOutput);
 };
 const state=fixture("http://127.0.0.1:"+server.address().port+"/fixture");
-state.aiRoutes={...state.aiRoutes,ai:"api",notes:"api"};
+state.aiRoutes={...state.aiRoutes,ai:"api",notes:"api",assessment:"api"};
 async function open(start,restored=false){
   const p=await start(undefined,false,restored);p.setDefaultTimeout(9000);
   const button=name=>p.getByRole("button",{name,exact:typeof name==="string"}).first();
@@ -117,7 +117,14 @@ try{
       await click("顺序练习");
       const dialog=p.getByRole("dialog",{name:"题集练习"});
       await dialog.getByLabel("我的作答").fill("个人推导不可分享");
-      await click("核对答案");await dialog.getByText("LRU 换出 2。").waitFor();
+      await click("核对答案");await dialog.locator(".ex-prose").filter({hasText:"LRU 换出 2。"}).waitFor();
+      await click("AI 辅助");await click("翻译");
+      assert.equal(requests.length,2);
+      await click("确认发送本题");await dialog.getByText(/虚构参考译文/).waitFor();
+      assert.equal(requests.length,3);
+      assert.match(requests[2],/三个页框/);
+      assert.doesNotMatch(requests[2],/个人推导|LRU 换出 2|禁止发送|base64|FIFO 换出/);
+      await shot("练习内参考译文");
       await click("独立完成");await click("结束练习");
       await saved(()=>read().bookPractice?.length===1);
       assert.equal(read().notes.length,state.notes.length);
@@ -147,8 +154,10 @@ try{
       await click(/自编小卷 · 内存管理/);await click("继续模拟");
       assert.equal(await p.getByLabel("本题作答").inputValue(),"模拟解答");
       assert.equal(await p.getByText("LRU 换出 2。").count(),0);
+      assert.equal(await button("AI 辅助").count(),0);
       await shot("07 断点续考");
       await click("交卷");await click("交卷并核对");
+      await button("AI 辅助").waitFor();
       await click("需要重练");await click("完成自评");await p.getByText(/请先补全这道题/).waitFor();
       await p.getByLabel(/错因或提醒/).fill("LRU 命中后要更新次序");
       await click("完成自评");await click("确认保存自评");
@@ -171,7 +180,18 @@ try{
       await click("切换版本");await p.getByText(/1 题可恢复记录/).waitFor();
       await click("恢复这一版");await p.getByText(/已练 1 \/ 3 题/).waitFor();
       await click("总结回顾");await p.locator(".rv-practice").getByText(/地址转换|页面置换|自编小卷/).first().waitFor();
-      console.log("拆题、答案匹配、模拟 AI 失败后重启续做、作答、导出隔离、重装、模拟续考、交卷自评和复盘通过");
+      await click("学习资料");await click("题库");
+      if(await button(/自编小卷 · 内存管理/).isVisible())await click(/自编小卷 · 内存管理/);
+      await p.getByLabel("库内找题").fill("地址转换");await click("随机练 1 题");
+      await click("AI 辅助");await click("翻译");
+      const imageTrial=p.getByRole("dialog",{name:"题集练习"});
+      await imageTrial.getByLabel("选择发送的题图").selectOption("0");
+      await imageTrial.getByAltText("将发送的题图").waitFor();
+      await click("确认发送本题");await imageTrial.getByText(/虚构参考译文/).waitFor();
+      assert.match(requests.at(-1),/base64/);assert.doesNotMatch(requests.at(-1),/禁止发送|模拟解答|12 位/);
+      await imageTrial.getByText("已借助提示",{exact:true}).waitFor();
+      await click("退出练习");
+      console.log("拆题、作答、AI 译文与题图范围、交卷限制、重装、模拟续考和复盘通过");
     }catch(e){console.error((await p.locator("body").innerText()).slice(-490));await shot("检查中");throw e}
   });
 }finally{server.close()}

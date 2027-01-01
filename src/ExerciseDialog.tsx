@@ -1,5 +1,7 @@
 import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import {ArrowRight,BookOpen,Check,ChevronRight,Lightbulb,RotateCcw,X} from "lucide-react";
+import {localOnly} from "./excerpts";
+import {ExerciseAI} from "./ExerciseAI";
 import {ask} from "./PromptHost";
 import {emptyTrial,photoIds,hasAnswer,questionImages,recordTrial,ratings,setupVersion,suggestedSetup,
   type PracticeProps,type QuestionRow,type PracticeRecord,type QuestionSetup,type TrialDraft,type Rating} from "./bookPractice";
@@ -10,6 +12,7 @@ import {problemNote} from "./bankBridge";
 import type {Entry} from "./model";
 
 type Props=PracticeProps&{
+  token:string;
   onAnswering:(active:boolean)=>void;
   studyNote:(entry:Entry)=>void;
   row:QuestionRow;record?:PracticeRecord;next?:()=>void;close:()=>void;
@@ -21,7 +24,7 @@ import {ProblemText} from "./ProblemText";
 import {ExercisePictures} from "./ExercisePictures";
 import {ReportProblem} from "./CorrectionPanel";
 
-export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote,onAnswering}:Props){
+export function ExerciseDialog({token,row,record,bookName,bookId,today,saveRecord,forgetRecord,close,original,visit,hint,next,studyNote,onAnswering}:Props){
   const {note,refs}=row;
   const dialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
@@ -120,6 +123,9 @@ export function ExerciseDialog({row,record,bookName,bookId,today,saveRecord,forg
             {setup.hint&&!draft.checked&&<button onClick={()=>{reveal(true);update({helped:true},true)}}><Lightbulb/>提示一步</button>}
             {!draft.checked&&setup.question&&<button onClick={takeHint}>去问答要提示<ArrowRight/></button>}
           </div>
+          {!localOnly(note)&&!finished&&<ExerciseAI key={draft.checked?"review":"work"} token={token} question={setup.question}
+            pictures={images.map(p=>p.visible===100&&!p.covers?.length?note.document?.assets?.[p.photo]:undefined)}
+            onHelp={draft.checked?undefined:()=>update({helped:true},true)}/>}
           {tip&&<div className="ex-callout ex-prose"><ProblemText text={setup.hint}/></div>}
           {!draft.checked&&setup.question&&<small>去问答只预填题干和推导文字，不带题图和手写。由你确认发送，按借助提示记录。</small>}
           {draft.checked&&<div className="ex-callout"><h3>参考答案</h3><div className="ex-prose"><ProblemText text={setup.answer||"未填写参考答案，请对照自己的笔记或原文核对。"}/></div></div>}

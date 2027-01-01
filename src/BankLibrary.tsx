@@ -194,7 +194,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       updateBank({bankPapers:[sheet,...papers]});enter(true);configure(false);clear();
     }catch(e){warn(errorText(e))}
   }
-  if(bank&&exam&&paper)return <div className="qb"><BankPaper paper={paper} bank={bank} records={records} papers={papers} reports={reports}
+  if(bank&&exam&&paper)return <div className="qb"><BankPaper token={token} paper={paper} bank={bank} records={records} papers={papers} reports={reports}
     update={updateBank} bookName={bookName} close={()=>enter(false)}/></div>;
   return <div className="qb">
     {notice&&<p role="status">{notice}</p>}{problem&&<p role="alert">{problem}</p>}
