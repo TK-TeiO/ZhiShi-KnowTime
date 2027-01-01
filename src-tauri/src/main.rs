@@ -26,6 +26,7 @@ mod storage;
 mod copy_target;
 mod textbooks;
 mod bank_download;
+mod bank_store;
 mod resource_publish;
 mod sync_device;
 #[cfg(windows)]
@@ -94,6 +95,7 @@ fn save_snapshot(c:&Connection, revision:i64, mut body:Value, notes_changed:bool
             note_recovery::archive(&tx, &prior, &body)?;
         }
     }
+    bank_store::store(&tx, revision, &mut body)?;
     let count = tx
         .execute(
             "UPDATE journal SET revision=revision+1,body=? WHERE id=1 AND revision=?",
@@ -664,6 +666,7 @@ fn main() {
         .manage(note_open::Inbox::new(paths))
         .invoke_handler(tauri::generate_handler![
             textbooks::book_pick,
+            bank_store::load_bank,
             bank_download::download_question_bank,
             bank_download::download_resource,
             resource_publish::publish_resource,

@@ -1,3 +1,4 @@
+import {savedBank} from "./questionBank";
 import {getServices, subscribeServices, setServices, type AccountProfile} from "./customServices";
 import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
@@ -190,15 +191,19 @@ const fullDay = (d: string) =>
   });
 let revision = 0;
 let committedNotes:Entry[]|undefined;
+let committedBanks:Data["questionBanks"];
 let discarding = false;
 let updateStatus = (v: string) => {};
 const saves = snapshotQueue<Data>(
   async (body) => {
     const entries=native&&compactNotes(body.notes,committedNotes);
+    const snapshot=native&&body.questionBanks?.length&&body.questionBanks===committedBanks
+      ? {...body,questionBanks:{reuseRevision:revision}} : body;
     revision = entries
-      ? await call<number>("save_compact",{revision,body:{...body,notes:entries}})
-      : await call<number>("save", { revision, body,notesChanged:body.notes!==committedNotes });
+      ? await call<number>("save_compact",{revision,body:{...snapshot,notes:entries}})
+      : await call<number>("save", { revision, body:snapshot,notesChanged:body.notes!==committedNotes });
     committedNotes=body.notes;
+    committedBanks=body.questionBanks;
   },
   () => updateStatus("已保存在本机"),
   (error) => {
@@ -2437,11 +2442,22 @@ if (location.hash==="#card-examples") {
 } else
   call<{
     revision: number;
-    body: (Partial<Data> & { messages?: Message[] }) | null;
+    body: (Partial<Data> & { messages?: Message[];storedBankIds?:string[] }) | null;
   }>("load")
-    .then((r) => {
+    .then(async (r) => {
       revision = r.revision;
-      const { messages, chat, ...saved } = r.body ?? {};
+      const { messages, chat, storedBankIds, ...saved } = r.body ?? {};
+      if(storedBankIds!==undefined){
+        if(!native||saved.questionBanks||!Array.isArray(storedBankIds)||!storedBankIds.length||
+          new Set(storedBankIds).size!==storedBankIds.length)throw Error("题库目录异常");
+        saved.questionBanks=[];
+        for(const id of storedBankIds){
+          const bank=savedBank(JSON.parse(await call<string>("load_bank",{revision,id})));
+          if(bank.id!==id)throw Error("题库编号不符");
+          saved.questionBanks.push(bank);
+        }
+      }
+      committedBanks=saved.questionBanks;
       const config = { ...blank(), ...(!r.body?freshRouting():{}), ...saved };
       committedNotes=config.notes;
       const prefs = initChatPreferences(config, loadChats(chat, messages));
