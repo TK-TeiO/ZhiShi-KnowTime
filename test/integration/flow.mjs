@@ -62,6 +62,52 @@ async function until(read,predicate,reason){
 }
 const getBook=d=>d.growth.find(b=>b.bookId==="example");
 
+// Use the actual sandboxed lesson, including the note's replay journal.
+export async function checkPizza({open,read,snap}){
+  let page=await open();
+  await button(page,"知识问答").click();
+  await button(page,"新对话").first().click();
+  await button(page,"智能 UI 示例").click();
+  const demo=page.getByRole("dialog",{name:"智能 UI 示例"});
+  assert.equal(await button(demo,"披萨挑战").getAttribute("aria-pressed"),"true");
+  const frame=demo.frameLocator(".program-card iframe");
+  const result=frame.locator("#result");
+  await frame.locator("#right").waitFor();
+  assert.equal(await result.isVisible(),false);
+  await snap(page,"先猜哪份更多");
+  await frame.locator("#right").click();
+  await result.filter({hasText:"左边比右边多 12.5%"}).waitFor();
+  assert.match(await frame.locator("#areaA").innerText(),/36π/);
+  assert.match(await frame.locator("#areaB").innerText(),/32π/);
+  await snap(page,"直径与面积");
+  await frame.locator("#diameter").fill("11");
+  await result.filter({hasText:"右边比左边约多 5.8%"}).waitFor();
+  await frame.locator("#again").click();
+  await frame.locator("#left").waitFor({state:"visible"});
+  await frame.locator("#left").click();
+  await result.filter({hasText:"猜对了"}).waitFor();
+  assert.equal(await frame.locator("#diameter").inputValue(),"12");
+  await frame.locator("#n4").click();
+  await frame.locator("#areaB").filter({hasText:"64π"}).waitFor();
+  await frame.locator("#diameter").fill("16");
+  await result.filter({hasText:"两边面积相等"}).waitFor();
+  await button(demo,"存为笔记").click();
+  await button(page,"保存笔记").click();
+  const find=d=>d.notes.find(n=>n.document?.title?.startsWith("披萨挑战"));
+  const state=await until(read,d=>find(d)?.document.demoProgress?.length,"披萨实验进度未保存");
+  page=await open();
+  await button(page,"知识笔记").click();
+  await page.locator(".kn-row").filter({hasText:"披萨挑战"}).first().click();
+  const note=page.frameLocator(".program-card iframe").last();
+  await note.locator("#result").filter({hasText:"两边面积相等"}).waitFor();
+  assert.equal(await note.locator("#diameter").inputValue(),"16");
+  assert.equal(await note.locator("#n4").getAttribute("aria-pressed"),"true");
+  await snap(page,"重开笔记继续实验");
+  await note.locator("#n3").click();
+  await note.locator("#result").filter({hasText:"左边比右边约多 33.3%"}).waitFor();
+  return find(state);
+}
+
 export async function exercise({start,read,mock,step,snap,saveExample,live=false}){
   let page,dialog;
   const faults=[];
@@ -696,6 +742,7 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(page,"新对话").first().click();
     await button(page,"智能 UI 示例").click();
     const demo=page.getByRole("dialog",{name:"智能 UI 示例"});
+    await button(demo,"页面置换").click();
     await demo.locator(".pr-lab").waitFor();
     assert.equal(await visits().nth(3).getAttribute("aria-current"),"step");
     await button(demo,"放大查看").click();
@@ -711,6 +758,12 @@ export async function exercise({start,read,mock,step,snap,saveExample,live=false
     await button(demo,"存为笔记").click();
     await button(page,"保存笔记").click();
     await until(read,d=>notes(d).some(n=>n.text.includes("各换出哪一页")&&n.text.includes('"step":5')&&n.text.includes("5/10 = 50%")),"示例试算未保存");
+    assert.equal(mock.requests.length,sends);
+    assert.deepEqual(faults,[]);
+  });
+  await step("生活数学 · 比披萨面积、重新猜、改变条件、重开笔记继续实验",async()=>{
+    const sends=mock.requests.length;
+    await checkPizza({open:async()=>{await open();return page},read,snap});
     assert.equal(mock.requests.length,sends);
     assert.deepEqual(faults,[]);
   });

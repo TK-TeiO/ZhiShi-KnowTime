@@ -4,6 +4,7 @@ import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
 import { bubbleExample } from "./programSample";
+import { pizzaExample } from "./pizzaSample";
 import { teachingExamples } from "./teachingDemos.ts";
 import { timingExample } from "./timingSample";
 import { PageSession } from "./PageLab";
@@ -13,6 +14,14 @@ import { savePageViews, type PageViews } from "./pageAnswers";
 
 const originalPages = { frames: 3, references: [1,2,3,1,4,2,5,1,4,5] };
 const samples = [
+  {
+    name: "披萨挑战",
+    section: "生活数学/圆的面积",
+    title: "披萨挑战 · 一张 12 英寸和两张 8 英寸，哪份更多？",
+    question: "同样厚的圆披萨，一张 12 英寸和两张 8 英寸，哪份面积更大？试着找到两边面积相等的组合。",
+    spec: undefined,
+    program: pizzaExample,
+  },
   {
     name: "页面置换",
     section: "计算机/操作系统",
@@ -217,7 +226,7 @@ export function Examples({
         </DemoLesson.Provider>
       </PageSession.Provider>
       <footer>
-        <small>{samples[index].program ? "试试调到 7 秒，前进 3 步再存笔记" : "本机示例 · 数据仅作演示，不调用模型"}</small>
+        <small>{samples[index].program === timingExample ? "试试调到 7 秒，前进 3 步再存笔记" : "本机示例 · 无需联网或配置模型"}</small>
         <button
           className="primary"
           onClick={() => {
