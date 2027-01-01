@@ -435,9 +435,19 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
       }
     }
   }
-  const seen = new Set<string>(),
-    result: Passage[] = [];
-  list.sort((a, b) => (b.pageMatches ?? 0) - (a.pageMatches ?? 0) || b.score - a.score);
+  return rankedPassages(list, evidence);
+}
+
+function byRelevance(a: Candidate, b: Candidate) {
+  return (b.pageMatches ?? 0) - (a.pageMatches ?? 0) || b.score - a.score;
+}
+
+// 先排序再截取。选句查证每篇只返回一段，常规检索只合并同页相同的预览。
+function rankedPassages(list: Candidate[], evidence?: { currentId: string }): Passage[] {
+  const seen = new Set<string>();
+  const result: Passage[] = [];
+  const limit = evidence ? 3 : 40;
+  list.sort(byRelevance);
   for (const { passage: p, hit, reason, related } of list) {
     if (evidence && (p.ref.noteId === evidence.currentId || seen.has(p.ref.noteId))) continue;
     const clipAt = hit ? originalPosition(p.text, hit) : 0;
@@ -446,7 +456,7 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
     if (seen.has(key)) continue;
     result.push({ ...p, text, clipAt, ...(reason ? { match: related ? "related" as const : "keyword" as const, reason } : {}) });
     seen.add(key);
-    if (result.length === (evidence ? 3 : 40)) break;
+    if (result.length === limit) break;
   }
   return result;
 }
