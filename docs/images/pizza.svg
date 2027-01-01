@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 880 254" role="img" aria-labelledby="title">
+<title id="title">一张十二英寸的披萨和两张八英寸的披萨，同一比例</title>
+<defs><g id="pizza"><circle cy="4" r="100" fill="#9b441e"/>
+  <circle r="98" fill="#e9973e"/><circle r="87" fill="#c84320"/>
+  <circle r="82" fill="#ffca60"/><circle r="76" fill="#ffda77"/>
+  <g transform="rotate(12)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="6" cy="-32" r="6" stroke="#513729" stroke-width="4" fill="none"/>
+  </g>
+  <g transform="rotate(57)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="4" cy="-29" r="10" fill="#cd4526"/>
+  </g>
+  <g transform="rotate(102)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="6" cy="-32" r="6" stroke="#513729" stroke-width="4" fill="none"/>
+  </g>
+  <g transform="rotate(147)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="4" cy="-29" r="10" fill="#cd4526"/>
+  </g>
+  <g transform="rotate(192)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="6" cy="-32" r="6" stroke="#513729" stroke-width="4" fill="none"/>
+  </g>
+  <g transform="rotate(237)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="4" cy="-29" r="10" fill="#cd4526"/>
+  </g>
+  <g transform="rotate(282)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="6" cy="-32" r="6" stroke="#513729" stroke-width="4" fill="none"/>
+  </g>
+  <g transform="rotate(327)">
+    <ellipse cx="0" cy="-92" rx="6" ry="2" fill="#ae511d"/>
+    <circle cx="14" cy="-89" r="2" fill="#ffd990"/>
+    <circle cx="0" cy="-63" r="13" fill="#bc3e23"/>
+    <circle cx="-2" cy="-65" r="10" fill="#e7562f"/>
+    <path d="M-7 -67l3 -2m6 8l2 -1" stroke="#ffab68" stroke-width="3" stroke-linecap="round"/>
+    <path d="M17 -70Q36 -70 27 -49Q13 -52 17 -70" fill="#4f842f"/>
+    <path d="M18 -68L26 -52" stroke="#95ad44" stroke-width="2"/>
+    <circle cx="-15" cy="-45" r="4" fill="#ffeaa4"/>
+    <path d="M0 0L-38 -92" stroke="#8d401d" stroke-width="1.7" opacity=".6"/>
+    <circle cx="4" cy="-29" r="10" fill="#cd4526"/>
+  </g>
+</g></defs>
+<rect width="880" height="254" rx="18" fill="#fff5e5"/>
+<path stroke="#dfcbae" stroke-dasharray="4 6" d="M440 20v214"/>
+<g font-family="system-ui,sans-serif" font-size="20" font-weight="600" text-anchor="middle" fill="#76381b">
+<text x="220" y="36">A　1 × 12″</text>
+<text x="660" y="36">B　2 × 8″</text>
+</g>
+<use xlink:href="#pizza" transform="translate(220 145) scale(.9)"/>
+<use xlink:href="#pizza" transform="translate(588 145) scale(.6)"/>
+<use xlink:href="#pizza" transform="translate(732 145) rotate(18) scale(.6)"/>
+</svg>

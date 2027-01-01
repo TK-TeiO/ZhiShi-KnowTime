@@ -4,7 +4,6 @@ import { sampleSequence, StudyContent } from "./StudyContent";
 import type { Entry } from "./model";
 
 import { bubbleExample } from "./programSample";
-import { pizzaExample } from "./pizzaSample";
 import { teachingExamples } from "./teachingDemos.ts";
 import { timingExample } from "./timingSample";
 import { PageSession } from "./PageLab";
@@ -14,14 +13,6 @@ import { savePageViews, type PageViews } from "./pageAnswers";
 
 const originalPages = { frames: 3, references: [1,2,3,1,4,2,5,1,4,5] };
 const samples = [
-  {
-    name: "披萨挑战",
-    section: "生活数学/圆的面积",
-    title: "披萨挑战 · 一张 12 英寸和两张 8 英寸，哪份更多？",
-    question: "同样厚的圆披萨，一张 12 英寸和两张 8 英寸，哪份面积更大？试着找到两边面积相等的组合。",
-    spec: undefined,
-    program: pizzaExample,
-  },
   {
     name: "页面置换",
     section: "计算机/操作系统",

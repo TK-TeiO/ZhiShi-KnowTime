@@ -97,6 +97,7 @@ const examples = new Map([
   ["resources/note-62bc9d7bbdc0ccdc43d0e2b8.znote","62bc9d7bbdc0ccdc43d0e2b86c9569799ff26205b4b194299cf9a33af981a0b1"],
 ]);
 const images = new Map([
+  ["docs/images/pizza.svg", "fe61352ce53f0f41d081b6d6f2784ed584ef9e834b88f24af19cec735e276987"],
   // Only the reviewed, fictional examples in the README can be published.
   [
     "docs/images/sorting-note.png",
