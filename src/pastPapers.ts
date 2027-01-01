@@ -1,5 +1,5 @@
 import {invoke} from "@tauri-apps/api/core";
-import {getDocument,type PDFPageProxy} from "pdfjs-dist";
+import {getDocument,type PDFDocumentProxy,type PDFPageProxy} from "pdfjs-dist";
 import {resources} from "./textbooks";
 import {readAnswerLines} from "./pastAnswers";
 import {savedBank,type Bank,type Problem} from "./questionBank";
@@ -7,7 +7,8 @@ import {verifyBankImages} from "./bankImages";
 import sources from "./pastPaperSources.json";
 import index from "./pastPaperMap.json?raw";
 
-export const subjects:Record<string,string>={english1:"英语一",english2:"英语二",politics:"政治",math1:"数学一",math2:"数学二",cs408:"408 计算机"};
+import {subjects,annualId} from "./pastSubject";
+import {paperImage} from "./paperImage";
 type Cut=[page:number,start:number,end:number];
 type Row=[number:string,topic:string,regions:Cut[],answers:number,points:number];
 type Layout={answers:number[];widths:string;items:Row[]};
@@ -15,8 +16,8 @@ type Layout={answers:number[];widths:string;items:Row[]};
 const layouts:Record<string,Layout>=JSON.parse(index);
 const assets:Record<string,(string|number)[]>=sources;
 export const years=(subject:string)=>Object.keys(layouts).filter(k=>k.startsWith(subject+"-")).map(k=>Number(k.split("-")[1])).reverse();
-export const label=(subject:string,year:number)=>subject==="english1"&&year<2010?"英语统考":subjects[subject];
-export function files(subject:string,year:number){
+const label=(subject:string,year:number)=>subject==="english1"&&year<2010?"英语统考":subjects[subject];
+function files(subject:string,year:number){
   const list=year===2027?[subject==="cs408"?"2027-408.zip":"2027-math-politics-english.zip"]:
     ["questions","answers"].map(role=>Object.keys(assets).find(f=>f.startsWith("all-"+subject+"-"+role))!);
   return list.map(name=>{
@@ -40,15 +41,51 @@ function documentTask(data:ArrayBuffer){
     useWorkerFetch:true,maxImageSize:48000000,enableXfa:false});
 }
 
-export async function paperBank(subject:string,year:number,signal:AbortSignal,
-  say:(s:string)=>void,local?:File[]):Promise<Bank>{
-  const layout=layouts[subject+"-"+year];
-  if(!layout)throw Error("未收录此年份");
-  const src=files(subject,year);
-  const parts:ArrayBuffer[]=[];
-  for(const [i,asset] of src.entries()){
+// Every year up to 2026 shares the same pair of source PDFs. The latest
+// recollection is in a separate archive. Fetch and open each source only once.
+function batches(requested:number[]){
+  return [requested.filter(y=>y===2027),requested.filter(y=>y!==2027)].filter(group=>group.length);
+}
+export function subjectFiles(subject:string,requested:number[]){
+  return batches(requested).flatMap(group=>files(subject,group[0]));
+}
+export async function prepareSubject(subject:string,requested:number[],signal:AbortSignal,
+  say:(s:string)=>void,local?:File[]):Promise<Bank[]>{
+  if(!requested.length||requested.some(y=>!layouts[subject+"-"+y]))throw Error("没有可整理的年份。");
+  const result:Bank[]=[];
+  const total=subjectFiles(subject,requested).length;
+  let fetched=0;
+  for(const group of batches(requested)){
     signal.throwIfAborted();
-    say((local?"校验本地文件":"下载并校验原资料")+" "+(i+1)+" / "+src.length);
+    const [questions,answers]=await readFiles(subject,group[0],signal,()=>say(
+      (local?"校验本地文件":"下载并校验原资料")+" "+(++fetched)+" / "+total
+    ),local);
+    signal.throwIfAborted();
+    const task=documentTask(questions),answer=documentTask(answers);
+    try{
+      const [pdf,key]=await Promise.all([task.promise,answer.promise]);
+      for(const year of group){
+        signal.throwIfAborted();
+        const progress=(s:string)=>say(subjects[subject]+" · "+year+" 年（"+(result.length+1)+" / "+requested.length+"）　"+s);
+        progress("读取答案");
+        try{
+          result.push(await convertYear(subject,year,pdf,key,signal,progress));
+        }catch(e){
+          signal.throwIfAborted();
+          throw Error(year+" 年整理失败，未安装。"+(e instanceof Error?e.message:String(e)));
+        }
+      }
+    }finally{await Promise.all([task.destroy(),answer.destroy()])}
+  }
+  signal.throwIfAborted();
+  return result;
+}
+
+async function readFiles(subject:string,year:number,signal:AbortSignal,next:()=>void,local?:File[]){
+  const parts:ArrayBuffer[]=[];
+  for(const asset of files(subject,year)){
+    signal.throwIfAborted();
+    next();
     const bytes=await original(asset,local);
     signal.throwIfAborted();
     if(year!==2027){parts.push(bytes);continue}
@@ -59,30 +96,29 @@ export async function paperBank(subject:string,year:number,signal:AbortSignal,
       parts.push(packed.slice(offset,offset+size));offset+=size;
     }
   }
-  signal.throwIfAborted();
-  const answer=documentTask(parts[1]);
-  let keys:string[]=[];
-  try{
-    const pdf=await answer.promise;
-    const text=[];
-    for(const n of layout.answers){
-      signal.throwIfAborted();
-      const page=await pdf.getPage(n);
-      text.push(...(await page.getTextContent()).items);
-    }
-    keys=readAnswerLines(text,layout.widths);
-    if(!keys.length||keys.length!==layout.items.reduce((sum,q)=>sum+q[3],0))throw Error("速查表与试题未能匹配，未安装。");
-  }finally{await answer.destroy()}
+  if(parts.length!==2)throw Error("未找到配套试卷和答案。");
+  return parts;
+}
 
+async function convertYear(subject:string,year:number,pdf:PDFDocumentProxy,answer:PDFDocumentProxy,
+  signal:AbortSignal,say:(s:string)=>void):Promise<Bank>{
+  const layout=layouts[subject+"-"+year];
+  const text=[];
+  for(const n of layout.answers){
+    signal.throwIfAborted();
+    const page=await answer.getPage(n);
+    text.push(...(await page.getTextContent()).items);
+    page.cleanup();
+  }
+  const keys=readAnswerLines(text,layout.widths);
+  if(!keys.length||keys.length!==layout.items.reduce((sum,q)=>sum+q[3],0))throw Error("速查表与试题未能匹配。");
   const title=label(subject,year)+" · "+year+(year===2027?" 回忆版":"");
-  const task=documentTask(parts[0]);
   const questions:Problem[]=[];
   const canvas=document.createElement("canvas"),piece=document.createElement("canvas");
   let rendered:PDFPageProxy|undefined;
   const scale=2;
   let offset=0;
   try{
-    const pdf=await task.promise;
     for(const [i,[number,topic,areas,count,points]] of layout.items.entries()){
       say("在本机整理 "+(i+1)+" / "+layout.items.length);
       const pictures:string[]=[];
@@ -98,10 +134,10 @@ export async function paperBank(subject:string,year:number,signal:AbortSignal,
         signal.throwIfAborted();
         piece.width=canvas.width-112*scale;
         piece.height=(bottom-top)*scale+16;
-        const ctx=piece.getContext("2d")!;
+        const ctx=piece.getContext("2d",{willReadFrequently:true})!;
         ctx.fillStyle="white";ctx.fillRect(0,0,piece.width,piece.height);
         ctx.drawImage(canvas,56*scale,top*scale,piece.width,piece.height-16,0,8,piece.width,piece.height-16);
-        pictures.push(piece.toDataURL("image/png"));
+        pictures.push(await paperImage(ctx));
       }
       const solution=keys.slice(offset,offset+count);offset+=count;
       const reference=count===1?solution[0]:solution.map((v,j)=>(parseInt(number)+j)+". "+v).join("   ");
@@ -112,10 +148,10 @@ export async function paperBank(subject:string,year:number,signal:AbortSignal,
         answer:reference,hint:reference?"":open,picture:pictures[0],
         extras:pictures.length>1?pictures.slice(1):undefined,points:points||undefined});
     }
-  }finally{await task.destroy();canvas.width=piece.width=0}
+  }finally{rendered?.cleanup();canvas.width=piece.width=0}
   signal.throwIfAborted();
-  const bank=savedBank({id:"upstream-"+subject+"-"+year,title,year:String(year),author:"CHNragdoll · 第三方重排",
-    revisionNote:"从原发布方文件在本机整理。客观题答案仅供参考，主观题自行核对。请遵守原资料使用条件，未经授权请勿转发。",edition:1,questions});
+  const bank=savedBank({id:annualId(subject,year),title,year:String(year),author:"CHNragdoll · 第三方重排",
+    revisionNote:"从原发布方文件在本机整理，题图采用四级灰度。客观题答案仅供参考，主观题自行核对。请遵守原资料使用条件，未经授权请勿转发。",edition:1,questions});
   await verifyBankImages(bank);
   return bank;
 }

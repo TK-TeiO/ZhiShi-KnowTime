@@ -13,6 +13,7 @@ import {example,sourceMap} from "./bankImport";
 import {BankEditor} from "./BankEditor";
 import {reviewedEdition} from "./bankProgress";
 import {BankPreview} from "./BankPreview";
+import {addSubject,subjectOf,subjects} from "./pastSubject";
 import {PastPaperPicker} from "./PastPaperPicker";
 import {ProblemText} from "./ProblemText";
 import {verifyBankImages} from "./bankImages";
@@ -56,6 +57,19 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   const [incoming,preview]=useState<Bank|undefined>(initialPreview),[url,link]=useState("");
   const [busy,lock]=useState(false),[problem,warn]=useState(""),[notice,say]=useState("");
   const [query,find]=useState(""),[filter,pick]=useState("全部"),[max,more]=useState(30),[count,amount]=useState(5);
+  const [bundle,setBundle]=useState<Bank[]>([]);
+  const [expandedSubject,expandSubject]=useState("");
+  const grouped=useMemo(()=>{
+    const groups=new Map<string,Bank[]>();
+    for(const b of banks){
+      const key=subjectOf(b);
+      if(!key)continue;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key)!.push(b);
+    }
+    for(const group of groups.values())group.sort((a,b)=>Number(b.year)-Number(a.year));
+    return groups;
+  },[banks]);
   const bank=banks.find(b=>b.id===id);
   const [topic,setTopic]=useState(""),[exam,enter]=useState(false),[config,configure]=useState(false);
   const [minutes,time]=useState(30),[random,shuffle]=useState(false);
@@ -96,7 +110,7 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
   function clear(){warn("");say("")}
   function go(value=""){
     setTopic("");enter(false);configure(false);chooseVolume(null);chooseBanks(null);
-    open(value);edit(false);preview(undefined);clear();pick("全部");find("");more(30);
+    open(value);edit(false);preview(undefined);setBundle([]);clear();pick("全部");find("");more(30);
   }
   function combine(){
     if(!selection||bankDraft)return;
@@ -169,6 +183,16 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       action:"导出题库"}))return;
     try{await download(b);say("已请求保存 .zqb 文件，请查看下载位置。")}catch(e){warn(errorText(e))}
   }
+  function acceptSubject(){
+    if(locked||busy)return;
+    try{
+      const next=addSubject(banks,bundle,id=>hasDraft(id)||inUse(id));
+      const key=subjectOf(bundle[0]);
+      updateBank({questionBanks:next});
+      go();expandSubject(key);
+      say(subjects[key]+" 已加入 "+bundle.length+" 个年份，可按年离线练习。");
+    }catch(e){warn(errorText(e))}
+  }
   function accept(next:Bank){
     if(inUse(next.id))return warn("该题库有未完成的模拟，请先结束模拟或另存副本。");
     if(hasDraft(next.id))return warn("该题库仍有草稿，请先完成或放弃整理。");
@@ -201,8 +225,17 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
     {notice&&<p role="status">{notice}</p>}{problem&&<p role="alert">{problem}</p>}
     {editing&&bankDraft?<BankEditor draft={bankDraft} books={books} questions={questions} journal={journal} token={token} commit={commit}
       update={bankDraft=>updateBank({bankDraft})} discard={()=>void discard()} back={()=>go()}/>:
-    incoming?<div><BankPreview bank={incoming} old={old} journal={journal} blocked={blocked} rollback={rollback}
-      back={()=>go(rollback?id:"")} accept={accept} share={share}/>
+    incoming?<div>
+      {!!bundle.length&&<div className="qb-panel">
+        <h3>{subjects[subjectOf(incoming)]} · 整科安装</h3>
+        <p>本次新增 {bundle.length} 个年份，共 {bundle.reduce((n,b)=>n+b.questions.length,0)} 个练习条目。切换年份只影响预览，确认后一次安装全部新增年份。</p>
+        <label>按年预览<select aria-label="按年预览" value={incoming.id} onChange={e=>preview(bundle.find(b=>b.id===e.target.value))}>
+          {bundle.map(b=><option key={b.id} value={b.id}>{b.title} · {b.questions.length} 题</option>)}
+        </select></label>
+      </div>}
+      <BankPreview key={incoming.id} bank={incoming} old={old} journal={journal} blocked={bundle.length&&locked?"请等待当前操作完成。":blocked} rollback={rollback}
+      subjectCount={bundle.length||undefined}
+      back={()=>go(rollback?id:"")} accept={bundle.length?acceptSubject:accept} share={share}/>
     </div>:bank?<>
       <div className="qb-line">
         <button onClick={()=>go()}><ArrowLeft/>全部题库</button>
@@ -306,10 +339,18 @@ export function BankLibrary({banks=[],bankDraft,updateBank,token,books,journal,b
       {!banks.length&&!bankDraft&&<div className="qb-banner"><LibraryBig/><div className="qb-grow">
         <strong>从一份试卷开始</strong>
         <p>粘贴试题、选书架页或手动录入。可用本地规则拆题，也可请 AI 整理。已有的教材摘题仍在「我的题集」。</p></div></div>}
-      <div className="qb-grid">{banks.map(b=><button key={b.id} onClick={()=>go(b.id)}>
+      {Array.from(grouped,([key,group])=><details key={key} className="qb-panel" open={expandedSubject===key}
+        onToggle={e=>{if(e.currentTarget.open)expandSubject(key);else expandSubject(prev=>prev===key?"":prev)}}>
+        <summary style={{cursor:"pointer"}}><strong>{subjects[key]} · 历年真题</strong>　{group.length} 个年份 · {group.reduce((n,b)=>n+b.questions.length,0)} 题
+          {group.some(b=>papers.some(p=>p.bankId===b.id&&p.bookId===bookId))?" · 模拟未结束":""}</summary>
+        <div className="qb-grid">{group.map(b=><button key={b.id} onClick={()=>go(b.id)}>
+          <BookOpen/><span><b>{b.title}</b><small>{b.questions.length} 题{papers.some(p=>p.bankId===b.id&&p.bookId===bookId)?" · 模拟未结束":""}</small></span><ChevronRight/>
+        </button>)}</div>
+      </details>)}
+      <div className="qb-grid">{banks.filter(b=>!subjectOf(b)).map(b=><button key={b.id} onClick={()=>go(b.id)}>
         <BookOpen/><span><b>{b.title}</b><small>{short(b)}{papers.some(p=>p.bankId===b.id&&p.bookId===bookId)?" · 模拟未结束":""}</small></span><ChevronRight/></button>)}</div>
       <h3 className="qb-heading">找题库</h3>
-      <PastPaperPicker disabled={busy||locked} preview={bank=>{clear();preview(bank)}}/>
+      <PastPaperPicker disabled={busy||locked} banks={banks} preview={pack=>{clear();setBundle(pack);preview(pack[0])}}/>
       <div className="qb-two">
         <div className="qb-panel"><h3>408 · 页面置换与内存管理</h3>
           <p>知时自编 · 5 道题含提示与解析。用它体验完整流程，不计作历年真题。</p>

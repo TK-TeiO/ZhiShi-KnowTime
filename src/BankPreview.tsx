@@ -6,9 +6,9 @@ import type {PracticeIndex} from "./bookPractice";
 import {BankCompare} from "./BankCompare";
 import {ProblemText} from "./ProblemText";
 
-export function BankPreview({bank,old,journal,accept,back,share,rollback,blocked}:{
+export function BankPreview({bank,old,journal,accept,back,share,rollback,blocked,subjectCount}:{
   bank:Bank;old?:Bank;journal:PracticeIndex["journal"];accept:(next:Bank)=>void;
-  back:()=>void;share:(next:Bank)=>void;rollback:boolean;blocked:string;
+  back:()=>void;share:(next:Bank)=>void;rollback:boolean;blocked:string;subjectCount?:number;
 }){
   const [scope,select]=useState(""),[expanded,expand]=useState(""),[max,more]=useState(30);
   const same=useMemo(()=>old&&bankFile(old)===bankFile(bank),[bank,old]);
@@ -25,12 +25,12 @@ export function BankPreview({bank,old,journal,accept,back,share,rollback,blocked
     {blocked&&<p role="alert">{blocked}</p>}
     <div className="qb-line">
       <button className="tb-cta" disabled={!!blocked||!!same} onClick={()=>accept(bank)}>
-        {old?same?"相同版本已安装":rollback?"恢复这一版":"确认替换":"安装到我的题库"}</button>
+        {subjectCount?"确认安装 · "+subjectCount+" 个年份":old?same?"相同版本已安装":rollback?"恢复这一版":"确认替换":"安装到我的题库"}</button>
       {old&&!rollback&&<button onClick={()=>accept({...bank,id:crypto.randomUUID(),title:bank.title.slice(0,94)+"（副本）"})}>另存副本</button>}
-      <button onClick={()=>share(bank)}>保存题库文件</button>
+      {!subjectCount&&<button onClick={()=>share(bank)}>保存题库文件</button>}
     </div>
     <p>{old?"替换时只保留最近一次旧版，另存副本独立计进度。":"安装后可离线练习，无需配置 AI 或解压题图。"}整理者与版本由文件提供，请核对来源。</p>
-    {multi&&<label>按卷预览（安装与保存包含全部试卷）
+    {multi&&<label>按卷预览（安装包含全部试卷）
       <select aria-label="按卷预览" value={scope} onChange={e=>{select(e.target.value);expand("");more(30)}}>
         <option value="">全部试卷</option>
         {volumes.map((v,i)=><option value={i} key={v.name}>{v.name||"未分卷"} · {v.total} 题 / {v.answered} 份答案 / {v.images} 张题图</option>)}

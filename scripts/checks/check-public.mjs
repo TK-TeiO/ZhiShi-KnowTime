@@ -48,6 +48,7 @@ const approved = new Set([
   "test/integration/textbook.mjs",
   "test/integration/material-access.mjs",
   "test/integration/banks.mjs",
+  "test/integration/past-subject.mjs",
   "test/integration/bank-corrections.mjs",
   "test/integration/study-path.mjs",
   "test/integration/bank-proof.mjs",

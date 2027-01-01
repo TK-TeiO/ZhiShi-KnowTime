@@ -1,4 +1,5 @@
 import test from "node:test";
+import {addSubject,annualId,subjectOf,subjectYears} from "../../src/pastSubject.ts";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {readAnswerLines} from "../../src/pastAnswers.ts";
@@ -31,4 +32,21 @@ test("六科按年度连续收录，题图区域与客观题答案数量一致",
   }
   assert.equal(Object.keys(map).length,total);
   assert.ok(assets["2027-408.zip"]&&assets["2027-math-politics-english.zip"]);
+});
+
+test("补齐整科不替换旧年份、草稿、模拟和其他科目的同年试卷",()=>{
+  const make=(s,y)=>({id:annualId(s,y),title:s,year:String(y)});
+  const old=make("math2",2025),other=make("math1",2026),next=make("math2",2026);
+  old.previous={edition:1};
+  const current=[old,other],free=()=>false;
+  assert.equal(subjectOf({id:"upstream-math1-2026-copy"}),"");
+  assert.deepEqual(subjectYears("math2",[2026,2025],current),[2026]);
+  const installed=addSubject(current,[next],free);
+  assert.equal(installed[1],old);
+  assert.deepEqual(subjectYears("math2",[2026,2025],installed),[]);
+  assert.throws(()=>addSubject(current,[next,old],free),/变化/);
+  assert.throws(()=>addSubject(current,[next,next],free),/变化/);
+  assert.throws(()=>addSubject([], [other,next],free),/变化/);
+  assert.throws(()=>addSubject(current,[next],id=>id===next.id),/草稿/);
+  assert.deepEqual(current,[old,other]);
 });

@@ -1,16 +1,14 @@
-# 知时 v0.89.0
+# 知时 v0.90.0
 
 下载下方的 **ZhiShi-Windows-x64.zip**，解压后运行「知时.exe」。Windows x64，需要 WebView2，程序尚未签名。升级前退出并备份整个数据目录。可用同页的 SHA256SUMS 核对下载包。
 
 ## 本版变化
 
-- [历年真题按需下载](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#历年真题按需下载)覆盖英语一、英语二、政治、数学一、数学二和 408。按年选择，从第三方发布页获取合集并在本机整理。2027 年为回忆版。原卷不随程序分发。
-- 题集练习支持按需请求 AI 提示、翻译或讲解。发送前可核对题干和所选题图。
-- 「查我的笔记」优先显示同一问中命中多个数值或公式的结果，方便核对分散在原题、推导和表格里的条件。
-- 保存草稿时可复用未改动的大题库，减少重复写入题图。
-- 披萨挑战移至 README，软件恢复原有示例。
+- [历年真题按需下载](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.90.0/README.md#历年真题按需下载)覆盖英语一、英语二、政治、数学一、数学二和 408。按科目一次下载全部年份，在本机按年整理，已安装的年份自动跳过。2027 年为回忆版。原卷不随程序分发。
+- 「我的题库」按科目折叠历年真题，展开后逐年练习。已有单年版可补齐缺年。独立导入的合订版与本入口分开保存。
+- 新整理的题图保留原像素尺寸，使用四级灰度。原有题库、草稿和作答不会因补齐缺年被替换。
 
-**回退提醒**　旧程序无法读取 0.89.0 分表保存的大题库。回退时请保留新程序和完整的新库，用原版本单独打开升级前的备份，避免旧程序写入新库。
+**回退提醒**　早于 0.89.0 的程序无法读取分表保存的大题库。请保留新程序及完整新库，回退时用原版本打开升级前的备份。
 
 ## 学习功能
 
@@ -23,12 +21,12 @@
 
 任选一项，告诉我们哪一步最费解，或者你顺利完成了什么。
 
-1. **刚开始用**　先在 [README 中猜一猜](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#披萨挑战)，展开答案，再试试第二问。软件内可从「学习资料 → 题库」试做自编题，打开 AI 辅助并检查发送预览，可不发送直接取消。
-2. **有一节自习时间**　按[咖啡馆示例](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#咖啡馆排队实验)导入三份自编资料，试做五题。你能解释为什么两种制作顺序的平均等待时间不同吗？
+1. **刚开始用**　先在 [README 中猜一猜](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.90.0/README.md#披萨挑战)，展开答案，再试试第二问。软件内可从「学习资料 → 题库」试做自编题，打开 AI 辅助并检查发送预览，可不发送直接取消。
+2. **有一节自习时间**　按[咖啡馆示例](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.90.0/README.md#咖啡馆排队实验)导入三份自编资料，试做五题。你能解释为什么两种制作顺序的平均等待时间不同吗？
 3. **常读双栏教材**　用自编两栏页面，手动分栏、勾选两行存为笔记。重开后核对文字顺序、完整选区图和回原文的位置。
-4. **试做一套真题**　在「学习资料 → 题库 → 历年真题 · 选科下载」选科目和年份，下载并预览一题，核对题图是否完整。确认安装后可离线练习。
-5. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
+4. **试做一套真题**　在「学习资料 → 题库 → 历年真题 · 选科下载」选择 408，点「整科下载并预览」，切到 2009 年核对一题。确认安装后，重开并从同一科目选另一年练习。
+5. **从源码运行测试**　按 [构建检查与测试](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.90.0/README.md#构建检查与测试)配置环境后运行 `npm run test:unit`，核对发现的文件数和通过的用例数。
 
-[反馈试用体验](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=experience.md) · [介绍原创计划书、笔记或题库](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=materials.md) · [投稿指南](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.89.0/community/submissions/README.md)
+[反馈试用体验](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=experience.md) · [介绍原创计划书、笔记或题库](https://github.com/TK-TeiO/ZhiShi-KnowTime/issues/new?template=materials.md) · [投稿指南](https://github.com/TK-TeiO/ZhiShi-KnowTime/blob/v0.90.0/community/submissions/README.md)
 
 只分享原创或已获授权公开分发的内容。请勿上传原教材、原卷、私人学习记录或密钥。

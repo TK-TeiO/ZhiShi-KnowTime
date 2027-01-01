@@ -6,6 +6,12 @@ const crcTable=Uint32Array.from({length:256},(_,i)=>{
   return i;
 });
 
+export function pngCrc(bytes:Uint8Array,start:number,end:number){
+  let crc=0xffffffff;
+  for(let i=start;i<end;i++)crc=(crc>>>8)^crcTable[(crc^bytes[i])&255];
+  return (~crc)>>>0;
+}
+
 // Browsers can display a partially downloaded PNG. Require every chunk to be
 // intact, including IEND, before asking the same decoder used by the editor.
 export async function decodePicture(picture:string){
@@ -26,9 +32,7 @@ export async function decodePicture(picture:string){
     if(kind==="acTL"||kind==="fcTL"||kind==="fdAT")throw Error();
     // A shared image must not carry private text or camera metadata.
     if(["eXIf","iTXt","tEXt","zTXt"].includes(kind))throw Error("metadata");
-    let crc=0xffffffff;
-    for(let i=pos+4;i<end;i++)crc=(crc>>>8)^crcTable[(crc^bytes[i])&255];
-    if((~crc>>>0)!==view.getUint32(end))throw Error();
+    if(pngCrc(bytes,pos+4,end)!==view.getUint32(end))throw Error();
     pos=end+4;
     if(kind==="IDAT"&&length)data=true;
     if(kind==="IEND"){
