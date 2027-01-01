@@ -34,9 +34,8 @@ export function masteryRows(questions:QuestionRow[],journal:Map<string,PracticeR
     const topic=setup?.topic.trim()||"未标考点";
     const history=record?currentOutcomes(record,today):[];
     const state=progressOf(history);
-    const cause=history.find(t=>t.rating!=="独立完成"&&t.cause?.trim())?.cause;
-    rows.push({id,source,title,topic,group:JSON.stringify([source,topic]),history,record,...state,cause,
-      name:q.note.document?.title||setup?.question||"未命名题目",year:setup?.year||"",
+    rows.push({id,source,title,topic,group:JSON.stringify([source,topic]),history,record,...state,
+      name:q.note.document?.title||setup?.question||"未命名题目",year:setup?.year||"",setup,
       draft:!!record?.draft,due:!!state.last&&readyToReview(record,today),
       incomplete:!!record&&incompleteHistory(record)});
   }
@@ -44,13 +43,14 @@ export function masteryRows(questions:QuestionRow[],journal:Map<string,PracticeR
 }
 export type MasteryRow=ReturnType<typeof masteryRows>[number];
 
-export const modes=["今日推荐","到期","待巩固","反复失误","待复验","未练","连续独立","草稿","全部"] as const;
+export const modes=["今日推荐","到期","待巩固","反复失误","待复验","历史错题","未练","连续独立","草稿","全部"] as const;
 export type Mode=typeof modes[number];
 export function matchesMode(row:MasteryRow,mode:Mode,today:string){
   switch(mode){
     case "今日推荐":return !row.draft&&(!row.last||row.last.day<today&&(row.due||row.retry));
     case "到期":return row.due;
     case "反复失误":return row.repeated;
+    case "历史错题":return row.missed>0;
     case "草稿":return row.draft;
     case "全部":return true;
     default:return row.status===mode;
@@ -96,14 +96,15 @@ export function topicStats(rows:MasteryRow[]){
   return [...byTopic.values()].sort((a,b)=>b.retry-a.retry||b.due-a.due||b.tried-a.tried);
 }
 export function monthly(rows:MasteryRow[],today:string){
-  const byMonth=new Map<string,{month:string;total:number;alone:number;questions:Set<string>}>();
+  const byMonth=new Map<string,{month:string;total:number;alone:number;questions:Set<string>;missed:Set<string>}>();
   let total=0,alone=0,recent=0,previous=0,recentAlone=0,previousAlone=0;
   const start=shift(today,-29),prior=shift(today,-59);
   for(const row of rows)for(const t of row.history){
     const month=t.day.slice(0,7);
-    const bucket=byMonth.get(month)??{month,total:0,alone:0,questions:new Set<string>()};
+    const bucket=byMonth.get(month)??{month,total:0,alone:0,questions:new Set<string>(),missed:new Set<string>()};
     const ok=Number(t.rating==="独立完成");
     bucket.total++;bucket.alone+=ok;bucket.questions.add(row.id);
+    if(!ok)bucket.missed.add(row.id);
     byMonth.set(month,bucket);total++;alone+=ok;
     if(t.day>=start){recent++;recentAlone+=ok}
     else if(t.day>=prior){previous++;previousAlone+=ok}

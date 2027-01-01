@@ -23,9 +23,20 @@
 .mp .mp-tabs button[aria-pressed=true],.mp button.mp-play {background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .mp .mp-history {margin:12px 0;padding:10px 0;border-block:1px solid var(--edge)}
 .mp .mp-history summary {font-weight:600;font-size:14px}
-.mp-months>div {display:grid;grid-template-columns:minmax(94px,1fr) 2fr minmax(110px,1fr);gap:10px;align-items:center;font-size:13px;margin:12px 0}
+.mp-months>div {display:grid;grid-template-columns:minmax(108px,1fr) 2fr minmax(115px,1fr) 110px;gap:10px;align-items:center;font-size:13px;margin:12px 0}
 .mp-months progress {width:100%;min-width:0;height:12px;accent-color:var(--green)}
-.mp-months span:last-child {text-align:right}
+.mp-months span:nth-child(3) {text-align:right}
+.mp-history {container-type:inline-size}
+@container (max-width:530px) {
+  .mp-months>div {grid-template-columns:1fr auto}
+  .mp-months progress {grid-row:2;grid-column:1}
+}
+.mp .mp-months button {font-size:13px;min-height:30px;padding:4px 6px}
+.mp .mp-revisit {background:var(--soft);border-radius:10px;padding:10px;font-size:14px}
+.mp .mp-revisit button[aria-pressed=true],.mp .mp-months button[aria-pressed=true] {border-color:var(--green);color:var(--green);background:var(--mint)}
+.mp-causes {border-left:3px solid var(--edge);padding-left:12px;margin:12px 0}
+.mp-causes summary {color:var(--muted);font-size:13px}
+.mp-tabs {scroll-margin-top:16px}
 .mp-item {border-bottom:1px solid var(--edge);padding:12px 0;display:flex;align-items:center;gap:12px}
 .mp .mp-item details {flex:1;min-width:0;border:0;padding:0;margin:0}
 .mp-item b,.mp-item p {font-size:14px;white-space:pre-wrap}

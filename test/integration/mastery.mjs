@@ -8,7 +8,7 @@ import {date,shift} from "../../src/model.ts";
 import {questionSetup,problemKey} from "../../src/questionBank.ts";
 import {emptyTrial,recordTrial} from "../../src/bookPractice.ts";
 
-const today=date(),data=fixture(),out=resolve("测试输出/刷题与掌握度");
+const today=date(),data=fixture(),out=resolve("测试输出/错题回访");
 await mkdir(out,{recursive:true});
 data.schedule=[];data.bookPractice=[];
 const bank={id:"bakery",title:"虚构练习 · 面包店的一天",author:"知时自编",year:"",edition:1,questions:[]};
@@ -26,6 +26,7 @@ function add(topic,question,answer,ages,cause="",draft=false){
 }
 const id=add("折扣","面包原价 20 元，先打八折再减 2 元，应付多少？","14 元",
   Array.from({length:12},(_,i)=>[150-11*i,i%3===0?0:2]),"把先打折和先减价弄反了");
+data.bookPractice[0].attempts[3].cause="忘记扣掉优惠券";
 add("折扣","80 元的七五折是多少？","60 元",[[150,2],[80,0],[4,0]],"漏乘了原价");
 add("配比","面粉与水按 5 比 3 搅拌，500 克面粉要多少水？","300 克",[[3,1]],"看清面粉与水的顺序");
 add("配比","一半面团分成四份，每份占原来的多少？","八分之一",[[31,2],[8,1]],"忽略了一半",true);
@@ -56,6 +57,12 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
     await mp.locator(".mp-item summary").first().click();
     await mp.getByText(/最近记录的错因.*先打折/).waitFor();
     await mp.locator(".mp-tabs").scrollIntoViewIfNeeded();await shot("02 错因");
+    await click("历史错题 4");
+    await mp.getByLabel("查找错题").fill("优惠券");
+    const item=mp.locator(".mp-item");
+    await item.waitFor();
+    if(!(await item.locator("details").first().evaluate(el=>el.open)))await item.locator("summary").first().click();
+    await item.getByText(/匹配的错因.*优惠券/).waitFor();
     await click("排到明天");
     await p.getByRole("dialog",{name:"安排明日复习"}).waitFor();
     await shot("03 明日安排");
@@ -73,6 +80,27 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
     const panel=p.locator(".rv-personal-extra .mp");
     await panel.getByText(/累计独立完成 8\s*\/\s*20/).waitFor();
     await panel.locator(".mp-heading").evaluate(el=>el.scrollIntoView({block:"start"}));await shot("04 长期掌握度");
+    const month=shift(today,-62).slice(0,7);
+    await panel.getByRole("button",{name:new RegExp(month+" 回看错题")}).click();
+    assert.equal(await panel.getByLabel("失误月份").inputValue(),month);
+    await panel.locator(".mp-revisit").getByRole("button",{name:/待复验 1/}).click();
+    await panel.getByLabel("查找错题").fill("优惠券");
+    await panel.locator(".mp-item summary").first().click();
+    await panel.locator(".mp-causes").getByText(/忘记扣掉优惠券/).first().waitFor();
+    await panel.getByText(/明日已安排/).waitFor();
+    await panel.locator(".mp-revisit").evaluate(el=>el.scrollIntoView({block:"center"}));
+    await shot("06 按月回看");
+    await panel.getByLabel("掌握度考点").selectOption({index:3});
+    assert.equal(await panel.getByLabel("失误月份").inputValue(),month);
+    await panel.getByText("所选范围在这段时间没有错题。").waitFor();
+    assert.equal(await panel.getByRole("button",{name:"排到明天"}).count(),0);
+    await panel.getByLabel("掌握度考点").selectOption({index:0});
+    await panel.locator(".mp-revisit").getByRole("button",{name:/全部/}).click();
+    await panel.getByLabel("失误月份").selectOption(shift(today,-150).slice(0,7));
+    await panel.getByLabel("查找错题").fill("漏乘了原价");
+    await panel.locator(".mp-revisit").getByRole("button",{name:/连续独立 1/}).click();
+    await panel.getByRole("button",{name:"开始练习 1 题"}).waitFor();
+    await panel.getByRole("button",{name:/^待巩固 2$/}).first().click();
     await panel.getByLabel("掌握度考点").selectOption({index:1});
     await panel.getByText(/配比 · 待巩固|面包店的一天 · 配比/).first().waitFor({state:"attached"});
     await panel.getByRole("button",{name:"开始练习 1 题"}).click();
@@ -101,7 +129,7 @@ await desktop(resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe"),
       await p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:30000});
       await cp(join(library,"知时学习迁移副本"),join(out,"独立体验"),{recursive:true,force:false,errorOnExist:true});
     }
-    console.log("通过：跨月趋势、反复失误、草稿保护、旧题排期、自评后重开、按考点回练、整组结算和只重练未独立完成题。");
+    console.log("通过：按月回看、较早错因、复验与连续独立筛选、跨月趋势、反复失误、草稿保护、旧题排期、自评后重开、按考点回练、整组结算和只重练未独立完成题。");
   }catch(e){
     if(p&&!p.isClosed()){
       await shot("检查中").catch(()=>{});
