@@ -1,3 +1,4 @@
+import {useBank,useBankSearch} from "./useBanks";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {Scan} from "lucide-react";
 import {BookOpen,Bookmark,ChevronLeft,ChevronRight,FileText,Import,Minus,Plus,ScanText,Search,Trash2} from "lucide-react";
@@ -65,8 +66,16 @@ export default function TextbookShelf(props:Actions){
     return rating?[{id,rating}]:[];
   }),[batch,journal]);
   const installed=useMemo(()=>bankRows(props.banks),[props.banks]);
-  const readerQuestions=useMemo(()=>[...questions,...installed],[questions,installed]);
-  const question=questions.find(q=>q.note.id===activeId)??installed.find(q=>q.note.id===activeId);
+  const searchText=useBankSearch(props.banks,!!reading);
+  const readerQuestions=useMemo(()=>[...questions,...installed.map(q=>{
+    const text=searchText?.terms.get(q.note.id);
+    return text&&q.initial?{...q,initial:{...q.initial,question:text}}:q;
+  })],[questions,installed,searchText]);
+  const selected:import("./bookPractice").QuestionRow|undefined=questions.find(q=>q.note.id===activeId)??installed.find(q=>q.note.id===activeId);
+  const activeBank=selected?.bankIndexId??(!selected&&activeId?.startsWith("bank:")?activeId.split(":")[1]:undefined);
+  const opened=useBank(activeBank?props.banks?.find(b=>b.id===activeBank):undefined);
+  const fullRows=useMemo(()=>opened.bank?bankRows([opened.bank]):[],[opened.bank]);
+  const question=activeBank?fullRows.find(q=>q.note.id===activeId):selected;
   const practiceIndex:PracticeIndex={questions,journal,today:props.today,bookName:props.bookName,
     begin:(id,more)=>{start([id,...more]);pause(false)}};
   useEffect(()=>{
@@ -167,6 +176,10 @@ export default function TextbookShelf(props:Actions){
   function back(){stageParts([]);open(undefined);props.showPanel();say("");void refresh().catch(e=>say(message(e)))}
   const filtered=books.filter(b=>clean(b.title).includes(clean(query)));
   return <div className="tb" role="region" aria-label="学习资料" hidden={!props.active}>
+    {searchText?.error&&<p role="alert">部分题库搜索目录不可用，仍可按题号与考点查找。</p>}
+    {opened.loading&&props.active&&<div className="ex-resume">
+      {opened.error?<><span role="alert">{opened.error}</span><button onClick={opened.retry}>重试</button></>:<span role="status">正在读取练习题…</span>}
+      <button onClick={()=>start([])}>取消</button></div>}
     {question&&paused&&<div className="ex-resume"><span>练习中 · {question.note.document!.title}</span>
       <button onClick={()=>pause(false)}>返回练习</button><button onClick={()=>start([])}>收起</button></div>}
     {question&&!paused&&props.active&&<ExerciseDialog key={batch.session+"/"+props.bookId+"/"+question.note.id}

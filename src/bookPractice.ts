@@ -5,7 +5,7 @@ import {noteTags} from "./noteSearch.ts";
 import {exerciseTags} from "./bookExcerpt.ts";
 import {revisionOf} from "./noteLayout.ts";
 import {reviewTiming} from "./recall.ts";
-import {bankRows,type Bank} from "./questionBank.ts";
+import {bankRows,type BankEntry} from "./questionBank.ts";
 
 export const ratings=["独立完成","借助提示","需要重练"] as const;
 export type Rating=typeof ratings[number];
@@ -48,8 +48,8 @@ export function studyQuestions(notes:Entry[]){
   });
 }
 export type QuestionRow=ReturnType<typeof studyQuestions>[number]&{initial?:QuestionSetup;fromBank?:string;ai?:true;
-  correctionTarget?:import("./bankCorrections").Target};
-export function allQuestions(notes:Entry[],banks?:Bank[]):QuestionRow[]{
+  bankIndexId?:string;correctionTarget?:import("./bankCorrections").Target};
+export function allQuestions(notes:Entry[],banks?:BankEntry[]):QuestionRow[]{
   return [...studyQuestions(notes),...bankRows(banks)];
 }
 export type PracticeIndex={

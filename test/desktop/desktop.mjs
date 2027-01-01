@@ -8,7 +8,7 @@ import {chromium} from "playwright-core";
 
 // Only the disposable copy receives a debugging port. Never attach to an existing window,
 // a fixed port, a normal browser, or a user's learning library.
-export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicker=false, deviceScale } = {}) {
+export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicker=false, deviceScale, onLaunch } = {}) {
   if(deviceScale!==undefined && ![1,1.25,1.5,2].includes(deviceScale))
     throw Error("不支持的 WebView2 测试缩放比例");
   const scaleFlag=deviceScale===undefined?"":" --force-device-scale-factor="+deviceScale;
@@ -49,6 +49,7 @@ export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicke
       await copyFile(join(recovered,"知时.exe"),program);
       await writeFile(join(recovered,"知时数据","storage.path"),".",{flag:"wx"});
     }
+    onLaunch?.();
     child=spawn(program,["--test-window",...(file ? [file] : [])],{
       cwd:root,windowsHide:true,stdio:"ignore",
       env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
@@ -89,11 +90,18 @@ export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicke
       db.exec("PRAGMA journal_mode=WAL; CREATE TABLE journal(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL)");
       db.prepare("INSERT INTO journal VALUES(1,1,?)").run(JSON.stringify(data));
     }finally{db.close()}
-    const read=()=>{
+    const read=(raw=false)=>{
       const db=new DatabaseSync(dbFile,{readOnly:true});
       try{
         db.exec("PRAGMA busy_timeout=5000");
-        return JSON.parse(db.prepare("SELECT body FROM journal WHERE id=1").get().body);
+        db.exec("BEGIN");
+        const data=JSON.parse(db.prepare("SELECT body FROM journal WHERE id=1").get().body);
+        if(!raw&&Array.isArray(data?.storedBankIds)){
+          const bank=db.prepare("SELECT body FROM bank_store WHERE id=?");
+          data.questionBanks=data.storedBankIds.map(id=>JSON.parse(bank.get(id).body));
+          delete data.storedBankIds;
+        }
+        return data;
       }
       finally{db.close()}
     };

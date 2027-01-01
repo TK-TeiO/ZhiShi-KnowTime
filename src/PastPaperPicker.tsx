@@ -4,7 +4,7 @@ import {subjects,subjectYears} from "./pastSubject";
 import {subjectFiles,prepareSubject,years} from "./pastPapers";
 import type {Bank} from "./questionBank";
 
-export function PastPaperPicker({disabled,banks,preview}:{disabled:boolean;banks:Bank[];preview:(banks:Bank[])=>void}){
+export function PastPaperPicker({disabled,banks,preview}:{disabled:boolean;banks:Pick<Bank,"id">[];preview:(banks:Bank[])=>void}){
   const [subject,select]=useState("cs408");
   const [progress,say]=useState(""),[error,warn]=useState(""),[copied,mark]=useState("");
   const job=useRef<AbortController|null>(null);

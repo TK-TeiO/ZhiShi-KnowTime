@@ -23,7 +23,25 @@ export type EdgeRange={question?:[number,number];answer?:[number,number]};
 export type Batch={raw:string;ref?:BookRef;done?:true;failed?:true;volume?:string;links?:BatchLink[];ai?:true;
   edge?:"open"|"skip"|"question"|"answer";edgeRange?:EdgeRange};
 export type BankDraft={bank:Bank;pending:Batch[];answers:string;input?:string;origin?:string;volume?:string;corrections?:Correction[];reviewed?:string[]};
-export type BankChanges={questionBanks?:Bank[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
+// No question text, answers, images or previous editions in the startup index.
+export type BankIndex=Pick<Bank,"id"|"title"|"author"|"year"|"edition">&{
+  indexed:true; pending?:boolean; answers:number; volumes:number;
+  questions:{key:string;id:string;number:string;topic:string;volume?:string;refs:BookRef[]}[];
+};
+export type BankEntry=Bank|BankIndex;
+export function summarizeBank(b:Bank):BankIndex{
+  const {id,title,author,year,edition}=b;
+  return {id,title,author,year,edition,indexed:true,answers:b.questions.filter(q=>q.answer.trim()).length,
+    volumes:new Set(b.questions.map(q=>q.volume??"")).size,
+    questions:b.questions.map(q=>({id:q.id,key:problemKey(b,q),number:q.number,topic:q.topic,volume:q.volume,refs:references(q)}))};
+}
+export function catalogEntry(id:string,c?:BankIndex):BankIndex{
+  if(c?.indexed===true&&c.id===id&&typeof c.title==="string"&&typeof c.author==="string"&&typeof c.year==="string"&&
+    Array.isArray(c.questions)&&c.questions.length>0&&c.questions.every(q=>q&&typeof q.key==="string"&&q.key.startsWith("bank:"+id+":"+q.id+":")&&
+      typeof q.topic==="string"&&typeof q.number==="string"&&Array.isArray(q.refs)))return c;
+  return {id,indexed:true,pending:true,title:id,author:"",year:"",edition:0,questions:[],answers:0,volumes:0};
+}
+export type BankChanges={questionBanks?:BankEntry[];bankDraft?:BankDraft;parkedBanks?:BankDraft[]};
 export const limit=16*1024*1024;
 export const blankProblem=():Problem=>({id:crypto.randomUUID(),number:"",topic:"",question:"",answer:"",hint:""});
 export const blankBank=():Bank=>({id:crypto.randomUUID(),title:"",year:"",author:"",edition:1,questions:[]});
@@ -169,6 +187,19 @@ export function parseBank(raw:string){
 }
 // A new question or answer revision must never inherit the previous score.
 const revisions=new WeakMap<Problem,{question:string;answer:string;picture?:string;extras?:string[];value:string}>();
+// SQLite invalidates the index on any write to a bank. Use previously
+// computed content keys only for the matching, unmodified document.
+export function openIndexed(index:BankIndex,b:Bank){
+  if(!b||b.id!==index.id||b.edition!==index.edition||!Array.isArray(b.questions)||b.questions.length!==index.questions.length)
+    throw Error("题库内容已变更，请重新打开。");
+  b.questions.forEach((q,i)=>{
+    const item=index.questions[i];
+    if(item.id!==q.id)throw Error("题库顺序已变化，请重新打开。");
+    revisions.set(q,{question:q.question,answer:q.answer,picture:q.picture,extras:q.extras,
+      value:item.key.slice(("bank:"+b.id+":"+q.id+":").length)});
+  });
+  return b;
+}
 export function problemKey(bank:Bank,q:Problem){
   let prior=revisions.get(q);
   if(!prior||prior.question!==q.question||prior.answer!==q.answer||prior.picture!==q.picture||prior.extras!==q.extras){
@@ -177,8 +208,16 @@ export function problemKey(bank:Bank,q:Problem){
   }
   return "bank:"+bank.id+":"+q.id+":"+prior.value;
 }
-export function bankRows(banks?:Bank[]):QuestionRow[]{
-  return (banks??[]).flatMap(bank=>bank.questions.map((q,i)=>{
+export function bankRows(banks?:BankEntry[]):QuestionRow[]{
+  return (banks??[]).flatMap<QuestionRow>(bank=>{
+    if("indexed" in bank)return bank.questions.map((q,i)=>{
+      const label=q.volume&&!bank.title.endsWith(" · "+q.volume)?bank.title+" · "+q.volume:bank.title;
+      const title=label+" · "+(q.number||"第 "+(i+1)+" 题");
+      const note:Entry={id:q.key,kind:"题库练习",day:"",text:"",document:{title,section:bank.title,version:1,pages:[]}};
+      return {note,refs:q.refs,tags:q.topic?[q.topic]:[],fromBank:label,bankIndexId:bank.id,
+        initial:{number:q.number,year:bank.year,topic:q.topic,question:"",answer:"",hint:"",photo:"",visible:100}};
+    });
+    return bank.questions.map((q,i)=>{
     const refs=references(q),initial=questionSetup(bank,q);
     const assets=q.picture?Object.fromEntries(figures(q).map((src,i)=>[i?"figure"+(i+1):"figure",src])):undefined;
     const label=q.volume&&!bank.title.endsWith(" · "+q.volume)?bank.title+" · "+q.volume:bank.title;
@@ -187,11 +226,13 @@ export function bankRows(banks?:Bank[]):QuestionRow[]{
       document:{title,section:bank.title,version:1,pages:[],assets}};
     return {note,refs,tags:q.topic?[q.topic]:[],initial,fromBank:label,ai:q.ai,
       correctionTarget:{bankId:bank.id,edition:bank.edition,q}};
-  }));
+    });
+  });
 }
-export function install(banks:Bank[],bank:Bank){
+export function install<T extends BankEntry>(banks:T[],bank:Bank,loaded?:Bank){
   const next=projectBank(bank,true);
-  const prior=banks.find(b=>b.id===bank.id);
+  const prior=loaded??banks.find(b=>b.id===bank.id);
+  if(prior&&("indexed" in prior||prior.id!==bank.id))throw Error("请先打开原题库。");
   if(prior)next.previous={...prior,previous:undefined};
   return [next,...banks.filter(b=>b.id!==next.id)];
 }

@@ -122,15 +122,23 @@ async fn save_compact(revision: i64, body: Value) -> R<i64> {
     save_snapshot(&storage::db()?, revision, body, true, true)
 }
 #[tauri::command]
-fn load() -> R<Value> {
+async fn load() -> R<Value> {
     let _guard = STORAGE_GATE.lock().map_err(err)?;
     let _file = storage::lock()?;
-    let (rev, s): (i64, String) = storage::db()?
+    let db = storage::db()?;
+    let (rev, s): (i64, String) = db
         .query_row("SELECT revision,body FROM journal WHERE id=1", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
         .map_err(err)?;
-    Ok(json!({"revision":rev,"body":serde_json::from_str::<Value>(&s).map_err(err)?}))
+    let mut body = serde_json::from_str::<Value>(&s).map_err(err)?;
+    let rev = bank_store::split_inline(&db, rev, &mut body)?;
+    let directory = if body["storedBankIds"].is_array() {
+        bank_store::directory(&db)?
+    } else {
+        Value::Null
+    };
+    Ok(json!({"revision":rev,"body":body,"directory":directory}))
 }
 #[tauri::command]
 async fn companion(app: tauri::AppHandle, on: bool) -> R<()> {
@@ -699,6 +707,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             textbooks::book_pick,
             bank_store::load_bank,
+            bank_store::cache_bank,
+            bank_store::bank_search_text,
             past_papers::fetch_paper,
             past_papers::unpack_paper,
             bank_download::download_question_bank,

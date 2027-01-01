@@ -1,4 +1,6 @@
-import {useLayoutEffect,useMemo,useState} from "react";
+import {openBank} from "./bankStorage";
+import {useBank} from "./useBanks";
+import {useLayoutEffect,useMemo,useRef,useState} from "react";
 import {ArrowLeft,BookOpen,Check,ChevronRight,Download,FileInput,FolderOpen,LibraryBig,Plus,Search,Shuffle} from "lucide-react";
 import {call} from "./model";
 import {ask} from "./PromptHost";
@@ -8,7 +10,7 @@ import {BankPaper} from "./BankPaper";
 import {makePaper,topicGroups,scoreLabel,type Paper,type Report,type ExamPatch} from "./bankExam";
 import {BankReview} from "./BankReview";
 import {type Book} from "./textbooks";
-import {bankFile,blankBank,changes,install,limit,parseBank,problemKey,savedBank,type Bank,type BankDraft,type BankChanges} from "./questionBank";
+import {bankFile,blankBank,changes,install,limit,parseBank,problemKey,savedBank,type Bank,type BankEntry,type BankDraft,type BankChanges} from "./questionBank";
 import {example,sourceMap} from "./bankImport";
 import {BankEditor} from "./BankEditor";
 import {reviewedEdition} from "./bankProgress";
@@ -21,15 +23,16 @@ import {collectVolumes,extractVolume,volumeList} from "./bankVolumes";
 import "./banks.css";
 
 export type BankProps={
-  banks?:Bank[];bankDraft?:BankDraft;token:string;updateBank:(change:BankChanges&ExamPatch)=>void;
+  banks?:BankEntry[];bankDraft?:BankDraft;token:string;updateBank:(change:BankChanges&ExamPatch)=>void;
   papers?:Paper[];reports?:Report[];parkedBanks?:BankDraft[];
 };
 type Props=BankProps&PracticeIndex&PracticeProps&{mastery:React.ReactNode;books:Book[];locked:boolean;initialPreview?:Bank;onExam:(active:boolean)=>void};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const countAnswers=(b:Bank)=>b.questions.filter(q=>q.answer.trim()).length;
-function short(b:Bank){
-  const n=volumeList(b).length;
-  return [b.author||"未署名",b.year,n>1?n+" 卷":"",b.questions.length+" 题",countAnswers(b)+" 份答案","第 "+b.edition+" 版"].filter(Boolean).join(" · ");
+function short(b:BankEntry){
+  if("indexed" in b&&b.pending)return "目录待整理 · 可打开";
+  const n="indexed" in b?b.volumes:volumeList(b).length;
+  return [b.author||"未署名",b.year,n>1?n+" 卷":"",b.questions.length+" 题",("indexed" in b?b.answers:countAnswers(b))+" 份答案","第 "+b.edition+" 版"].filter(Boolean).join(" · ");
 }
 async function download(bank:Bank){
   for(const value of [bank.id,bank.title,bank.author,bank.revisionNote])if(value)checkSecrets(value);
@@ -60,7 +63,7 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
   const [bundle,setBundle]=useState<Bank[]>([]);
   const [expandedSubject,expandSubject]=useState("");
   const grouped=useMemo(()=>{
-    const groups=new Map<string,Bank[]>();
+    const groups=new Map<string,BankEntry[]>();
     for(const b of banks){
       const key=subjectOf(b);
       if(!key)continue;
@@ -70,7 +73,9 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
     for(const group of groups.values())group.sort((a,b)=>Number(b.year)-Number(a.year));
     return groups;
   },[banks]);
-  const bank=banks.find(b=>b.id===id);
+  const wanted=editing?bankDraft?.bank.id:incoming?.id??id;
+  const opened=useBank(banks.find(b=>b.id===wanted));
+  const bank=id===wanted?opened.bank:undefined;
   const [topic,setTopic]=useState(""),[exam,enter]=useState(false),[config,configure]=useState(false);
   const [minutes,time]=useState(30),[random,shuffle]=useState(false);
   const paper=papers.find(p=>p.bankId===id&&p.bookId===bookId);
@@ -87,7 +92,7 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
     updateBank({bankDraft:draft,parkedBanks:bankDraft?[bankDraft,...rest]:rest});
     chooseBanks(null);clear();edit(!!draft);
   }
-  const old=incoming&&banks.find(b=>b.id===incoming.id);
+  const old=incoming&&opened.bank;
   const [volume,chooseVolume]=useState<string|null>(null),[selection,chooseBanks]=useState<string[]|null>(null);
   const volumes=useMemo(()=>bank?volumeList(bank):[],[bank]);
   const rollback=!!old&&old.previous===incoming&&!!incoming;
@@ -112,12 +117,21 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
     setTopic("");enter(false);configure(false);chooseVolume(null);chooseBanks(null);
     open(value);edit(false);preview(undefined);setBundle([]);clear();pick("全部");find("");more(30);
   }
-  function combine(){
-    if(!selection||bankDraft)return;
+  const mergeRequest=useRef(0);
+  useLayoutEffect(()=>()=>{mergeRequest.current++},[selection,id,bankDraft,incoming,editing]);
+  async function combine(){
+    if(!selection||bankDraft||busy)return;
+    const request=++mergeRequest.current;
+    lock(true);
     try{
-      const bank=collectVolumes(selection.map(id=>banks.find(b=>b.id===id)!));
+      const chosen:Bank[]=[];
+      for(const id of selection){
+        chosen.push(await openBank(banks.find(b=>b.id===id)!));
+        if(request!==mergeRequest.current)return;
+      }
+      const bank=collectVolumes(chosen);
       updateBank({bankDraft:{bank,pending:[],answers:""}});chooseBanks(null);clear();edit(true);
-    }catch(e){warn(errorText(e))}
+    }catch(e){if(request===mergeRequest.current)warn(errorText(e))}finally{lock(false)}
   }
   function create(b?:Bank){
     clear();
@@ -129,21 +143,21 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
     if(bankDraft.corrections?.length)throw Error("还有待处理的纠错单，请采纳或略过后再入库。");
     if(inUse(bankDraft.bank.id))throw Error("还有未结束的模拟。请先在对应计划中交卷并完成自评，或放弃模拟。");
     if(partial){
-      const prior=banks.find(b=>b.id===bankDraft.bank.id);
+      const prior=opened.bank;
       const {edition,working,chosen,diff}=reviewedEdition(bankDraft,prior);
       await verifyBankImages(edition);
       if(!await ask({title:"先将已核对的题目入库？",subject:edition.title+" · 第 "+edition.edition+" 版",
         message:"新增 "+diff.added+" 题，更新 "+diff.edited+" 题，本版共 "+edition.questions.length+" 题。题库名称、署名与版本说明随本版保存。其余题目的修改、未处理原文和答案表留在完整草稿里。"+(prior?"已安装的未核对题仍沿用上一版。只保留最近一版供回退。":""),
         detail:<pre className="qb-proof">{chosen.map(q=>(q.volume||"未分卷")+" · "+(q.number||"未编号")+"　"+(q.question.slice(0,64)||"题图")).join("\n")}</pre>,
         action:"入库并保留草稿"}))return;
-      updateBank({questionBanks:install(banks,edition),bankDraft:working});
+      updateBank({questionBanks:install(banks,edition,prior),bankDraft:working});
       go(edition.id);say("已可练习。点「继续整理」可回到完整草稿。");return;
     }
     const next=savedBank(bankDraft.bank);
     await verifyBankImages(next);
     const remaining=bankDraft.pending.some(b=>!b.done)||bankDraft.input?.trim();
     if(remaining)throw Error("还有未处理的原文，请先拆题或移除待处理内容。");
-    const previous=banks.find(b=>b.id===next.id);
+    const previous=opened.bank;
     const {missing:gaps,edges}=sourceMap(bankDraft.pending);
     if(edges.some(e=>!e.joined&&bankDraft.pending[e.batch].edge!=="skip"))
       throw Error("还有页首文字待核对。请到「校对题目」选择接续、独立成题或略过。");
@@ -156,7 +170,7 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
       if(!await ask({title:"更新这份题库？",subject:next.title,
         message:"新增 "+diff.added+" 道，修改 "+diff.edited+" 道，移除 "+diff.removed+" 道。题干、答案或图片变化后重新计算进度，旧作答保留。可切回本次修改前的版本，更早的版本请另存文件。",action:"应用更新"}))return;
     }
-    updateBank({questionBanks:install(banks,next),bankDraft:undefined});
+    updateBank({questionBanks:install(banks,next,previous),bankDraft:undefined});
     go(next.id);say("已加入我的题库。可直接练习，或导出给其他人。");
   }
   async function discard(){
@@ -197,12 +211,12 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
     if(inUse(next.id))return warn("该题库有未完成的模拟，请先结束模拟或另存副本。");
     if(hasDraft(next.id))return warn("该题库仍有草稿，请先完成或放弃整理。");
     try{
-      const previous=banks.find(b=>b.id===next.id);
+      const previous=old?.id===next.id?old:undefined;
       if(previous&&!rollback){
         const known=new Map(previous.questions.map(q=>[problemKey(previous,q),{source:q.source,extraRefs:q.extraRefs}]));
         next={...next,questions:next.questions.map(q=>({...q,...known.get(problemKey(next,q))}))};
       }
-      updateBank({questionBanks:install(banks,next)});go(next.id);
+      updateBank({questionBanks:install(banks,next,previous)});go(next.id);
       say(rollback?"已切回第 "+next.edition+" 版。可再次切换版本。":"题库已安装到本机，可以离线练习。");
     }catch(e){warn(errorText(e))}
   }
@@ -219,6 +233,8 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
       updateBank({bankPapers:[sheet,...papers]});enter(true);configure(false);clear();
     }catch(e){warn(errorText(e))}
   }
+  if(opened.loading)return <div className="qb"><button onClick={()=>go()}><ArrowLeft/>全部题库</button>
+    {opened.error?<p role="alert">无法读取这份题库 · {opened.error} <button onClick={opened.retry}>重试</button></p>:<p role="status">正在打开题库…</p>}</div>;
   if(bank&&exam&&paper)return <div className="qb"><BankPaper token={token} paper={paper} bank={bank} records={records} papers={papers} reports={reports}
     update={updateBank} bookName={bookName} close={()=>enter(false)}/></div>;
   return <div className="qb">
@@ -322,7 +338,7 @@ export function BankLibrary({mastery,banks=[],bankDraft,updateBank,token,books,j
         <div className="qb-line">{banks.map(b=><button key={b.id} aria-pressed={selection.includes(b.id)} onClick={()=>{
           clear();chooseBanks(selection.includes(b.id)?selection.filter(id=>id!==b.id):[...selection,b.id]);
         }}>{selection.includes(b.id)?(selection.indexOf(b.id)+1)+" · ":""}{b.title}（{b.questions.length} 题）</button>)}</div>
-        <div className="qb-line"><button className="tb-cta" disabled={selection.length<2} onClick={combine}>生成合订草稿</button>
+        <div className="qb-line"><button className="tb-cta" disabled={busy||selection.length<2} onClick={combine}>生成合订草稿</button>
           <button onClick={()=>{clear();chooseBanks(null)}}>取消合订</button></div>
       </div>}
       {bankDraft&&<div className="qb-banner"><div><strong>整理草稿 · {bankDraft.bank.title||"未命名"}</strong><p>已整理 {bankDraft.bank.questions.length} 道，已核对 {bankDraft.reviewed?.length??0} 道，待处理 {bankDraft.pending.filter(b=>!b.done).length} 批。{bankDraft.pending.some(b=>b.failed)&&"含整理失败的批次，可单独重试。"}原文与修改保存在本机。</p></div>

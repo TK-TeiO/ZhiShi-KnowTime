@@ -28,7 +28,7 @@ export function masteryRows(questions:QuestionRow[],journal:Map<string,PracticeR
     if(seen.has(id))continue;
     seen.add(id);
     const record=journal.get(id),setup=record?.setup??q.initial;
-    const bankId=q.correctionTarget?.bankId;
+    const bankId=q.correctionTarget?.bankId??q.bankIndexId;
     const subject=bankId&&subjectOf({id:bankId});
     const source=subject?"subject/"+subject:bankId?"bank/"+bankId:"notes";
     const title=subject?subjects[subject]:bankId?q.note.document?.section||q.fromBank||"题库":"教材题集";

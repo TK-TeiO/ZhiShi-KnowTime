@@ -7,12 +7,12 @@ export function subjectOf(bank:Pick<Bank,"id">){
   const match=/^upstream-([a-z0-9]+)-(\d{4})$/.exec(bank.id);
   return match&&Object.hasOwn(subjects,match[1])?match[1]:"";
 }
-export function subjectYears(subject:string,all:number[],banks:Bank[]){
+export function subjectYears(subject:string,all:number[],banks:Pick<Bank,"id">[]){
   const existing=new Set(banks.map(b=>b.id));
   return all.filter(y=>!existing.has(annualId(subject,y)));
 }
 // Only add missing annual records. Never replace edited copies or lose their history.
-export function addSubject(current:Bank[],prepared:Bank[],busy:(id:string)=>boolean){
+export function addSubject<T extends Pick<Bank,"id">>(current:T[],prepared:Bank[],busy:(id:string)=>boolean){
   const seen=new Set(current.map(b=>b.id));
   const subject=prepared.length&&subjectOf(prepared[0]);
   if(!subject)throw Error("没有可安装的真题。");

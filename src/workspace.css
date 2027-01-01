@@ -379,3 +379,5 @@ main > .review {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.bank-index-progress{position:fixed;bottom:12px;left:16px;max-width:440px;z-index:40;font-size:13px;line-height:1.6;padding:6px 12px;border-radius:10px;color:var(--green);background:var(--mint);box-shadow:0 2px 12px #0001;overflow-wrap:anywhere}

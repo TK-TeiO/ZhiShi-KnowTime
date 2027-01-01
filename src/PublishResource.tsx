@@ -1,3 +1,4 @@
+import {openBank} from "./bankStorage";
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeft,Download,Upload} from "lucide-react";
 import {call,type Data} from "./model";
@@ -34,7 +35,7 @@ export function PublishResource({d,locked,active,onBusy}:Props){
     try{await fn()}catch(e){warn(reason(e))}finally{lock(false);onBusy(false)}
   }
   async function ready(){
-    if(kind==="bank"&&bank)set(await prepare({kind,bank}));
+    if(kind==="bank"&&bank)set(await prepare({kind,bank:await openBank(bank)}));
     if(kind!=="bank"&&template?.kind===kind)set(await prepare({kind,value:template}));
   }
   return <fieldset disabled={busy||locked}>

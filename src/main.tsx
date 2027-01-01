@@ -1,5 +1,7 @@
 import {BackgroundCoach,CoachPanel} from "./CoachPanel";
-import {savedBank} from "./questionBank";
+import {catalogEntry,type BankIndex} from "./questionBank";
+import {useBankDirectory} from "./useBanks";
+import {bankSnapshot,bindBankRevision,completeBanks} from "./bankStorage";
 import {getServices, subscribeServices, setServices, type AccountProfile} from "./customServices";
 import {imeKey} from "./noteKeys";
 import { appendDigest } from "./digest";
@@ -191,6 +193,7 @@ const fullDay = (d: string) =>
     weekday: "long",
   });
 let revision = 0;
+bindBankRevision(()=>revision);
 let committedNotes:Entry[]|undefined;
 let committedBanks:Data["questionBanks"];
 let discarding = false;
@@ -198,8 +201,8 @@ let updateStatus = (v: string) => {};
 const saves = snapshotQueue<Data>(
   async (body) => {
     const entries=native&&compactNotes(body.notes,committedNotes);
-    const snapshot=native&&body.questionBanks?.length&&body.questionBanks===committedBanks
-      ? {...body,questionBanks:{reuseRevision:revision}} : body;
+    const snapshot=native&&body.questionBanks
+      ? {...body,questionBanks:bankSnapshot(body.questionBanks,committedBanks,revision)} : body;
     revision = entries
       ? await call<number>("save_compact",{revision,body:{...snapshot,notes:entries}})
       : await call<number>("save", { revision, body:snapshot,notesChanged:body.notes!==committedNotes });
@@ -263,9 +266,9 @@ async function readyForMigration() {
   if (saves.blocked) throw Error("仍有记录未保存，请确认保存状态再更改位置。");
   return revision;
 }
-function download(data: Data) {
+async function download(data: Data) {
   let backup: string;
-  try { backup = encodeBackup(data); }
+  try { backup = encodeBackup(await completeBanks(data)); }
   catch (e) { inform("未能导出学习备份", String(e)); return; }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
@@ -429,6 +432,9 @@ function App({ initial }: { initial: Data }) {
     [recall,openRecall]=useState<{noteId:string;create:boolean;sample?:boolean;review?:Card}>(),
     [key, secret] = useState(""),
     [liveActive, setLiveActive] = useState(false);
+  const needsDirectory=booksMounted||page===2||!!d.bookPractice?.some(r=>r.noteId.startsWith("bank:"));
+  const directory=useBankDirectory(needsDirectory,ref,set);
+  const indexing=needsDirectory&&d.questionBanks?.filter(b=>"indexed" in b&&b.pending).length;
   const preview = useRef<Window | null>(null);
   const changingPet = useRef(false);
   const petSession = useRef(0);
@@ -1205,6 +1211,9 @@ function App({ initial }: { initial: Data }) {
       style={theme(activeTheme)}
     >
       <PromptHost />
+      {!!indexing&&<aside className="bank-index-progress" role="status">{directory.error?
+        <>题库索引未完成 · {directory.error}<button onClick={directory.retry}>重试</button></>:
+        <>正在整理旧题库目录 · 剩余 {indexing} 份</>}</aside>}
       <BackgroundCoach data={ref} channel={channel}/>
       <TagExplorer open={tagsOpen} close={()=>setTagsOpen(undefined)} chat={d.chat} notes={d.notes}
         pins={d.noteShelf?.pinnedTags??[]} visit={visitTag}
@@ -1832,7 +1841,10 @@ function App({ initial }: { initial: Data }) {
               notes={d.notes}
               prepareBackup={async()=>{
                 await readyForMigration();
-                return previewBackup(encodeBackup(ref.current)).body;
+                const current=ref.current;
+                const data=await completeBanks(current);
+                if(current!==ref.current)throw Error("学习记录已变更，请重试。");
+                return previewBackup(encodeBackup(data)).body;
               }}
               practice={id=>openRecall({noteId:id,create:true})}
               relink={async(id,old,next)=>{
@@ -2449,6 +2461,7 @@ if (location.hash==="#card-examples") {
 } else
   call<{
     revision: number;
+    directory?:Record<string,BankIndex>;
     body: (Partial<Data> & { messages?: Message[];storedBankIds?:string[] }) | null;
   }>("load")
     .then(async (r) => {
@@ -2458,26 +2471,13 @@ if (location.hash==="#card-examples") {
       if(storedBankIds!==undefined){
         if(!native||saved.questionBanks||!Array.isArray(storedBankIds)||!storedBankIds.length||
           new Set(storedBankIds).size!==storedBankIds.length)throw Error("题库目录异常");
-        saved.questionBanks=[];
-        const label=document.getElementById("boot-status");
-        const decoder=new TextDecoder("utf-8",{fatal:true});
-        const fetchBank=(id:string)=>call<ArrayBuffer>("load_bank",{revision,id});
-        let pending=fetchBank(storedBankIds[0]);
-        for(const [i,id] of storedBankIds.entries()){
-          if(label) label.textContent="正在读取题库 · "+(i+1)+" / "+storedBankIds.length;
-          const raw=await pending;
-          if(i+1<storedBankIds.length){
-            pending=fetchBank(storedBankIds[i+1]);
-            // A corrupt current bank must not mask the validation error with an unhandled rejection.
-            void pending.catch(()=>{});
-          }
-          const bank=savedBank(JSON.parse(decoder.decode(raw)));
-          if(bank.id!==id)throw Error("题库编号不符");
-          saved.questionBanks.push(bank);
-        }
+        saved.questionBanks=storedBankIds.map(id=>{
+          if(typeof id!=="string"||!id)throw Error("题库编号异常");
+          return catalogEntry(id,r.directory?.[id]);
+        });
+        committedBanks=saved.questionBanks;
       }
       performance.mark("boot-banks");
-      committedBanks=saved.questionBanks;
       const config = { ...blank(), ...(!r.body?freshRouting():{}), ...saved };
       committedNotes=config.notes;
       const prefs = initChatPreferences(config, loadChats(chat, messages));

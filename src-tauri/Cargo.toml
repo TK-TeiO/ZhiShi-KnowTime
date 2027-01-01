@@ -1,6 +1,6 @@
 [package]
 name="zhishi"
-version="0.97.0"
+version="0.98.0"
 edition="2021"
 [build-dependencies]
 tauri-build={version="2",features=[]}
@@ -37,6 +37,10 @@ opt-level=3
 [profile.dev.package.crc32fast]
 opt-level=3
 [profile.dev.package.sha2]
+opt-level=3
+
+# Speed up unpacking the embedded UI in local desktop builds.
+[profile.dev.package.brotli-decompressor]
 opt-level=3
 
 # Trial builds parse and serialize image-bearing study libraries locally.

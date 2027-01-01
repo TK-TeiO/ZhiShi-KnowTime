@@ -232,8 +232,10 @@ await desktop(exe,fixture(),async(start,read,library)=>{
     await shot("11 合订草稿");
     await click("保留草稿并返回");await click("放弃草稿");await click("放弃整理");
     await saved(()=>!read().bankDraft);
-    await click("备份与迁移");await click("选择文件夹");
-    await p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:18000});
+    // Migration must include banks that have never been opened this session.
+    const cold=await open(start);
+    await cold.click("备份与迁移");await cold.click("选择文件夹");
+    await cold.p.locator(".tb-shelf [role=status]").filter({hasText:"复制完成"}).waitFor({timeout:18000});
     if(keep){
       await cp(join(library,"知时学习迁移副本"),join(out,"408 多卷体验"),{recursive:true,force:false,errorOnExist:true});
     }else{
