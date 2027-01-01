@@ -8,7 +8,10 @@ import {chromium} from "playwright-core";
 
 // Only the disposable copy receives a debugging port. Never attach to an existing window,
 // a fixed port, a normal browser, or a user's learning library.
-export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicker=false } = {}) {
+export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicker=false, deviceScale } = {}) {
+  if(deviceScale!==undefined && ![1,1.25,1.5,2].includes(deviceScale))
+    throw Error("不支持的 WebView2 测试缩放比例");
+  const scaleFlag=deviceScale===undefined?"":" --force-device-scale-factor="+deviceScale;
   const {DatabaseSync}=await import("node:sqlite");
   const root=await mkdtemp(join(tmpdir(),"zhishi-ui-"));
   const copy=join(root,"zhishi-ui-test.exe");
@@ -49,7 +52,7 @@ export async function desktop(exe, data, run, { offlineCatalog, nativeShelfPicke
     child=spawn(program,["--test-window",...(file ? [file] : [])],{
       cwd:root,windowsHide:true,stdio:"ignore",
       env:{...env,WEBVIEW2_USER_DATA_FOLDER:profile,
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"}
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:"--remote-debugging-port=0 --remote-debugging-address=127.0.0.1 --disable-background-timer-throttling --disable-renderer-backgrounding"+scaleFlag}
     });
     await once(child,"spawn");
     const deadline=Date.now()+25000;

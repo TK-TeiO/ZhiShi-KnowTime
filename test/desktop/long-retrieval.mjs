@@ -1,4 +1,4 @@
-// node --experimental-strip-types test/desktop/long-retrieval.mjs [path-to-exe]
+// node --experimental-strip-types test/desktop/long-retrieval.mjs [path-to-exe] [--scale=1.25]
 // All examples and the WebView profile are disposable. No model is used.
 import assert from "node:assert/strict";
 import {mkdir} from "node:fs/promises";
@@ -9,8 +9,11 @@ import {searchPreview,parseNoteQuery} from "../../src/noteSearch.ts";
 import {desktop} from "./desktop.mjs";
 import {fixture} from "../integration/flow.mjs";
 
-const exe=resolve(process.argv[2]||".tools/desktop-build/debug/zhishi.exe");
-const out=resolve("测试输出/长文检索与整理");
+const args=process.argv.slice(2);
+const exe=resolve(args.find(arg=>!arg.startsWith("--"))||".tools/desktop-build/debug/zhishi.exe");
+const scaleArg=args.find(arg=>arg.startsWith("--scale="));
+const deviceScale=scaleArg===undefined?undefined:Number(scaleArg.slice(8));
+const out=resolve("测试输出/长文检索与整理",deviceScale===undefined?"":"缩放-"+deviceScale);
 const total=36,count=30,path="高数/整理完成",key="端点对照练习";
 const formula="$$\n\\begin{aligned} S_n &= \\frac{1}{n}\\sum_{k=1}^n\\left(\\frac{k}{n}\\right)^2 \\\\ &=\\frac{(n+1)(2n+1)}{6n^2} \\end{aligned}\n$$";
 const integral="$$\n\\lim_{n\\to\\infty}S_n=\\int_0^1 x^2\\,dx=\\frac13\n$$";
@@ -64,6 +67,11 @@ await desktop(exe,data,async(start,read)=>{
   }
   async function open(width,height){
     p=await start();p.setDefaultTimeout(15000);
+    if(deviceScale!==undefined){
+      const actual=await p.evaluate(()=>window.devicePixelRatio);
+      assert.equal(actual,deviceScale,"WebView2 未应用指定缩放");
+      console.log("WebView2 devicePixelRatio",actual);
+    }
     await p.setViewportSize({width,height});
     await p.locator(".growth-strip").waitFor();
     await p.context().setOffline(true);
@@ -154,4 +162,4 @@ await desktop(exe,data,async(start,read)=>{
     }
     throw error;
   }
-});
+},{deviceScale});
