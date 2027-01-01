@@ -57,7 +57,7 @@ export function SpeechSettings({onChange}:{onChange:(p:SpeechProfile|null,added:
   return <section className="ai-service speech-settings" aria-label="转写 API">
     <div className="voice-line"><strong>转写 API</strong><span>{!native?"仅桌面版":current?"已保存":current===null?"未配置":"待检查"}</span></div>
     {current&&<small className="voice-host">{current.endpoint} · {current.model}</small>}
-    <p>点输入框旁的麦克风开始，点「说完了」结束。本机千问会分段听写，停顿时可以继续想。使用 API 时每次最多录 {uploadSeconds/60} 分钟，确认后才发送整段录音。实时陪伴的连续听写始终在本机进行。</p>
+    <p>点输入框旁的麦克风开始，点「说完了」结束。本机模型会分段听写，停顿时可以继续想。使用 API 时每次最多录 {uploadSeconds/60} 分钟，确认后才发送整段录音。实时陪伴的连续听写始终在本机进行。</p>
     {native&&<div className="en-options">
       <button type="button" disabled={busy} onClick={()=>{showApi(!api);enter("");report("");}}>
         {api?"取消编辑":current?"修改转写 API":"配置转写 API"}</button>

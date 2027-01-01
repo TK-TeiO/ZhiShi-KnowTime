@@ -603,11 +603,14 @@ fn voice_status() -> Value {
 }
 
 #[tauri::command]
-fn install_voice(window: tauri::WebviewWindow, cancel: bool) -> R<()> {
+fn install_voice(window: tauri::WebviewWindow, cancel: bool, model: Option<String>) -> R<()> {
     if window.label() != "main" {return Err("请在知时主窗口操作。".into());}
     #[cfg(windows)]
     {
         if cancel { voice::install::cancel(); return Ok(()); }
+        if let Some(id) = model.as_deref() {
+            return voice::install::packs::start_optional(id);
+        }
         voice::install::start()
     }
     #[cfg(not(windows))]
@@ -615,18 +618,38 @@ fn install_voice(window: tauri::WebviewWindow, cancel: bool) -> R<()> {
 }
 
 #[tauri::command]
-async fn voice_input(pcm: String) -> R<String> {
+fn voice_select(window: tauri::WebviewWindow, model: String) -> R<()> {
+    if window.label() != "main" {
+        return Err("请在主窗口选择模型".into());
+    }
+    #[cfg(windows)]
+    return voice::host::choose(model);
+    #[cfg(not(windows))]
+    Err("仅支持 Windows".into())
+}
+
+#[tauri::command]
+async fn voice_input(
+    pcm: String, terms: Option<Vec<String>>, preview: Option<bool>, warm: Option<bool>
+) -> R<String> {
+    let warm = warm.unwrap_or(false);
+    let terms = terms.unwrap_or_default();
+    if terms.len() > 12 || terms.iter().any(|s| s.len() > 64) {
+        return Err("热词过长".into());
+    }
     if pcm.len() > 720000 {
         return Err("语句太长，请分几句说。".into());
     }
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(pcm)
         .map_err(|_| "音频格式错误")?;
-    if bytes.len() < 3200 || bytes.len() % 2 != 0 {
+    if (!warm && bytes.len() < 3200) || bytes.len() % 2 != 0 {
         return Err("无效的音频长度。".into());
     }
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(move || voice::transcribe(&bytes))
+    return tauri::async_runtime::spawn_blocking(move || {
+        voice::host::recognize(&bytes, terms, preview.unwrap_or(false), warm)
+    })
         .await
         .map_err(err)?;
     #[cfg(not(windows))]
@@ -650,6 +673,14 @@ fn app_version_status() -> serde_json::Value {
 }
 
 fn main() {
+    #[cfg(windows)]
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--asr-worker")) {
+        if let Err(reason) = voice::native::worker() {
+            eprintln!("{reason}");
+            std::process::exit(70);
+        }
+        return;
+    }
     if let Some(status) = coach::handle_args() {
         std::process::exit(status);
     }
@@ -701,6 +732,7 @@ fn main() {
             qwen_tts::stop_qwen,
             voice_status,
             install_voice,
+            voice_select,
             voice_input,
             speech::speech_profile,
             speech::transcribe_clip,

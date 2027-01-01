@@ -1,3 +1,4 @@
+import {PartialText} from "./localSpeech";
 import {voiceRoutes} from "./voiceRoutes";
 import {customService} from "./customServices";
 import { call } from "./model";
@@ -29,8 +30,11 @@ export class VoiceLoop {
   // Bind both the microphone and media track to one local profile for this session.
   private readonly choice=voiceRoutes().live??"local";
   private readonly transcriber=customService(this.choice,"asr");
-  private async recognize(pcm:Int16Array){
-    if(this.choice==="local")return call<string>("voice_input",{pcm:encode(pcm)});
+  private draft=new PartialText(pcm=>this.recognize(pcm,true),text=>{
+    if(!this.ended&&!this.paused&&!this.replay&&!this.working)this.emit({stage:"listening",text:"暂听 · "+text,heard:text});
+  });
+  private async recognize(pcm:Int16Array,preview=false){
+    if(this.choice==="local")return call<string>("voice_input",{pcm:encode(pcm),preview,terms:this.provider.terms?.list()});
     const p=this.transcriber;
     if(!p?.local)throw "请在「功能分配」重新选择本机连续听写服务。";
     return call<string>("transcribe_clip",{id:p.id,rev:p.rev,endpoint:p.endpoint,model:p.model,localOnly:true,pcm:encode(pcm)});
@@ -56,7 +60,7 @@ export class VoiceLoop {
     if(this.output===on)return;
     this.output=on;this.allowInterrupt=allowInterrupt;
     this.background?.reset();
-    if(!allowInterrupt)this.input?.reset();
+    if(!allowInterrupt){this.draft.clear();this.input?.reset();}
   }
   private request?: AbortController;
   private notify: (text: string) => void;
@@ -76,6 +80,7 @@ export class VoiceLoop {
   async init(mic?: MediaStreamTrack, shared?: MediaStreamTrack) {
     const useWorklet = await prepareTap(this.ctx);
     if (this.ended) return;
+    if(this.choice==="local"&&(mic||shared)){try{void call("voice_input",{pcm:"",warm:true}).catch(()=>{});}catch{ /* no native bridge */ }}
     if (shared) {
       this.background = new Utterance(
         this.ctx.sampleRate,
@@ -91,6 +96,7 @@ export class VoiceLoop {
         true,
         () => this.emit({ stage: "listening", text: "我在听…" }),
         (pcm) => void this.turn(pcm),
+        this.choice==="local"?pcm=>this.draft.push(pcm):undefined,
       );
       this.attach(mic, this.input, true, useWorklet);
       this.emit({ stage: "ready", text: "麦克风已开，直接和我说话吧。" });
@@ -142,6 +148,7 @@ export class VoiceLoop {
       .slice(-540);
   }
   private async turn(pcm: Int16Array) {
+    this.draft.clear();
     if (this.working || this.ended || this.paused || this.replay) return;
     if (!pcm.length) {
       this.emit({ stage: "ready", text: "我在听，刚才那句没听清。" });
@@ -205,6 +212,7 @@ export class VoiceLoop {
     this.emit({ stage: "ready", text: "已打断这一轮，可以重新说了。" });
   }
   interrupt() {
+    this.draft.clear();
     this.epoch++;
     this.pending = undefined;
     this.request?.abort();

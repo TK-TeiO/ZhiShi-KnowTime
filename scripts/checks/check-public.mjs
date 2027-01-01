@@ -28,6 +28,7 @@ const approved = new Set([
   "test/integration/mastery.mjs",
   "test/integration/practice-insight.mjs",
   "test/integration/live-scenes.mjs",
+  "test/integration/stream-speech.mjs",
   "test/desktop/native-picker.mjs",
   "test/desktop/native-picker.ps1",
   "test/desktop/shelf-copy.mjs",

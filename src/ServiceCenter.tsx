@@ -138,10 +138,10 @@ export function ServiceCenter({chat,pet,current,petModels,fromChat=false}:Props)
     </>;
   }
   const follow=<option value="default">跟随默认 · {defaultLabel}</option>;
-  const builtIn=<option value="local">内置千问 ASR{local===false?" · 待安装":""}</option>;
+  const builtIn=<option value="local">本机听写{local===false?" · 待安装":""}</option>;
   function speechName(id:string){
     const p=profiles.find(p=>p.id===id);
-    return p?customLabel(p):id==="api"?"转写 API":id==="local"?"内置千问":id==="qwen"?"本机千问朗读":id==="moss"?"MOSS":id==="off"?"不使用":"服务不可用";
+    return p?customLabel(p):id==="api"?"转写 API":id==="local"?"本机听写":id==="qwen"?"本机千问朗读":id==="moss"?"MOSS":id==="off"?"不使用":"服务不可用";
   }
   function namedOptions(kind:CustomKind,localOnly=false){
     const items=profiles.filter(p=>p.kind===kind&&(!localOnly||p.local));

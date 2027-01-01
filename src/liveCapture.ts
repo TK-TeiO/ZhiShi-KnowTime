@@ -1,3 +1,4 @@
+import {ScreenTerms} from "./localSpeech";
 import { VoiceLoop, type VoiceUpdate } from "./liveVoice";
 import { RecentMedia, voiceFrames, SEGMENT_MS, WINDOW_MS, LIMIT_BYTES } from "./liveMemory";
 import type { Clip, Sample, LiveSummary } from "./liveMemory";
@@ -40,6 +41,7 @@ class CaptureError extends Error {}
 export class CaptureSession {
   readonly service: LiveProvider;
   readonly talk: ScreenTalk;
+  readonly terms=new ScreenTerms();
   readonly history=new SessionHistory();
   readonly speaker:LiveSpeaker;
   private closed = false;
@@ -92,7 +94,8 @@ export class CaptureSession {
     status:(value:string)=>void,
   ) {
     this.video = video;
-    this.service = {...service,ask:(input,signal)=>service.ask(input.segmentOnly?input:{
+    this.service = {...service,terms:this.terms,ask:(input,signal)=>service.ask(input.segmentOnly?input:{
+      screenTerms:this.terms,
       ...input,turn:input.turn??this.history.begin(input.question),
     },signal)};
     this.show = show;
@@ -396,6 +399,7 @@ export class CaptureSession {
   close() {
     if (this.closed) return;
     this.closed = true;
+    this.terms.clear();
     this.speaker.stop();
     this.history.setEnabled(false);
     this.talk.enable(false);

@@ -9,21 +9,26 @@ export class Utterance {
   private mic: boolean;
   private start: () => void;
   private final: (pcm: Int16Array) => void;
+  private preview?: (pcm:Int16Array)=>void;
+  private nextDraft=1.3;
   private floor = 0.0015;
   constructor(
     rate: number,
     mic: boolean,
     start: () => void,
     final: (pcm: Int16Array) => void,
+    preview?: (pcm:Int16Array)=>void,
   ) {
     this.rate = rate;
     this.mic = mic;
     this.start = start;
     this.final = final;
+    this.preview=preview;
   }
   reset() {
     this.samples = [];
     this.active = false;
+    this.nextDraft=1.3;
     this.silent = this.count = this.voiced = 0;
   }
   feed(input: Float32Array) {
@@ -48,6 +53,10 @@ export class Utterance {
       if (!this.active) {
         this.active = true;
         this.start();
+      }
+      if(this.preview && this.count>=this.rate*this.nextDraft && this.count<13*this.rate){
+        this.nextDraft=this.count/this.rate+.8;
+        this.preview(downsample(this.samples,this.count,this.rate));
       }
     } else this.silent += input.length;
     if (
@@ -106,7 +115,10 @@ export class DictationAudio {
   private voiced = false;
   private parts: Int16Array[] = [];
 
-  constructor(rate: number, local?: (pcm: Int16Array) => void) {
+  private preview?: (pcm:Int16Array)=>void;
+  private nextDraft=1.3;
+  constructor(rate: number, local?: (pcm: Int16Array) => void, preview?:(pcm:Int16Array)=>void) {
+    this.preview=preview;
     this.rate = rate;
     this.local = local;
   }
@@ -131,6 +143,10 @@ export class DictationAudio {
       const pause = this.count >= 12 * rate ? .08 : .32;
       if (this.count >= 15 * rate || (this.local && this.count >= 7 * rate && this.quiet >= pause * rate))
         this.flush();
+      else if(this.preview && this.local && this.voiced && this.count>=rate*this.nextDraft){
+        this.nextDraft=this.count/rate+.8;
+        this.preview(downsample(this.chunks,this.count,rate));
+      }
     }
     return { time: this.elapsed / rate, level: Math.min(1, level * 12),
       full: !this.local && this.elapsed >= uploadSeconds * rate };
@@ -145,6 +161,7 @@ export class DictationAudio {
     }
     this.chunks = [];
     this.count = this.quiet = 0;
+    this.nextDraft=1.3;
     if (this.local) this.voiced = false;
   }
   finish() {

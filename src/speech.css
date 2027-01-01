@@ -176,3 +176,13 @@
   .composer button.voice-trigger.file span { display: none; }
   .composer .chat-share { font-size: 12px; }
 }
+
+.asr-models{font-size:13px;line-height:1.6;color:var(--ink);padding:7px 0;min-width:0}
+.sc-center .asr-models{margin:0 10px 8px 49px}
+.asr-models summary{cursor:pointer;color:var(--green)}
+.asr-models>div{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid var(--edge);padding:6px 0}
+.asr-models small{display:block;color:var(--muted);font-size:12px}
+.asr-models>small{margin:6px 0}
+.asr-models button,.live-dialog .asr-models button{padding:5px 12px;border-radius:9px;color:var(--green);background:var(--mint);font-size:12px}
+.asr-models button:disabled{opacity:.55}
+.asr-draft{max-width:30em;overflow-wrap:anywhere}

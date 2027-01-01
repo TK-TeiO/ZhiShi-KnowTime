@@ -1,4 +1,10 @@
 //! Windows 本地语音。设备和回放由前端持有，模型只接收内存中的单声道采样。
+#[path = "voice_files.rs"]
+mod files;
+#[path = "voice_host.rs"]
+pub mod host;
+#[path = "voice_native.rs"]
+pub mod native;
 use crate::R;
 #[path = "voice_install.rs"]
 pub mod install;
@@ -97,21 +103,24 @@ fn check(root: &Path, name: &str, files: &[&str]) -> R<PathBuf> {
     }) {
         Ok(dir)
     } else {
-        Err(format!("缺少 {name} 文件，请到「设置 → 桌宠与语音」一键安装语音包。"))
+        Err(format!(
+            "缺少 {name} 文件，请到「设置 → 桌宠与语音」一键安装语音包。"
+        ))
     }
 }
 
 pub fn status() -> Value {
     let root = models();
+    let config = host::settings();
     json!({
-        "asr":root.as_ref().is_ok_and(|r| install::available(r)),
+        "asr":root.as_ref().is_ok_and(|r| install::available(r)||install::packs::ready(r,config["model"].as_str().unwrap_or(""))), "local":config,
         "install":install::progress(),
-        "asrState":match RECOGNIZER.0.try_lock(){
+        "asrState":if config["model"]!="small"{match config["device"].as_str(){Some("正在加载")=>"busy",Some("按需启动")=>"idle",Some("加载失败")=>"error",_=>"loaded"}}else{match RECOGNIZER.0.try_lock(){
             Ok(guard) if guard.is_some()=>"loaded",
             Ok(_)=>"idle",
             Err(std::sync::TryLockError::WouldBlock)=>"busy",
             Err(_)=>"error",
-        }
+        }}
     })
 }
 

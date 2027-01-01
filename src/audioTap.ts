@@ -58,7 +58,7 @@ export class ClipRecorder {
   private timeout?: number;
 
   async start(progress: (seconds: number, level: number) => void, limit: () => void,
-    local?: (part: Int16Array) => void) {
+    local?: (part: Int16Array) => void,preview?:(part:Int16Array)=>void) {
     if (listening()) throw Error("实时陪伴正在使用麦克风，请先停止采集。");
     const stream = await navigator.mediaDevices.getUserMedia({audio: {
       channelCount: 1, echoCancellation: true, noiseSuppression: true,
@@ -72,7 +72,7 @@ export class ClipRecorder {
     if (this.closed) return;
     if (!track || track.readyState==="ended" || listening()) throw Error("麦克风暂不可用，请检查设备。");
     track.onended = limit;
-    const audio = this.audio = new DictationAudio(ctx.sampleRate, local);
+    const audio = this.audio = new DictationAudio(ctx.sampleRate, local, preview);
     let last = 0;
     this.disconnect = tap(ctx,track,true,worklet,buffer => {
       if (this.closed) return;

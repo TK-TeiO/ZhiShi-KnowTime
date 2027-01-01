@@ -1,4 +1,6 @@
-//! 仅安装两个固定的官方发行包。网页不能指定地址、目录、文件名或命令。
+//! 仅安装固定的发行包。网页不能指定地址、目录、文件名或命令。
+#[path = "voice_packs.rs"]
+pub mod packs;
 use crate::R;
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
@@ -47,7 +49,7 @@ const LIB: Package = Package {
 };
 const TOTAL: u64 = MODEL.size + LIB.size;
 const DISK: &str = "无法写入语音包。请确认知时所在目录可写，并留出至少 2.2 GB 空间。";
-const NETWORK: &str = "连接 GitHub 下载失败。请检查网络后重试。";
+const NETWORK: &str = "连接模型下载源失败。请检查网络后重试。";
 const DAMAGED: &str = "官方语音包校验失败，已停止安装。请重新下载。";
 const CANCELLED: &str = "已取消安装。";
 static CANCEL: AtomicBool = AtomicBool::new(false);
@@ -68,8 +70,11 @@ pub fn progress() -> Option<Value> {
     STATE.lock().unwrap().clone()
 }
 fn report(stage: &str, downloaded: u64, percent: u64) {
+    report_total(stage, downloaded, percent, TOTAL)
+}
+fn report_total(stage: &str, downloaded: u64, percent: u64, total: u64) {
     *STATE.lock().unwrap() = Some(json!({"active":true, "stage":stage, "bytes":downloaded,
-        "total":TOTAL, "percent":percent.min(99)}));
+        "total":total, "percent":percent.min(99)}));
 }
 
 fn check_cancel() -> R<()> {
@@ -110,7 +115,7 @@ async fn interruptible<T>(fut: impl std::future::Future<Output = reqwest::Result
     }
 }
 
-async fn download(client: &Client, p: &Package, file: &mut File, offset: u64) -> R<()> {
+async fn download(client: &Client, p: &Package, file: &mut File, offset: u64, total: u64) -> R<()> {
     let mut received = 0;
     let mut hash = Sha256::new();
     for attempt in 0..3 {
@@ -120,7 +125,12 @@ async fn download(client: &Client, p: &Package, file: &mut File, offset: u64) ->
         } else {
             format!("网络中断，正在重试 {attempt}/2")
         };
-        report(&label, offset + received, (offset + received) * 80 / TOTAL);
+        report_total(
+            &label,
+            offset + received,
+            (offset + received) * (if total == TOTAL { 80 } else { 99 }) / total,
+            total,
+        );
         let mut request = client.get(p.url);
         if received > 0 {
             request = request.header("Range", format!("bytes={received}-"));
@@ -164,7 +174,12 @@ async fn download(client: &Client, p: &Package, file: &mut File, offset: u64) ->
             file.write_all(&chunk).map_err(|_| DISK)?;
             hash.update(&chunk);
             if received - last >= 512 * 1024 || received == p.size {
-                report(&label, offset + received, (offset + received) * 80 / TOTAL);
+                report_total(
+                    &label,
+                    offset + received,
+                    (offset + received) * (if total == TOTAL { 80 } else { 99 }) / total,
+                    total,
+                );
                 last = received;
             }
         }
@@ -330,8 +345,8 @@ async fn install(root: &Path) -> R<()> {
         .map_err(|_| NETWORK)?;
     let mut lib = tempfile::tempfile_in(dir.path()).map_err(|_| DISK)?;
     let mut model = tempfile::tempfile_in(dir.path()).map_err(|_| DISK)?;
-    download(&client, &LIB, &mut lib, 0).await?;
-    download(&client, &MODEL, &mut model, LIB.size).await?;
+    download(&client, &LIB, &mut lib, 0, TOTAL).await?;
+    download(&client, &MODEL, &mut model, LIB.size, TOTAL).await?;
     let target = root.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
         let ready = dir.path().join("ready");

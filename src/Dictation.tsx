@@ -6,6 +6,7 @@ import { ClipRecorder, encode } from "./audioTap";
 import { insertSpeech } from "./englishPractice";
 import { stopReading } from "./reading";
 import {resolveVoice, voiceRoutes} from "./voiceRoutes";
+import { PartialText } from "./localSpeech";
 import { uploadSeconds } from "./voiceVad";
 
 export type SpeechProfile = {endpoint:string; model:string; id?:string; rev?:string};
@@ -45,7 +46,12 @@ function RecordingBar({recording,change,target,close,trial}:Props & {recording:R
   const [profile, route] = useState<SpeechProfile|null>(null);
   const [error, warn] = useState("");
   const [dictated, recover] = useState("");
+  const [draft,showDraft]=useState("");
+  const preview=useRef(new PartialText(pcm=>call<string>("voice_input",{pcm:encode(pcm),preview:true}),text=>{
+    if(alive.current)showDraft(text);
+  }));
   function stop(){
+    preview.current.clear();
     alive.current = false;
     job.current?.stop();
     clip.current = undefined;
@@ -65,6 +71,7 @@ function RecordingBar({recording,change,target,close,trial}:Props & {recording:R
   // Only one local recognition call at a time. Stop drains the last part,
   // cancel invalidates both the in-flight result and any queued samples.
   function enqueue(part:Int16Array) {
+    preview.current.clear();showDraft("");
     pending.current = pending.current.then(async previous=>{
       if(!alive.current) return "";
       try {
@@ -124,6 +131,7 @@ function RecordingBar({recording,change,target,close,trial}:Props & {recording:R
 
   function finish(p:SpeechProfile|null) {
     if (!alive.current || !job.current) return;
+    preview.current.clear();
     const data=job.current.stop(true);
     job.current=undefined;
     if (!p) return void convert(null);
@@ -151,13 +159,14 @@ function RecordingBar({recording,change,target,close,trial}:Props & {recording:R
         if (cancelled) return;
         route(p);
         if(!p && !(await call<{asr:boolean}>("voice_status")).asr){
-          if(!cancelled) fail("请到「设置 → AI 服务中心 → 本地模型」安装本机千问语音包，或设置转写 API。也可以在输入框按 Win + H。");
+          if(!cancelled) fail("请到「设置 → AI 服务中心 → 本地模型」安装本机听写模型，或设置转写 API。也可以在输入框按 Win + H。");
           return;
         }
         if(cancelled) return;
+        if(!p)void call("voice_input",{pcm:"",warm:true}).catch(()=>{});
         await recorder.start((time,level)=>{
           if(!cancelled) {show({time,level}); setStage("record");}
-        },()=>{if(!cancelled)finish(p);},p?undefined:enqueue);
+        },()=>{if(!cancelled)finish(p);},p?undefined:enqueue,p?undefined:part=>preview.current.push(part));
       }catch(e){
         if(cancelled) return;
         if(typeof e==="string") fail(e);
@@ -197,6 +206,7 @@ function RecordingBar({recording,change,target,close,trial}:Props & {recording:R
       <meter min={0} max={1} value={meter.level} aria-label="音量"/>
       <time>{clock(meter.time)}{profile&&" / "+clock(uploadSeconds)}</time>
       {profile&&<span>API · 待确认</span>}
+      {!profile&&draft&&<small className="asr-draft" title={draft}>暂听 · {draft.slice(-36)}</small>}
     </> : stage==="confirm" && profile ? <>
       <span className="voice-destination">将录音交给 {profile.endpoint} · {profile.model}{localAddress(profile.endpoint)?"（本机接口）":"，可能计费。"}</span>
       <button type="button" className="voice-finish" onClick={()=>void convert(profile)}>发送录音转写</button>

@@ -1,7 +1,7 @@
 import {voiceRoutes} from "./voiceRoutes";
 import {customService} from "./customServices";
 import type { VoiceUpdate } from "./liveVoice";
-import { VoiceSettings } from "./VoiceSettings";
+import { VoiceDevice, VoiceSettings } from "./VoiceSettings";
 import { Dictation } from "./Dictation";
 import { useState, useRef, useEffect, useLayoutEffect, memo } from "react";
 import {
@@ -84,7 +84,7 @@ export function PetSpeech({ voice }: { voice: VoiceUpdate }) {
   const content = useRef<HTMLSpanElement>(null);
   const body = state === "thinking" && voice.heard
     ? "你说「" + voice.heard + "」"
-    : state === "listening" ? "说完后停顿一下就好。" : voice.text;
+    : state === "listening" && !voice.heard ? "说完后停顿一下就好。" : voice.text;
   useLayoutEffect(() => {
     const text = content.current!;
     text.parentElement!.scrollTop = 0;
@@ -279,9 +279,12 @@ export const LiveCompanion = memo(function LiveCompanion({
   const [choice,selectVoice]=useState<VoiceChoice>();
   const [speechStatus,setSpeechStatus]=useState("");
   const [keepSession,keep]=useState(true);
+  const [panelOpen,setPanelOpen]=useState(false);
+  const [useTerms,allowTerms]=useState(true);
   const [,refreshHistory]=useState(0);
   const historyOn=keepSession&&book.enabled;
   function clearSession(){
+    session.current?.terms.clear();
     session.current?.history.clear();
     if(pending.current && scene==="自由提问")cancelRequest();
     session.current?.speaker.stop();
@@ -357,7 +360,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       document.querySelector(".shade")?.getClientRects().length
     ) return;
     if (el.open) el.close();
-    el.showModal();
+    el.showModal();setPanelOpen(true);
     if (!session.current && currentService.current.kind === "deepseek") {
       setKeyState("正在检查服务…");
       void call<boolean>("provider_status", { scope: "chat", provider: "deepseek" })
@@ -371,7 +374,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     setEditing(false);
     play();
     if (!summary) end();
-    dialog.current?.close();
+    dialog.current?.close();setPanelOpen(false);
   }
   function end(reason = "") {
     const old = session.current;
@@ -446,6 +449,7 @@ export const LiveCompanion = memo(function LiveCompanion({
       label=>{if(session.current===active)setSpeechStatus(label);},
     );
     active.history.setEnabled(historyOn);
+    active.terms.enabled=useTerms&&!voiceOnly&&mic&&localAsr==="local"&&canWatch;
     session.current = active;
     onActive(true);
     shareStatus("starting");
@@ -800,7 +804,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                   <div>
                     <b>麦克风对话 · 免按键</b>
                     <small>
-                      {localAsr==="local"?"内置千问":localProfile?.local?localProfile.label:"听写服务不可用"} · 本机听写。说完自动提问，回答显示在桌宠上方，可选 MOSS 语音。
+                      {localAsr==="local"?"本机模型":localProfile?.local?localProfile.label:"听写服务不可用"} · 本机听写。说完自动提问，回答显示在桌宠上方，可选 MOSS 语音。
                     </small>
                   </div>
                   <input
@@ -810,7 +814,11 @@ export const LiveCompanion = memo(function LiveCompanion({
                     onChange={(e) => remember({ mic: e.target.checked })}
                   />
                 </label>
-                {(mic || shared) && (localAsr==="local"?<VoiceSettings compact />:<small>{localProfile?.local?"连续听写将使用本机接口 "+localProfile.endpoint:"请在「功能分配」重新选择本机听写服务。"}</small>)}
+                {(mic || shared) && (localAsr==="local"?(panelOpen&&<VoiceSettings compact />):<small>{localProfile?.local?"连续听写将使用本机接口 "+localProfile.endpoint:"请在「功能分配」重新选择本机听写服务。"}</small>)}
+                {canWatch&&mic&&localAsr==="local"&&<label className="live-option">
+                  <span/><div><b>画面热词</b><small>从已授权的看图回复中提取游戏用词，辅助 Q5 听写。无需额外发图，停止共享即清空。</small></div>
+                  <input type="checkbox" checked={useTerms} onChange={e=>allowTerms(e.target.checked)}/>
+                </label>}
                 {talkControls}
                 <p>
                   {mic
@@ -852,6 +860,12 @@ export const LiveCompanion = memo(function LiveCompanion({
             ) : (
               <>
                 {talkControls}
+                {panelOpen&&localAsr==="local"&&(mic||shared)&&<VoiceDevice/>}
+                {session.current?.terms.enabled&&<details className="live-extras">
+                  <summary>画面热词 · {session.current.terms.list().length} / 12</summary>
+                  <small>{session.current.terms.list().join("、")||"等待看图回复。每个词最多保留 5 分钟。"}</small>
+                  <button onClick={()=>{session.current?.terms.clear();refreshHistory(n=>n+1);}}>清空热词</button>
+                </details>}
                 {voice && (
                   <div className="live-voice">
                     <div>
@@ -871,7 +885,7 @@ export const LiveCompanion = memo(function LiveCompanion({
                         {voice.stage === "paused" ? "继续对话" : "暂停对话"}
                       </button>
                     </div>
-                    {voice.heard && <small>你说「{voice.heard}」</small>}
+                    {voice.stage!=="listening"&&voice.heard && <small>你说「{voice.heard}」</small>}
                     <p role="status">
                       {clip ? "回放中，暂时不听写。" : voice.text}
                     </p>

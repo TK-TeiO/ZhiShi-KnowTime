@@ -157,7 +157,7 @@ export class ScreenTalk {
         this.visits.set(target, now + 60000);
         this.lastSeen.set(target, now);
       }
-      const { text: raw, accept, cues } = await this.service.ask({
+      const { text: raw, accept, cues, applyTerms } = await this.service.ask({
         image, count: frames.length, question: "", initiative: true,
         ...(this.silentOnly && { silentOnly: true }),
         ...(book ? { scene: { epoch: book.epoch, samples: frames.map(f => f.points), target } } : {}),
@@ -165,6 +165,7 @@ export class ScreenTalk {
       if (this.current !== request || this.now() - now > maxAge) return;
       if (this.service.sceneBook?.()?.epoch !== book?.epoch) return;
       if (stable && target && this.now() - (this.lastSeen.get(target) ?? now) > 2500) return;
+      applyTerms?.();
       if (!this.silentOnly && !target && book && raw.trim() === "[略过]" && cues && this.now()-now < 8000) {
         const id = cueMatch(book.items, cues);
         if (id && !this.visits.has(id)) this.observed = { id, expires: now + 10000 };
