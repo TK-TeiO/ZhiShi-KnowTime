@@ -302,7 +302,7 @@ function materialize(local:Local, chosen:Library["rows"], blocked:Set<string>, r
   chat.folders=folders;
   const petItems=take<Memory>("pet",(m,id)=>check(m.id===id)).sort((a,b)=>b.at-a.at);
   if(petItems.length>240)throw Error("合并后桌宠记忆超过 240 条，请在图谱中整理后重试。");
-  const pet=readBook({enabled:local.pet.enabled&&resume?.petEnabled!==false,items:petItems});
+  const pet=readBook({...(local.pet.coach?{coach:local.pet.coach}:{}),enabled:local.pet.enabled&&resume?.petEnabled!==false,items:petItems});
   const config=chosen["traits/settings"] as Pick<Traits,"allowed"|"ignored"|"excluded">|undefined;
   const events=take<Traits["events"][number]>("observation",(v,id)=>check(v.origin===id));
   const focus=take<Traits["focus"][number]>("focus",(v,id)=>check(v.origin===id));

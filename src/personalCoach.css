@@ -1,0 +1,11 @@
+.personal-alert{position:fixed;display:flex;gap:12px;align-items:center;bottom:24px;right:24px;max-width:min(520px,90vw);border-radius:18px;background:var(--mint);color:var(--ink);border:1px solid var(--edge);padding:16px;z-index:1500;box-shadow:0 10px 32px #132f3026;font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+.personal-alert svg,.personal-alert b{color:var(--green)}
+.personal-alert button,.personal-coach button:not([role]){white-space:nowrap;color:var(--green);padding:6px;font-weight:600;font-size:13px}
+.review .privacy-card.personal-coach label{display:flex;flex-direction:row;align-items:center;gap:8px;margin-top:16px;font-size:14px}
+.personal-coach label input{width:auto;accent-color:var(--green)}
+.pc-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--edge);font-size:14px}
+.pc-row>div{flex:1;overflow-wrap:anywhere}
+.pc-facts{max-height:300px;overflow:auto}
+.personal-coach h3{font-size:15px;margin:20px 0 6px}
+.personal-coach footer{margin-top:20px}
+.sync-answer[data-coach-receipt]{max-height:120px;overflow:auto;overflow-wrap:anywhere}

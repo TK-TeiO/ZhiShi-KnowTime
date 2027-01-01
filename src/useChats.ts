@@ -1,3 +1,4 @@
+import {localAnswer,contextFor} from "./sharedMemory";
 import {customService,isCustom} from "./customServices";
 import {uniqueBookRefs,type BookRef} from "./bookRef";
 import { draftCommand, draftPrompt, draftArguments, draftReceipt } from "./chatNoteDraft";
@@ -77,6 +78,7 @@ type Draft = {
   bookRefs?:BookRef[];
   choice?: ModelChoice;
   skipProfile: boolean;
+  dictated?: boolean;
   externalText: boolean;
   q: string;
   image: string;
@@ -92,6 +94,7 @@ type Draft = {
 const empty: Draft = {
   bookRefs: undefined,
   skipProfile: false,
+  dictated:false,
   externalText: false,
   q: "",
   image: "",
@@ -555,6 +558,8 @@ export function useChats(
     }
   }
   return {
+    personal:(q:string,source:"问答"|"问答听写")=>localAnswer(q,source,ref.current),
+    shared:(q:string)=>contextFor(q,ref.current,true),
     book,
     current,
     profile,

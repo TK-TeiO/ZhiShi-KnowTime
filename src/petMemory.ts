@@ -26,7 +26,8 @@ export type Memory = {
   about?: string;
   landmark?: Landmark;
 };
-export type PetBook = { enabled: boolean; items: Memory[] };
+import type {Coach} from "./coachRules";
+export type PetBook = { coach?: Coach; enabled: boolean; items: Memory[] };
 export const limit = 240;
 export const emptyBook = (enabled = true): PetBook => ({ enabled, items: [] });
 
@@ -60,6 +61,7 @@ export function readBook(raw: unknown): PetBook {
       throw Error("桌宠记忆内容损坏");
     ids.add(m.id);
   }
+  if(book.coach!==undefined)validateCoach(book.coach);
   return book;
 }
 
@@ -170,4 +172,22 @@ export function recall(items: Memory[], query: string, now = Date.now()) {
   const specific = scored.some(s => s.overlap > 0);
   return scored.filter(s => specific ? s.overlap > 0 : broad || preferences)
     .sort((a,b) => b.score - a.score || b.m.at - a.m.at).slice(0, 3).map(s => s.m);
+}
+
+function validateCoach(c:Coach){
+  const validTime=(v:number)=>Number.isSafeInteger(v)&&v>0&&v<8.64e15;
+  const source=(v:string)=>["问答","问答听写","手动提问","麦克风"].includes(v);
+  const date=(s?:string)=>s===undefined||typeof s==="string"&&/^\d{4}-\d\d-\d\d$/.test(s);
+  const flag=(v:unknown)=>v===undefined||typeof v==="boolean";
+  const valid=!!c&&Array.isArray(c.facts)&&c.facts.length<=360&&Array.isArray(c.rules)&&c.rules.length<=40&&
+    date(c.quiet)&&flag(c.share)&&flag(c.externalCoach)&&flag(c.strict)&&(c.game===undefined||validTime(c.game))&&
+    (c.last===undefined||c.last&&validTime(c.last.at)&&typeof c.last.text==="string"&&c.last.text.length<=300);
+  if(!valid||c.facts.some(f=>!f||!source(f.source)||!validTime(f.at)||!validTime(f.time)||
+      !["起床","入睡","目标","完成","偏好","日常","心情"].includes(f.kind)||typeof f.text!=="string"||!safeMemo(f.text))||
+    c.rules.some(r=>!r||!source(r.source)||!validTime(r.created)||!date(r.on)||!flag(r.weekday)||
+      (r.last!==undefined&&!validTime(r.last))||(r.check!==undefined&&!["起床","完成","学习","游戏中"].includes(r.check))||
+      !["daily","once","interval","wake","focus","game"].includes(r.kind)||typeof r.target!=="string"||
+      !safeMemo(r.target)||!Number.isSafeInteger(r.value)||(r.kind==="daily"?r.value<0||r.value>=1440:
+        r.kind==="once"?!validTime(r.value):r.value<(r.kind==="interval"?60000:1000)||r.value>86400000)))
+    throw Error("本机记忆或督促安排损坏");
 }

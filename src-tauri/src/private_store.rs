@@ -160,9 +160,86 @@ pub fn pet_memory_save(window: tauri::WebviewWindow, revision: i64, body: Value)
     .map_err(|_| "桌宠记忆未保存，请重新打开知时核对。".into())
 }
 
+// Additional opt-in beyond task access. Only project explicit reports for
+// the requested civil days. Never expose model suggestions, rules or raw turns.
+pub(crate) fn attach_daily(base: &Path, db: &Connection, report: &mut Value) {
+    let Ok(Some(path)) = pet_slot(base, db, false) else {
+        return;
+    };
+    let Ok(slot) = read_slot(&path) else { return };
+    let body = &slot["body"];
+    if body["enabled"] != true || body["coach"]["externalCoach"] != true {
+        return;
+    }
+    let Some(days) = report["days"].as_array_mut() else {
+        return;
+    };
+    let Some(facts) = body["coach"]["facts"].as_array() else {
+        return;
+    };
+    for fact in facts.iter().take(360) {
+        let Some(kind) = fact["kind"].as_str() else {
+            continue;
+        };
+        if !matches!(kind, "起床" | "入睡" | "目标" | "完成") {
+            continue;
+        }
+        let Some(at) = fact["time"].as_i64() else {
+            continue;
+        };
+        let Ok(date) = db.query_row("SELECT date(?1/1000,'unixepoch','localtime')", [at], |r| {
+            r.get::<_, String>(0)
+        }) else {
+            continue;
+        };
+        if let Some(day) = days.iter_mut().find(|day| day["date"] == date) {
+            let mut row = json!({"atUnixMs":at});
+            if kind == "目标" {
+                row["goal"] = json!(fact["text"]
+                    .as_str()
+                    .unwrap_or("")
+                    .chars()
+                    .take(96)
+                    .collect::<String>());
+            }
+            if day["selfReported"][kind].is_null() {
+                day["selfReported"][kind] = row;
+            }
+        }
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    #[test]
+    fn daily_projection_requires_opt_in_and_matches_report_days() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let db = crate::open(&root.join("sample.db")).unwrap();
+        let file = pet_slot(root, &db, true).unwrap().unwrap();
+        let mut report = json!({"days":[{"date":"2027-01-02"}]});
+        let at: i64 = db
+            .query_row("SELECT unixepoch('2027-01-02 07:00','utc')*1000", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        let mut body = json!({"enabled":true,"coach":{"facts":[
+            {"kind":"目标","text":"虚构目标","time":at},
+            {"kind":"心情","text":"不可见","time":at},
+            {"kind":"起床","time":at-86400000}
+        ]}});
+        write_slot(file.clone(), 0, body.clone()).unwrap();
+        attach_daily(root, &db, &mut report);
+        assert!(report["days"][0]["selfReported"].is_null());
+        body["coach"]["externalCoach"] = json!(true);
+        write_slot(file, 1, body).unwrap();
+        attach_daily(root, &db, &mut report);
+        assert_eq!(
+            report["days"][0]["selfReported"],
+            json!({"目标":{"goal":"虚构目标","atUnixMs":at}})
+        );
+    }
     #[test]
     fn pet_memory_is_separate_and_deletion_rejects_stale_writes() {
         let temp = tempfile::tempdir().unwrap();

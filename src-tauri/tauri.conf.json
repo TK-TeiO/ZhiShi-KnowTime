@@ -1,6 +1,6 @@
 {
   "productName": "知时",
-  "version": "0.96.0",
+  "version": "0.97.0",
   "identifier": "app.zhishi.focus",
   "build": {
     "frontendDist": "../dist",
@@ -37,6 +37,11 @@
             "core:window:allow-set-focus",
             "core:window:allow-destroy"
           ]
+        },
+        {
+          "identifier": "coach-attention",
+          "windows": ["main"],
+          "permissions": ["core:window:allow-request-user-attention"]
         },
         {
           "identifier": "pet-position",

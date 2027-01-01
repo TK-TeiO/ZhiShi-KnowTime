@@ -1,3 +1,4 @@
+import {bindCaptureHistory,gameClock} from "./sharedMemory";
 import {voiceRoutes} from "./voiceRoutes";
 import {customService} from "./customServices";
 import type { VoiceUpdate } from "./liveVoice";
@@ -255,6 +256,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     [busy, work] = useState(false);
   const [making, prepare] = useState(false);
   const responseView=useRef<HTMLDivElement>(null);
+  const pasted=useRef(false);
   const [scene,chooseScene]=useState<Scene>("自由提问");
   const inputs=useRef<Partial<Record<Scene,string>>>({});
   const pending=useRef<AbortController|null>(null);
@@ -283,6 +285,15 @@ export const LiveCompanion = memo(function LiveCompanion({
   const [useTerms,allowTerms]=useState(true);
   const [,refreshHistory]=useState(0);
   const historyOn=keepSession&&book.enabled;
+  useEffect(()=>{
+    if(summary&&historyOn)bindCaptureHistory(session.current?.history);
+    return ()=>bindCaptureHistory(undefined);
+  },[!!summary,historyOn]);
+  useEffect(()=>{
+    if(!summary||summary.voiceOnly||scene!=="游戏复盘")return;
+    gameClock.start=Date.now();
+    return ()=>{gameClock.start=0;};
+  },[!!summary,summary?.voiceOnly,scene]);
   function clearSession(){
     session.current?.terms.clear();
     session.current?.history.clear();
@@ -512,7 +523,7 @@ export const LiveCompanion = memo(function LiveCompanion({
     try {
       const { text: result, accept } = await s.service.ask(
         {
-          question:sceneQuestion(scene,question),
+          external:pasted.current,question:sceneQuestion(scene,question),
           segmentOnly:scene!=="自由提问",turn:sheet.turn,
           image: sheet.image,
           count: sheet.count,
@@ -969,7 +980,8 @@ export const LiveCompanion = memo(function LiveCompanion({
                       value={question}
                       maxLength={1600}
                       disabled={busy}
-                      onChange={(e) => changeQuestion(e.target.value)}
+                      onPaste={()=>{pasted.current=true}} onDrop={()=>{pasted.current=true}}
+                      onChange={(e) => {if(!e.target.value)pasted.current=false;changeQuestion(e.target.value)}}
                       placeholder="想问什么？"
                       rows={2}
                     />

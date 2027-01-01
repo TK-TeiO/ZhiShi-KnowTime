@@ -454,6 +454,10 @@ export function ChatSpace({
     return () => window.removeEventListener("keydown", key);
   }, [current.id]);
   const [syncReply, showSync] = useState("");
+  const [receipt,notifyCoach]=useState("");
+  useEffect(()=>notifyCoach(""),[current.id]);
+  const direct=includeHistory&&!paused&&!draft.skipProfile&&!image&&!share&&!addingImage&&!page&&
+    !draft.bookRefs?.length&&!plan.practice&&!plan.action&&(!draft.externalText||draft.dictated);
   const syncAction=syncIntent(q);
   function send() {
     if (textModelWithImage) return;
@@ -466,6 +470,15 @@ export function ChatSpace({
       void syncCommand(syncAction).then(showSync);
       return;
     }
+    if(direct&&editable){
+      const reply=chats.personal(q,draft.dictated?"问答听写":"问答");
+      if(reply){
+        notifyCoach(reply);
+        edit({q:"",dictated:false,externalText:false,error:""});
+        return;
+      }
+    }
+    notifyCoach("");
     if (noteRequest(q)) return consult();
     if (addingImage || !question.trim() || plan.tooLarge || noNoteContext || !editable)
       return;
@@ -478,7 +491,8 @@ export function ChatSpace({
       };
     stopReading();
     spokenRequest.current = plan.practice ? {thread:current.id,size:messages.length} : null;
-    void chats.send(plan);
+    const context=direct?chats.shared(q):"";
+    void chats.send(context?{...plan,prompt:context+"\n\n"+plan.prompt}:plan);
   }
 
   // 计时器每半秒刷新，输入和刷新都不需要重绘整段历史。
@@ -880,6 +894,7 @@ export function ChatSpace({
             </div>
           ) : (
             <>
+              {receipt&&<div className="sync-answer" role="status" data-coach-receipt><span>知时 · 本机记忆　{receipt}</span><button aria-label="关闭记忆回复" onClick={()=>notifyCoach("")}><X/></button></div>}
               {syncReply&&<div className="sync-answer" role="status"><span>知时 · {syncReply}</span><button aria-label="关闭同步结果" onClick={()=>showSync("")}><X/></button></div>}
               {error && (
                 <div role="alert" className="error">
@@ -977,22 +992,22 @@ export function ChatSpace({
                       q: value,
                       error: "",
                       ...(!value
-                        ? { externalText: false }
+                        ? { externalText: false, dictated:false }
                         : /insertFromPaste|insertFromDrop|historyUndo|historyRedo/.test(
                               type,
                             )
-                          ? { externalText: true }
+                          ? { externalText: true, dictated:false }
                           : {}),
                     });
                   }}
                   onPaste={(e) => {
                     if (e.clipboardData.getData("text/plain"))
-                      edit({ externalText: true });
+                      edit({ externalText: true, dictated:false });
                     screenshot(e.clipboardData.files[0]);
                   }}
                   onDrop={(e) => {
                     if (e.dataTransfer.getData("text/plain"))
-                      edit({ externalText: true });
+                      edit({ externalText: true, dictated:false });
                   }}
                   onKeyDown={(e) => {
                     if (
@@ -1007,7 +1022,7 @@ export function ChatSpace({
                 />
                 <div className="row">
                   <Dictation key={current.id} target={input} disabled={waiting}
-                    change={value=>edit({q:value,error:"",externalText:true})}/>
+                    change={value=>edit({q:value,error:"",externalText:true,dictated:!draft.externalText||draft.dictated})}/>
                   <PracticeSwitch/>
                   <button
                     type="button"

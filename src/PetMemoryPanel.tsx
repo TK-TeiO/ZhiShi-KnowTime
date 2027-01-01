@@ -32,8 +32,8 @@ export function MemoryControl({ compact = false }: { compact?: boolean }) {
     </div>
     <small>{!ready ? (status === "读取中" ? "正在读取本机记忆…" : "无法读写，已暂停。请重新打开知时核对。")
       : book.enabled ? "本机记住互动要点和语气。每次可向当前桌宠服务附带语气和最多 3 条相关记忆。"
-      : "暂停期间不使用或新增长期记忆。保留原有内容。"}
-      {!compact && " 各造型共用，不保存原始音视频，不随学习备份导出。开启多设备同步后会加密同步记忆。"}</small>
+      : "暂停期间不使用或新增长期记忆，也不执行督促。保留原有内容。"}
+      {!compact && " 各造型共用，不保存原始音视频，不随学习备份导出。开启多设备同步后加密同步图谱。日常和督促仅存本机，见设置 → 隐私。"}</small>
     {open && createPortal(<MemoryPanel close={() => setOpen(false)} />, document.querySelector(".shell")!)}
   </section>;
 }
@@ -103,9 +103,9 @@ function MemoryPanel({ close }: { close: () => void }) {
   }
   async function erase(item?: Memory) {
     if (!await ask({ title: item ? "忘掉这条记忆？" : "清空桌宠的全部记忆？",
-      message: item ? "这条记忆会从记忆库和图谱中移除。" : "清空全部经历和风格反馈，并关闭长期记忆。学习记录不受影响。",
+      message: item ? "这条记忆会从记忆库和图谱中移除。" : "清空桌宠经历和风格反馈，同时暂停共享记忆和督促。日常记录、提醒安排与学习记录保留。",
       action: item ? "忘掉" : "清空并关闭", danger: true })) return;
-    changeBook(b => item ? { ...b, items: b.items.filter(m => m.id !== item.id) } : emptyBook(false));
+    changeBook(b => item ? { ...b, items: b.items.filter(m => m.id !== item.id) } : {...emptyBook(false),coach:b.coach});
     choose("");
   }
   function save() {

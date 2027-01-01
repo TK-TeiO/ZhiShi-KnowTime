@@ -153,6 +153,11 @@ fn snapshot(db: &mut Connection, name: &str, args: &Value, now: i64) -> Result<V
         _ => {}
     }
     let mut output = report::build(&tx, name, args, now)?;
+    if access.details && name == "zhishi_overview" {
+        if let Ok(base) = crate::data_dir() {
+            crate::private_store::attach_daily(&base, &tx, &mut output);
+        }
+    }
     output["schemaVersion"] = json!(1);
     output["asOfUnixMs"] = json!(now);
     output["access"] = access.value();

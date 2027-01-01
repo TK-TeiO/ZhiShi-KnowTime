@@ -1,3 +1,4 @@
+import {BackgroundCoach,CoachPanel} from "./CoachPanel";
 import {savedBank} from "./questionBank";
 import {getServices, subscribeServices, setServices, type AccountProfile} from "./customServices";
 import {imeKey} from "./noteKeys";
@@ -1167,7 +1168,7 @@ function App({ initial }: { initial: Data }) {
   }), [d.petService, petModels]);
   const liveService = React.useMemo(() => {
     const selected=assignedPet(d,petConfig);
-    return petProvider(selected,key);
+    return petProvider(selected,key,()=>ref.current);
   }, [petConfig,profiles,key,d.aiRoutes,d.endpoint,d.model]);
   function configurePet() {
     go(3, () => selectSettings(1));
@@ -1204,6 +1205,7 @@ function App({ initial }: { initial: Data }) {
       style={theme(activeTheme)}
     >
       <PromptHost />
+      <BackgroundCoach data={ref} channel={channel}/>
       <TagExplorer open={tagsOpen} close={()=>setTagsOpen(undefined)} chat={d.chat} notes={d.notes}
         pins={d.noteShelf?.pinnedTags??[]} visit={visitTag}
         pin={id=>{
@@ -1789,6 +1791,7 @@ function App({ initial }: { initial: Data }) {
               {settingsPage===5 && <LearningSettings/>}
               {settingsPage === 3 && (
                 <>
+                  <CoachPanel/>
                   <TraitsSettings traits={traits} />
                   <CoachSettings />
                 </>
@@ -2025,7 +2028,9 @@ function Pet() {
       time: "00:00:00",
       state: "开始",
     }),
+    [reminder,remind]=useState(""),
     [reply, say] = useState("");
+  useEffect(()=>{if(reminder){const timer=setTimeout(()=>remind(""),18000);return ()=>clearTimeout(timer)}},[reminder]);
   const look = companionFor(info.petId);
   const previous = useRef(info);
   useEffect(() => {
@@ -2199,7 +2204,7 @@ function Pet() {
     observer.observe(box);
     if (content) observer.observe(content);
     return () => observer.disconnect();
-  }, [info.petId, side, speech]);
+  }, [info.petId, side, speech,reminder]);
   useEffect(() => {
     if (!reply) return;
     const id = window.setTimeout(() => say(""), 3600);
@@ -2207,6 +2212,7 @@ function Pet() {
   }, [reply]);
   useEffect(() => {
     channel.onmessage = (e) => {
+      if(typeof e.data?.coach==="string")remind(e.data.coach);
       if (e.data?.petId) set(e.data);
       if (e.data === "reset-position") void settle(null, ++movement.current);
     };
@@ -2272,7 +2278,7 @@ function Pet() {
             <X />
           </button>
         </header>
-        {speech ? (
+        {reminder&&(!speech||speech.stage==="ready")?<p role="status" onClick={()=>remind("")}>{reminder}</p>:speech ? (
           <PetSpeech voice={speech} />
         ) : (
           <p>
