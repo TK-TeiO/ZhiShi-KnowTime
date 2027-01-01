@@ -32,6 +32,51 @@ test("原题、条件、公式和表格分开时，同题互补命中优先，�
   assert.deepEqual(texts(note, "LRU"), [question, "先观察初始状态。"]);
 });
 
+test("相似题超过上限时，原题和标题中的不同精确条件优先，表格仍可定位", () => {
+  const pages = Array.from({length:45}, () => ({
+    question: "另一道题", answer: "s=2t。重复写 s=2t。", tags: ["匀速"],
+  }));
+  const table = "|时刻|路程|\n|---|---|\n|甲|八米|";
+  pages.push({question:"第 4 秒经过哪里？", tags:["匀速"], answer:[
+    "另行推导", "## s = 2t", "先检查边界", table, "未选内容",
+  ].join("\n\n")});
+  const note = book("",pages,["匀速"]);
+  for (const mode of ["keyword","hybrid"]) {
+    const rows = retrieve([note], "第 4 秒 s=2t 路程", {tag:"匀速"}, mode);
+    assert.equal(rows.length,40);
+    assert.deepEqual(rows.slice(0,3).map(p=>p.ref.page),[45,45,45]);
+    assert.deepEqual(new Set(rows.slice(0,3).map(p=>p.text)),new Set([pages[45].question,"## s = 2t",table]));
+    assert.ok(rows.slice(0,3).every(p=>p.reason.includes("同页命中 2/2")));
+    assert.doesNotMatch(material(rows.slice(0,3)),/同页命中|未选内容|另行推导|先检查边界/);
+    assert.equal(lookup([note],rows.find(p=>p.text===table).ref).passage.text,table);
+  }
+});
+
+test("多条件先按同页覆盖数排序，再按块内命中排序，查证排除当前篇", () => {
+  const two = book("s=2t，第 4 秒", [], [], "partial");
+  const three = book("## s=2t\n\n第 4 秒\n\n第 6 秒", [], [], "complete");
+  const query = "第 4 秒 第 6 秒 s=2t";
+  const rows = retrieve([two,three],query);
+  assert.deepEqual(rows.map(p=>p.ref.noteId),["complete","complete","complete","partial"]);
+  assert.match(rows[0].reason,/同页命中 3\/3/);
+  assert.match(rows[3].reason,/同页命中 2\/3/);
+  const refs=retrieve([two,three],query,{},"hybrid",{currentId:"complete"});
+  assert.deepEqual(refs.map(p=>p.ref.noteId),["partial"]);
+});
+
+test("精确条件去重，不跨问答、标签或篇名拼接，单一条件排序不变", () => {
+  const note = book("", [
+    {question:"第 4 秒",answer:"没有算式",tags:["甲组"]},
+    {question:"另一问",answer:"s=2t。",tags:["甲组"]},
+    {question:"第 4 秒",answer:"s=2t。",tags:["乙组"]},
+  ], ["甲组","乙组"]);
+  note.document.title = "第 4 秒 s=2t";
+  const rows = retrieve([note],"第 4 秒 s=2t s=2t",{tag:"甲组"});
+  assert.ok(rows.length>0 && rows.every(p=>p.ref.page<2 && !p.reason.includes("同页命中")));
+  assert.equal(retrieve([note],"第 4 秒 s=2t s=2t")[0].ref.page,2);
+  assert.deepEqual(texts(note,"s=2t s=2t"),texts(note,"s=2t"));
+});
+
 test("标题命中只保留紧邻一段，跨问答页不继承上下文", () => {
   const note = book("## 热交换\n\n热量从高温处传向低温处。\n\n其他练习", [
     { question: "热交换和绝热", answer: "" },

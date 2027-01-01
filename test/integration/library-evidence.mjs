@@ -31,6 +31,18 @@ const example=(id,title,section,tags,text,pages)=>({
   id,day:"2026-12-30",kind:"知识笔记",text,
   document:{title,section,version:1,tags,pages},
 });
+const mixedQuery="第 4 秒 s=2t 路程";
+function motionExample(){
+  const pages=Array.from({length:45},(_,i)=>({
+    question:"例 "+(i+1)+"，匀速运动",answer:"已知 s=2t，求速度。",
+  }));
+  pages.push({question:"从原点出发，第 4 秒末经过哪里？",answer:[
+    "时间以秒为单位。","## s = 2t","匀速运动，初速度为每秒两米。",
+    "| 时刻 | 路程 |\n| --- | --- |\n| 四秒末 | 八米 |","补充练习：改变初速度。",
+  ].join("\n\n")});
+  return example("motion","虚构练习 · 从相似题找回路程表","物理/运动",["匀速"],
+    "使用「查我的笔记」，同时检索时刻和公式，核对最后一问的原题和表格。",pages);
+}
 export function studyExamples(){
   const calculus=example("mvt","高数 · 平均变化率与瞬时速度","高数/微分中值定理",["中值定理","导数"],
     "## 一张图理解平均速度\n\n先画两个端点，再找一条与它们的连线平行的切线。\n\n在「查我的笔记」检索「割线斜率」，从第一问补选条件，并核对表格。",
@@ -93,7 +105,10 @@ async function checkPreview(source,expected){
 }
 
 async function offlinePractice(exe){
-  await desktop(exe,practiceLibrary(),async start=>{
+  const data=practiceLibrary();
+  const motion=motionExample();
+  data.notes.push(motion);
+  await desktop(exe,data,async start=>{
     const page=await start();
     page.setDefaultTimeout(10000);
     await page.setViewportSize({width:1120,height:780});
@@ -106,6 +121,30 @@ async function offlinePractice(exe){
     const d=page.getByRole("dialog",{name:"查我的笔记"});
     await d.getByText("未选择问答模型，可在本机查阅。").waitFor();
     const range=d.getByLabel("检索范围");
+    const search=d.getByLabel("检索关键词");
+    await search.fill(mixedQuery);
+    const ranked=d.locator('.zb-results[data-view="matches"] article');
+    for(let i=0;i<3;i++){
+      assert.match(await ranked.nth(i).locator("small").first().innerText(),/问答 46/);
+      assert.match(await ranked.nth(i).locator(".zb-reason").innerText(),/同页命中 2\/2/);
+    }
+    await capture(d,"08-同页条件");
+    await button(d,"全不选").click();
+    const table=ranked.filter({hasText:"八米"});
+    await table.getByRole("checkbox").check();
+    await button(table,"查看原文").click();
+    const source=page.getByRole("dialog",{name:"笔记原文"});
+    await source.locator('[data-evidence="true"]').filter({hasText:"八米"}).first().waitFor();
+    await capture(source,"09-表格原文");
+    await button(source,"返回选材").click();
+    await button(d,"只看已选").click();
+    const selected=d.locator('.zb-results[data-view="selected"] article');
+    assert.equal(await selected.count(),1);
+    assert.match(await selected.locator("p").innerText(),/八米/);
+    await button(d,"返回匹配").click();
+    await search.fill("");
+    await button(d,"关闭查找").click();
+    await button(page,"查我的笔记").click();
     await range.selectOption(JSON.stringify({note:"frames"}));
     await button(d,"全不选").click();
     const all=d.locator('.zb-results[data-view="matches"] article');
@@ -259,12 +298,12 @@ export async function checkLibrary(exe){
       }
     },{offlineCatalog:{models:[]}});
     await offlinePractice(exe);
-    for(const note of notes){
+    for(const note of [...notes,motionExample()]){
       const raw=encodeNote(note);
       decodeNote(raw,note.day);
       await writeFile(join(out,note.document.title+".zsn"),raw);
     }
-    return "408 页标签筛选、高数同页补选 3 段、预览与本机请求逐字一致。重复引用合并、未引用切换、重启离线回查、修改与删除提示均通过。";
+    return "408 页标签筛选、高数同页补选 3 段、预览与本机请求逐字一致。重复引用合并、未引用切换、重启离线回查、修改与删除提示均通过。相似 45 题后找到第 46 问，单独勾选表格并定位原文通过。";
   }finally{
     server.closeAllConnections();
     server.close();

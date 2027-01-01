@@ -305,6 +305,8 @@ export function clip(text: string, position: number) {
 type Candidate = {
   passage: Passage;
   score: number;
+  direct?: boolean;
+  pageMatches?: number;
   hit?: HitPosition;
   reason?: string;
   weak?: boolean;
@@ -316,6 +318,29 @@ type Candidate = {
 const genericPolicyWord = /^(?:[先会被]*淘汰|先被|被淘|访问|最少|使用|换出|最近|最久|未访|久未|次数|频率|最早)$/;
 const genericHits = (hits: Map<string, number>) =>
   hits.size > 0 && [...hits.keys()].every(word => genericPolicyWord.test(word));
+
+// 只在本页所有块扫描结束后排序。题干和小标题里的条件与正文等价，
+// 重复同一算式只计一次，篇名、标签和没有直接命中的邻段不参与优先排序。
+function rankPage(list: Candidate[], start: number, coverage: Map<string, number>,
+  search: ReturnType<typeof conditions>) {
+  const total = search.formulas.size + search.quantities.size;
+  let matched = 0, weight = 0;
+  for (const [key, value] of coverage) {
+    weight += value;
+    if (total > 1 && (search.formulas.has(key) || search.quantities.has(key))) matched++;
+  }
+  const bonus = 2 * Math.min(120, weight);
+  for (let i = start; i < list.length; i++) {
+    const row = list[i];
+    row.score += bonus;
+    if (matched > 1 && row.direct) {
+      row.pageMatches = matched;
+      row.reason += " · 同页命中 " + matched + "/" + total + " 个数值或公式条件";
+    }
+  }
+  coverage.clear();
+  return list.length;
+}
 
 export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode: "keyword" | "hybrid" = "keyword",
   evidence?: { currentId: string }): Passage[] {
@@ -344,19 +369,11 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
     let priorAnchor: Passage | undefined;
     let page: number | undefined, topic = 0, follow = 0, start = count;
     const coverage = new Map<string, number>();
-    // 同一题的条件、公式和结果表可以分散在不同块。各词每页只计一次，
-    // 只提升已有候选的顺序，不把整页加入默认选材。
-    function rankPage() {
-      const bonus = 2 * Math.min(120, [...coverage.values()].reduce((a, b) => a + b, 0));
-      for (let i = start; i < list.length; i++) list[i].score += bonus;
-      start = list.length;
-      coverage.clear();
-    }
     for (const p of rows) {
       if (p.ref.page < 0 && mirror?.has(p.text)) continue;
       if (tag && !p.tags.some(label => tagKey(label) === tag)) continue;
       if (page !== p.ref.page) {
-        rankPage();
+        start = rankPage(list, start, coverage, search);
         page = p.ref.page;
         follow = 0;
         const meta = matchText([p.title, ...p.tags].join("\n"), search);
@@ -377,7 +394,7 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
       // 关键词候选，仍保留在完整语料里，以便识别本篇定义的别名。
       const direct = [...hit.hits.values()].some(weight => weight >= 9);
       if (evidence ? direct : hit.score || context || empty) {
-        list.push({ passage: p, hit: { index: hit.index, length: hit.length },
+        list.push({ passage: p, direct, hit: { index: hit.index, length: hit.length },
           reason: empty ? undefined : words || followReason,
           generic: hit.score ? genericHits(hit.hits) : genericFollow,
           weak: !context && !topic && hit.score <= 2,
@@ -391,7 +408,7 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
           (topic === fallback.score && !heading && /^#{1,6}\s/.test(fallback.passage.text))))
         fallback = { passage: p, score: topic, reason: topicReason, generic: genericTopic };
     }
-    rankPage();
+    rankPage(list, start, coverage, search);
     if (!evidence && list.length === count && fallback) list.push(fallback);
   }
   if (corpus) {
@@ -420,7 +437,8 @@ export function retrieve(notes: Entry[], query: string, scope: Scope = {}, mode:
   }
   const seen = new Set<string>(),
     result: Passage[] = [];
-  for (const { passage: p, hit, reason, related } of list.sort((a, b) => b.score - a.score)) {
+  list.sort((a, b) => (b.pageMatches ?? 0) - (a.pageMatches ?? 0) || b.score - a.score);
+  for (const { passage: p, hit, reason, related } of list) {
     if (evidence && (p.ref.noteId === evidence.currentId || seen.has(p.ref.noteId))) continue;
     const clipAt = hit ? originalPosition(p.text, hit) : 0;
     const text = clip(p.text, clipAt);
